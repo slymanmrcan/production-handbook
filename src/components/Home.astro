@@ -92,11 +92,9 @@ const categories = [
 ---
 
 <div class="home-layout not-content">
-  <span id="sunucunu-kuruygulaman-yayna-al" aria-hidden="true"></span>
-
-  <section aria-labelledby="kurulum-admlar">
+  <section aria-labelledby="kurulum-adimlari">
     <div class="section-header">
-      <AnchorHeading level={2} id="kurulum-admlar">Kurulum adımları</AnchorHeading>
+      <AnchorHeading level={2} id="kurulum-adimlari">Kurulum adımları</AnchorHeading>
       <a class="section-more" href={`${base}getting-started/roadmap/`}>Yol haritasının tamamı →</a>
     </div>
 
@@ -113,9 +111,9 @@ const categories = [
     </ol>
   </section>
 
-  <section aria-labelledby="belirli-bir-is-icin-geldin-mi">
+  <section aria-labelledby="kategoriler-ve-hizli-erisim">
     <div class="section-header">
-      <AnchorHeading level={2} id="belirli-bir-is-icin-geldin-mi">Kategoriler ve hızlı erişim</AnchorHeading>
+      <AnchorHeading level={2} id="kategoriler-ve-hizli-erisim">Kategoriler ve hızlı erişim</AnchorHeading>
     </div>
 
     <div class="category-grid">
@@ -196,8 +194,8 @@ const categories = [
   }
 
   :global([data-has-hero] .hero .primary:hover) {
-    border-color: var(--sl-color-accent-high);
-    background: var(--sl-color-accent-high);
+    border-color: #1d4ed8;
+    background: #1d4ed8;
   }
 
   :global([data-has-hero] .hero .secondary) {
@@ -377,11 +375,32 @@ const categories = [
     .category-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+
+    /* Tek kalan son kart satırı doldurur */
+    .category-card:nth-child(odd):last-child {
+      grid-column: 1 / -1;
+    }
   }
 
   @media (min-width: 68rem) {
     .category-grid {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+
+    .category-card,
+    .category-card:nth-child(odd):last-child {
+      grid-column: span 2;
+    }
+
+    /* Son satırda 2 kart kalırsa satırı eşit paylaşırlar */
+    .category-card:nth-child(3n + 1):nth-last-child(2),
+    .category-card:nth-child(3n + 1):nth-last-child(2) ~ .category-card {
+      grid-column: span 3;
+    }
+
+    /* Son satırda tek kart kalırsa satırı doldurur */
+    .category-card:nth-child(3n + 1):last-child {
+      grid-column: 1 / -1;
     }
   }
 </style>

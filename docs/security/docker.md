@@ -357,18 +357,15 @@ FROM node:18-alpine   # ~100MB, sadece gerekli paketler
 
 ### Image Tarama (Trivy)
 
-Image'ı production'a almadan önce mutlaka tarayın.
+Image'ı production'a almadan önce mutlaka tarayın. Kurulum (resmi APT deposu), CI entegrasyonu ve periyodik tarama için: [Trivy rehberi](trivy.md).
 
 ```bash
-# Kurulum
-sudo apt install trivy -y
-
 # Image tara
-trivy image nginx:latest
-trivy image my-app:latest
+trivy image nginx:1.27-alpine
+trivy image my-app:1.4.2
 
 # CI/CD'de: HIGH/CRITICAL varsa build'i durdur
-trivy image --exit-code 1 --severity HIGH,CRITICAL my-app:latest
+trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed my-app:1.4.2
 ```
 
 ---

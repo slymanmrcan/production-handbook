@@ -104,6 +104,7 @@ export const sections = [
       { label: "Denetim & Honeypot", collapsed: true, items: [
         { label: "Uyumluluk (OpenSCAP)", slug: "security/compliance" },
         { label: "Lynis Denetimi", slug: "security/lynis" },
+        { label: "Trivy (Image Taraması)", slug: "security/trivy" },
         { label: "Honeypot & Tarpit", slug: "security/tarpit" },
         { label: "Cowrie Log Analizi", slug: "security/cowrie-analysis" },
       ]},

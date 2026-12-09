@@ -752,14 +752,16 @@ services:
 
 ```bash
 # Trivy ile scan
-trivy image myapp:latest
+trivy image myapp:1.4.2
 
 # Docker Scout
-docker scout cves myapp:latest
+docker scout cves myapp:1.4.2
 
 # Snyk
-snyk container test myapp:latest
+snyk container test myapp:1.4.2
 ```
+
+Trivy kurulumu ve CI gate için: [Trivy rehberi](../security/trivy.md).
 
 ---
 

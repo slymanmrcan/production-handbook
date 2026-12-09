@@ -34,7 +34,7 @@ Bu maddeler eksikse Manager onayı ile geçilebilir ama 24 saat içinde düzelti
 | **Fallbacks** | `docker stop <db-container>`<br>`curl -I https://<app-url>` | Staging ortamında DB yokken kullanıcıya kontrollü hata/bakım cevabı dönmeli; uygulama crash olmamalı. |
 | **Disk / Inode** | `df -h /`<br>`df -i /` | Disk ve inode kullanımı alarm eşiğinin altında kalmalı. |
 | **Rate Limit / Abuse Guard** | `curl -I https://<app-url>`<br>`nginx -T \| rg 'limit_req\|limit_conn'` | Public girişte temel abuse/rate-limit katmanı görünmeli. |
-| **Image Scan** | `trivy image <image:tag>` | Bilinen HIGH/CRITICAL açıklar yönetilmiş veya kabul edilmiş olmalı. |
+| **Image Scan** | `trivy image <image:tag>` | Bilinen HIGH/CRITICAL açıklar yönetilmiş veya kabul edilmiş olmalı. ([Trivy](../security/trivy.md)) |
 
 ## İyileştirme alanları { #good-to-have-iyilestirme }
 
