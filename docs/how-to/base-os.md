@@ -326,6 +326,35 @@ timedatectl show --property=NTPSynchronized --value
 date -u
 ```
 
+### Chrony ile Güvenli Zaman Senkronizasyonu (NTS) { #chrony }
+
+Varsayılan `systemd-timesyncd` yalnızca temel SNTP istemcisidir. Production sunucularda log korelasyonu, TLS sertifika geçerliliği, TOTP 2FA ve [auditd](../security/auditd.md) zaman damgaları için **NTS (Network Time Security)** destekli `chrony` önerilir:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y chrony
+
+sudo install -d -m 755 /etc/chrony/conf.d
+cat <<'EOF' | sudo tee /etc/chrony/conf.d/nts.conf > /dev/null
+# TLS kimlik doğrulamalı (NTS) zaman sunucuları
+server time.cloudflare.com iburst nts
+server nts.netnod.se iburst nts
+EOF
+
+sudo systemctl enable --now chrony
+sudo systemctl restart chrony
+```
+
+Doğrulama:
+
+```bash
+chronyc tracking
+chronyc sources -v
+chronyc authdata
+```
+
+Beklenen sonuç: `chronyc tracking` çıktısında `Leap status : Normal`, `chronyc authdata` çıktısında NTS kaynakları için `NTS` modu ve geçerli anahtar sayısı (`KeyLen` > 0) görünmelidir.
+
 ### Locale Politikası: `C.UTF-8` veya `en_US.UTF-8`
 
 Locale; tarih biçimi, ay adları, karakter seti ve bazı komut çıktılarını etkiler.
@@ -372,6 +401,7 @@ localectl status 2>/dev/null || true
 | FQDN / çözümleme | `hostname -f` | Hata vermemeli, host çözülebilmeli |
 | Timezone | `timedatectl show --property=Timezone --value` | Varsayılan olarak `UTC` dönmeli |
 | NTP sync | `timedatectl show --property=NTPSynchronized --value` | `yes` veya `true` dönmeli |
+| Chrony / NTS | `chronyc tracking && chronyc authdata` | `Leap status : Normal` ve `NTS` aktif görünmeli |
 | Locale | `locale` | `LANG=C.UTF-8` veya beklenen locale görünmeli |
 
 ---

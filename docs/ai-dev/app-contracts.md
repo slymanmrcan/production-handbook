@@ -64,7 +64,7 @@ Referans reçete: [Redis Cache](../recipes/redis.md) · [Şablon](../file-templa
 | Alan | Kural |
 | :--- | :--- |
 | **Ortam Ayrımı** | `dev`, `staging`, `prod` ayrı `.env` ve ayrı compose/stack dizinlerinde yaşar; aynı veritabanını paylaşmaz. |
-| **Secret Yönetimi** | `.env` dosyaları `.gitignore` içindedir; repoda sadece örnek şema (`.env.example`) bulunur. |
+| **Secret Yönetimi** | `.env` dosyaları `.gitignore` içindedir; repoda sadece örnek şema (`.env.example`) bulunur. Pre-commit ve CI'da `gitleaks` ([Secret Yönetimi](../security/secrets.md#gitleaks)) zorunludur; GitHub Actions `uses:` satırları tam commit SHA ile pinlenir. |
 | **İmaj Etiketleme** | Production deploy'ları git SHA veya semver tag (`v1.4.2`) ile yapılır; rollback için önceki tag korunur. |
 | **Migration Güvenliği** | Geriye dönük uyumsuz (destructive) şema değişiklikleri (`DROP COLUMN`) iki aşamalı (expand-and-contract) yapılır. |
 
@@ -81,6 +81,7 @@ docker compose config --quiet
 # 2. Container non-root, limitli ve healthy mi?
 docker inspect <container> --format 'User={{.Config.User}} Health={{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}} Mem={{.HostConfig.Memory}} Pids={{.HostConfig.PidsLimit}} NoNewPriv={{json .HostConfig.SecurityOpt}}'
 
-# 3. Hardcoded secret taraması
-rg -n -i '(password|secret|token|apikey)\s*[:=]\s*["'\'']?[A-Za-z0-9_\-]{8,}' Dockerfile docker-compose*.yml .
+# 3. Hardcoded secret taraması (Gitleaks — staged ve tüm git geçmişi)
+gitleaks protect --staged --redact
+gitleaks git --redact
 ```

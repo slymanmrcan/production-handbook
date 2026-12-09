@@ -12,8 +12,8 @@ Bu kontrollerden biri başarısızsa kullanıcı trafiğini açma.
 
 | Kontrol | Verify Komutu | Beklenen Sonuç |
 | :------ | :------------ | :------------- |
-| **Data Security** | `docker inspect <container> --format '{{range .Mounts}}{{println .Type "->" .Destination}}{{end}}'`<br>`docker inspect <container> --format '{{range .Config.Env}}{{println .}}{{end}}'` | Secret'ler file/volume mount olarak görünmeli; kritik secret değerleri env listesinde taşınmamalı. |
-| **Firewall** | `ufw status verbose`<br>`ss -tulpn` | Sadece 80/443/SSH public açık olmalı; DB portları localhost veya internal network ile sınırlı kalmalı. |
+| **Data Security** | `docker inspect <container> --format '{{range .Mounts}}{{println .Type "->" .Destination}}{{end}}'`<br>`docker inspect <container> --format '{{range .Config.Env}}{{println .}}{{end}}'`<br>`gitleaks git --redact` | Secret'ler file/volume mount olarak görünmeli; kritik secret değerleri env listesinde taşınmamalı ve repo geçmişinde sızıntı olmamalı ([Gitleaks](../security/secrets.md#gitleaks)). |
+| **Firewall** | `ufw status verbose`<br>`ss -tulpn` | Sadece 80/443/SSH (tercihen yalnızca [WireGuard](../security/wireguard.md) üzerinden) açık olmalı; DB ve admin portları localhost veya internal network ile sınırlı kalmalı. |
 | **Backup** | `ls -lh /var/backups/db`<br>`gzip -t /var/backups/db/<latest>.sql.gz`<br>`docker exec <staging-db> psql -U <db_user> -d <db_name> -c 'SELECT NOW();'` | Son backup dosyası mevcut olmalı, gzip doğrulaması geçmeli ve staging restore testi başarılı dönmeli. |
 | **SSL** | `systemctl is-enabled certbot.timer`<br>`certbot certificates` | Timer aktif olmalı, sertifika süresi geçerli görünmeli. |
 | **Non-Root** | `docker inspect <container> --format '{{.Config.User}}'` | Çıktı boş olmamalı ve `root` olmamalı. |
@@ -33,7 +33,7 @@ Bu maddeler eksikse Manager onayı ile geçilebilir ama 24 saat içinde düzelti
 | **Performance** | `wrk -t2 -c50 -d30s https://<app-url>/healthz` | Hedef yükte P99 latency hedefi karşılanmalı; hata oranı kabul edilebilir seviyede kalmalı. |
 | **Fallbacks** | `docker stop <db-container>`<br>`curl -I https://<app-url>` | Staging ortamında DB yokken kullanıcıya kontrollü hata/bakım cevabı dönmeli; uygulama crash olmamalı. |
 | **Disk / Inode** | `df -h /`<br>`df -i /` | Disk ve inode kullanımı alarm eşiğinin altında kalmalı. |
-| **Rate Limit / Abuse Guard** | `curl -I https://<app-url>`<br>`nginx -T \| rg 'limit_req\|limit_conn'` | Public girişte temel abuse/rate-limit katmanı görünmeli. |
+| **Rate Limit / Abuse Guard** | `curl -I https://<app-url>`<br>`nginx -T \| rg 'limit_req\|limit_conn'` | Public girişte temel abuse/rate-limit ve gerekiyorsa WAF katmanı görünmeli ([Nginx Rate Limit & WAF](../recipes/nginx.md#waf)). |
 | **Image Scan** | `trivy image <image:tag>` | Bilinen HIGH/CRITICAL açıklar yönetilmiş veya kabul edilmiş olmalı. ([Trivy](../security/trivy.md)) |
 
 ## İyileştirme alanları { #good-to-have-iyilestirme }
@@ -44,7 +44,7 @@ Bu maddeler eksikse Manager onayı ile geçilebilir ama 24 saat içinde düzelti
 | **CI/CD** | `gh workflow list`<br>`gh run list --limit 5` | Deploy pipeline tanımlı olmalı ve son koşuların durumu görülebilmeli. |
 | **Docs** | `rg -n 'TODO\|TBD\|FIXME' docs/runbooks docs/how-to docs/checklists` | Kritik runbook/checklist sayfalarında açık TODO kalmamalı. |
 | **Change Record** | `git log --oneline -n 5` | Release'e giren commit seti izlenebilir olmalı. |
-| **Security Baseline** | `lynis audit system --quick` | Ağır kritik bulgu görünmemeli veya risk kabulü net olmalı. |
+| **Security Baseline** | `lynis audit system --quick`<br>`sudo auditctl -l \| head` | Ağır kritik bulgu görünmemeli; host ([Lynis](../security/lynis.md)), Docker CIS ([Docker Bench](../security/docker-bench.md)) ve değişiklik takibi ([auditd](../security/auditd.md)) doğrulanmış olmalı. |
 
 ---
 

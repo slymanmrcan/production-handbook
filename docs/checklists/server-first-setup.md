@@ -62,6 +62,10 @@ ss -ltnp
 # Sadece beklenen SSH/HTTP/HTTPS portları public bind edilmiş olmalı.
 ```
 
+:::tip[Admin Erişimini VPN Arkasına Alın]
+SSH ve admin panellerini public internetten tamamen gizlemek için [WireGuard VPN](../security/wireguard.md) kurup SSH'ı yalnızca `wg0` arayüzünden açın.
+:::
+
 ## 4. System Hardening ⚙️
 
 | Ayar            | Dosya/Komut                                                         | Verify                                                                |
@@ -71,6 +75,7 @@ ss -ltnp
 | **TCP BBR**     | `net.core.default_qdisc=fq` + `net.ipv4.tcp_congestion_control=bbr` | `sysctl net.ipv4.tcp_congestion_control` -> bbr olmalı.               |
 | **Auto Update** | `apt install unattended-upgrades`                                   | `systemctl status unattended-upgrades` -> Active olmalı.              |
 | **Fail2Ban**    | `apt install fail2ban`                                              | `fail2ban-client status sshd` -> Hapisteki (Jail) IP'leri göstermeli. |
+| **Auditd**      | `apt install auditd` ([auditd](../security/auditd.md))              | `systemctl is-active auditd` -> `active` ve `auditctl -l` kuralları listelemeli. |
 | **Journal Sağlığı** | `journalctl --disk-usage`                                        | Journal kullanımı makul görünmeli; boot hatası için `journalctl -p err -b` boş veya beklenen olmalı. |
 | **Failed Units** | `systemctl --failed`                                               | `0 loaded units listed` veya bilinçli istisnalar görünmeli.           |
 
@@ -85,6 +90,7 @@ Henüz uygulama deploy etmemiş olsanız bile temel runtime hazır olmalı.
 | **Compose Plugin** | `docker compose version` | V2 compose plugin görünmeli. |
 | **User Group** | `id deployer` | `docker` grubu gerekiyorsa görünmeli. |
 | **Socket Rights** | `stat -c '%U %G %a' /var/run/docker.sock` | Genelde `root docker 660` benzeri dar izinler görünmeli. |
+| **Docker CIS Denetimi** | [Docker Bench](../security/docker-bench.md) | `daemon.json` ve runtime kontrolleri doğrulanmış olmalı. |
 
 ## 6. Final Smoke Test 🚬
 

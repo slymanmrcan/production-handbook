@@ -31,22 +31,23 @@ Güvenliği şu sırayla düşün:
 1. [Temel OS Kurulumu](../how-to/base-os.md)
 2. [Kullanıcı Yönetimi](../how-to/user-management.md)
 3. [SSH Hardening](ssh.md)
-4. [Firewall (UFW)](firewall.md)
-5. [Otomatik Güvenlik Güncellemeleri](updates.md)
+4. [WireGuard VPN (Admin Erişimi)](wireguard.md)
+5. [Firewall (UFW)](firewall.md)
+6. [Otomatik Güvenlik Güncellemeleri](updates.md)
 
 ### Aşama 2: Host Hardening
 
-6. [Kernel Parametreleri](sysctl.md)
+6. [Kernel Parametreleri](sysctl.md) ve [AppArmor (MAC)](apparmor.md)
 7. [2FA](2fa.md)
 8. [Fail2ban](fail2ban.md) veya [CrowdSec](crowdsec.md)
 9. [/tmp Hardening](tmp-hardening.md)
-10. [Dosya Bütünlüğü](fim.md)
+10. [Dosya Bütünlüğü (AIDE)](fim.md) ve [auditd ile Değişiklik Takibi](auditd.md)
 11. [Kaynak Kısıtlamaları](resource-limits.md)
 
 ### Aşama 3: Uygulama ve Container Katmanı
 
-12. [Şifreler ve Secret Yönetimi](secrets.md)
-13. [Docker Hardening](docker.md)
+12. [Şifreler, Secret Yönetimi ve Gitleaks](secrets.md)
+13. [Docker Hardening](docker.md), [Docker Bench (CIS)](docker-bench.md) ve [Falco (Runtime)](falco.md)
 14. [Gereksiz Servisleri Temizle](services.md)
 15. [Monitoring](monitoring.md)
 
@@ -76,6 +77,13 @@ Güvenliği şu sırayla düşün:
 | Birden fazla hostta ortak saldırı verisi | [CrowdSec](crowdsec.md) | Daha merkezi ve paylaşımlı yaklaşım |
 | Hafif SSH odaklı koruma | [SSHGuard](sshguard.md) | Küçük yüzey, düşük kaynak kullanımı |
 | Hızlı host audit'i | [Lynis](lynis.md) | En iyi ilk kontrol |
+| Docker CIS konfigürasyon denetimi | [Docker Bench](docker-bench.md) | Lynis'in Docker karşılığı |
+| Host ve container zorunlu erişim kontrolü (MAC) | [AppArmor](apparmor.md) | `docker-default` profili ve CIS 5.1 karşılığı |
+| İmaj & bağımlılık CVE taraması | [Trivy](trivy.md) | Deploy öncesi CI gate |
+| Container çalışma anı (runtime) anomali tespiti | [Falco](falco.md) | Trivy'yi canlı davranış tespitiyle tamamlar |
+| Gerçek zamanlı dosya/komut değişikliği kaydı | [auditd](auditd.md) | Kim, ne zaman değiştirdi (AIDE'yi tamamlar) |
+| SSH & admin panellerini internetten gizleme | [WireGuard VPN](wireguard.md) | SSH'ı yalnızca `wg0` üzerinden açar |
+| Git repo secret sızıntısı önleme | [Gitleaks](secrets.md#gitleaks) | Pre-commit + CI gate |
 | Denetçi raporu | [OpenSCAP](compliance.md) | Uyumluluk odaklı |
 | Fleet görünürlüğü | [Advanced Tools](advanced-tools.md) | Agent ve central logging gerekir |
 
@@ -94,5 +102,6 @@ Güvenliği şu sırayla düşün:
 - [Runbooks](../runbooks/index.md) incident geldiğinde uygulanır.
 - [Cloud Guardrails](../cloud/shared/index.md) fleet ve platform seviyesinde kontrol ekler.
 
-> [!TIP]
-> Eğer nereden başlayacağını bilmiyorsan önce `ssh.md`, `firewall.md`, `updates.md` ve `lynis.md` sırasını uygula. Bu dördü en yüksek başlangıç değerini verir.
+:::tip[Nereden Başlamalı?]
+Eğer nereden başlayacağını bilmiyorsan önce [SSH Hardening](ssh.md), [Firewall (UFW)](firewall.md), [Otomatik Güncellemeler](updates.md) ve [Lynis](lynis.md) sırasını uygula. Bu dördü en yüksek başlangıç değerini verir.
+:::

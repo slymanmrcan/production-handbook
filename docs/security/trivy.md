@@ -214,3 +214,4 @@ Beklenen sonuç:
 - [Dockerfile Rehberi](../how-to/dockerfile-doc.md): Multi-stage ve minimal base image ile bulgu sayısını azaltın.
 - [Prod-Ready Checklist](../checklists/prod-ready.md): Image Scan maddesi bu sayfaya dayanır.
 - [Lynis](lynis.md): Host denetimi; Trivy ise image/bağımlılık denetimi yapar. Birbirinin yerine geçmez.
+- [Falco (Container Runtime)](falco.md): Trivy deploy öncesi statik tarama, Falco ise çalışan container'da gerçek zamanlı syscall tespitidir.

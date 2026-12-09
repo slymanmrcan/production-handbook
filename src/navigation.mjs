@@ -29,6 +29,7 @@ export const sections = [
         { label: "TLS Sertifikası", slug: "how-to/tls" },
         { label: "Systemd Servis", slug: "how-to/systemd-service" },
         { label: "Zamanlanmış Görevler (Cron)", slug: "how-to/cron" },
+        { label: "Güvenli CI/CD Deploy Hattı", slug: "how-to/cicd-deploy" },
       ]},
       { label: "İzleme & Yedekleme (Day 2)", collapsed: true, items: [
         { label: "Monitoring", slug: "how-to/monitoring" },
@@ -75,6 +76,7 @@ export const sections = [
       { label: "Güvenlik Genel Bakış", slug: "security" },
       { label: "Zorunlu Temel Güvenlik", items: [
         { label: "SSH Hardening", slug: "security/ssh" },
+        { label: "WireGuard VPN (Admin)", slug: "security/wireguard" },
         { label: "Firewall (UFW)", slug: "security/firewall" },
         { label: "Docker Gateway Mimarisi", slug: "security/docker-gateway" },
         { label: "Docker Güvenliği (Hardening)", slug: "security/docker" },
@@ -85,6 +87,7 @@ export const sections = [
       ]},
       { label: "İzleme ve Tespit", items: [
         { label: "Güvenlik İzleme ve Alarmlar", slug: "security/monitoring" },
+        { label: "Falco (Container Runtime)", slug: "security/falco" },
         { label: "Dosya Bütünlüğü (AIDE)", slug: "security/fim" },
         { label: "Malware & Rootkit", slug: "security/malware" },
         { label: "Merkezi Güvenlik Araçları", slug: "security/advanced-tools" },
@@ -95,6 +98,7 @@ export const sections = [
         { label: "CrowdSec", slug: "security/crowdsec" },
         { label: "Kernel Hardening (Sysctl)", slug: "security/sysctl" },
         { label: "Kernel Sözlüğü (Detay)", slug: "security/sysctl-glossary" },
+        { label: "AppArmor (MAC)", slug: "security/apparmor" },
         { label: "Derleyici Kısıtlama", slug: "security/compilers" },
         { label: "Kaynak Kısıtlama (CPU/RAM)", slug: "security/resource-limits" },
         { label: "Tmp Güvenliği (Noexec)", slug: "security/tmp-hardening" },
@@ -104,7 +108,9 @@ export const sections = [
       { label: "Denetim & Honeypot", collapsed: true, items: [
         { label: "Uyumluluk (OpenSCAP)", slug: "security/compliance" },
         { label: "Lynis Denetimi", slug: "security/lynis" },
+        { label: "Docker Bench (CIS)", slug: "security/docker-bench" },
         { label: "Trivy (Image Taraması)", slug: "security/trivy" },
+        { label: "auditd (Değişiklik Takibi)", slug: "security/auditd" },
         { label: "Honeypot & Tarpit", slug: "security/tarpit" },
         { label: "Cowrie Log Analizi", slug: "security/cowrie-analysis" },
       ]},

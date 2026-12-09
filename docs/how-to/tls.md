@@ -156,6 +156,8 @@ Bu iki belge birlikte kullanılmalı:
 | HTTPS çalışıyor mu | `curl -I https://example.com` | 200/301 beklenen yanıt dönmeli |
 | Nginx config temiz mi | `sudo nginx -t` | `syntax is ok` ve `test is successful` olmalı |
 | Tarihler doğru mu | `sudo openssl x509 -in /etc/letsencrypt/live/example.com/fullchain.pem -noout -dates` | `notAfter` gelecekte olmalı |
+| CAA kaydı tanımlı mı | `dig +short CAA example.com` | `0 issue "letsencrypt.org"` (ve varsa `iodef`) görünmeli |
+| TLS sertleştirme testi | `docker run --rm drwetter/testssl.sh:3.2 --severity HIGH --quiet https://example.com` | TLS 1.0/1.1 kapalı, HIGH/CRITICAL zafiyet sıfır olmalı |
 
 ## 11. Kurulumdan Sonra Ne Yapılır?
 
@@ -163,3 +165,67 @@ Bu iki belge birlikte kullanılmalı:
 2. 30 gün kala alarm ekleyin.
 3. `certbot renew --dry-run` çıktısını periyodik kontrol edin.
 4. Yenileme bozulursa [runbook](../runbooks/tls-renewal.md) ile müdahale edin.
+
+---
+
+## 12. CAA DNS Kaydı (Yetkisiz Sertifika Engelleme) { #caa-dns }
+
+CAA (Certification Authority Authorization) DNS kaydı, alan adınız için **yalnızca izin verdiğiniz Sertifika Otoritelerinin (CA)** TLS sertifikası düzenleyebilmesini sağlar. Yetkisiz veya ele geçirilmiş başka bir CA üzerinden alan adınız adına sertifika çıkarılmasını önler.
+
+### Örnek DNS Kayıtları (Let's Encrypt)
+
+DNS sağlayıcınızda kök alan adı için aşağıdaki kayıtları tanımlayın:
+
+```text
+example.com.  IN  CAA  0 issue "letsencrypt.org"
+example.com.  IN  CAA  0 issuewild "letsencrypt.org"
+example.com.  IN  CAA  0 iodef "mailto:security@example.com"
+```
+
+- **`issue`:** Standart (wildcard olmayan) sertifika basabilecek CA.
+- **`issuewild`:** Wildcard (`*.example.com`) sertifika basabilecek CA. Wildcard kullanmıyorsanız `0 issuewild ";"` yazarak tamamen kapatabilirsiniz.
+- **`iodef`:** Yetkisiz sertifika talebi olduğunda raporun iletileceği adres.
+
+:::caution[Ek CA / CDN Kullananlar İçin]
+Önünüzde Cloudflare (Universal SSL) veya AWS Certificate Manager varsa, onların kullandığı CA alan adlarını (`pki.goog`, `digicert.com`, `amazon.com` vb.) `issue` olarak eklemeden CAA yayınlamayın; aksi halde otomatik sertifika yenilemesi başarısız olur.
+:::
+
+### Doğrulama
+
+```bash
+dig +short CAA example.com
+```
+
+Beklenen sonuç: Tanımladığınız `0 issue "letsencrypt.org"` ve `iodef` kayıtları dönmelidir.
+
+---
+
+## 13. TLS Konfigürasyon Denetimi (`testssl.sh`) { #testssl }
+
+`curl -I` yalnızca bağlantının açıldığını gösterir; protokol güvenliğini ölçmez. `testssl.sh`, canlı HTTPS ucunuzdaki TLS protokollerini (`TLS 1.0/1.1` kapalı mı?), cipher suite'leri, sertifika zincirini, HSTS başlığını ve bilinen TLS zafiyetlerini (Heartbleed, POODLE, ROBOT vb.) doğrudan terminalden denetler.
+
+### Çalıştırma (Pinlenmiş İmaj veya APT)
+
+`curl | sh` ve `:latest` kullanmayın. Host'a kurmadan pinlenmiş resmi imajla çalıştırın:
+
+```bash
+# Yalnızca MEDIUM ve üzeri bulguları özetle
+docker run --rm drwetter/testssl.sh:3.2 --severity MEDIUM --quiet https://example.com
+
+# Tam protokol + cipher + zafiyet raporu (JSON çıktısı isteğe bağlı)
+docker run --rm drwetter/testssl.sh:3.2 --protocols --server-defaults --vulnerable https://example.com
+```
+
+Alternatif olarak Ubuntu/Debian resmi paket deposundan kurabilirsiniz:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y testssl.sh
+testssl --severity MEDIUM --quiet https://example.com
+```
+
+### Sonuç Nasıl Okunur ve Doğrulanır
+
+- **Protokoller:** `SSLv2`, `SSLv3`, `TLS 1.0`, `TLS 1.1` **not offered** (kapalı); yalnızca `TLS 1.2` ve `TLS 1.3` **offered** olmalıdır.
+- **Sertifika Zinciri & HSTS:** `Chain of trust` `Ok`, `Strict Transport Security` aktif görünmelidir.
+- **Zafiyetler (`CRITICAL` / `HIGH`):** Herhangi bir bulgu varsa [Nginx Recipe](../recipes/nginx.md) üzerinden `ssl_protocols` / `ssl_ciphers` ayarlarını düzeltin, `sudo nginx -t` ile doğrulayıp reload ettikten sonra `testssl.sh` komutunu tekrar çalıştırın.

@@ -246,6 +246,58 @@ mehmet is not in the sudoers file.
 
 Bu hatayı alıyorsanız işlem başarılıdır. Kullanıcı giriş yapabilir ama sistem yönetemez.
 
+---
+
+## 7. PAM `faillock` ve `sudo` Loglama { #pam-faillock-sudo-logging }
+
+SSH tarafında [Fail2ban](../security/fail2ban.md) ağ tabanlı kaba kuvveti keser; ancak yerel konsol, `su`, `sudo` veya PAM tabanlı oturumlarda ardışık hatalı parola denemelerini kilitlemek ve tüm yetkili komutları kayıt altına almak için PAM `faillock` ve `sudo` loglama kullanılır.
+
+### PAM `faillock` (Hatalı Giriş Kilitleme)
+
+Ubuntu 22.04/24.04 ve Debian 12'de `pam_faillock` yapılandırması `/etc/security/faillock.conf` üzerinden yönetilir:
+
+```bash
+cat <<'EOF' | sudo tee /etc/security/faillock.conf > /dev/null
+# 15 dakika içinde 5 başarısız denemede hesabı 15 dakika kilitle
+deny = 5
+fail_interval = 900
+unlock_time = 900
+audit
+silent
+EOF
+
+sudo chmod 644 /etc/security/faillock.conf
+```
+
+:::caution[Kilitlenme Koruması]
+`even_deny_root` eklemeden önce bulut konsolu (out-of-band) kurtarma erişiminizin çalıştığından emin olun. Kilitlenen bir hesabı kontrol etmek veya açmak için:
+
+```bash
+sudo faillock --user aliops
+sudo faillock --user aliops --reset
+```
+:::
+
+### `sudo` Komut ve I/O Loglama
+
+`/etc/sudoers` dosyasını doğrudan düzenlemeyin; drop-in dosyası oluşturup `visudo -cf` ile **mutlaka** doğrulayın:
+
+```bash
+cat <<'EOF' | sudo tee /etc/sudoers.d/90-logging > /dev/null
+Defaults use_pty
+Defaults logfile="/var/log/sudo.log"
+Defaults log_input, log_output
+Defaults iolog_dir="/var/log/sudo-io/%{user}"
+EOF
+
+sudo chmod 440 /etc/sudoers.d/90-logging
+sudo visudo -cf /etc/sudoers.d/90-logging
+```
+
+- `use_pty`: `sudo` altındaki komutların arka planda terminali ele geçirmesini önler.
+- `logfile`: Tüm `sudo` çağrılarını ayrı bir dosyada toplar (`logrotate` ile döndürülmesi önerilir; bkz. [Logrotate](logrotate.md)).
+- `log_input, log_output`: Yetkili oturumun girdi/çıktı kaydını `sudoreplay` ile incelenebilir şekilde saklar.
+
 ## Ek: Verify Matrix
 
 | Kontrol | Komut | Beklenen Sonuç |
@@ -255,4 +307,6 @@ Bu hatayı alıyorsanız işlem başarılıdır. Kullanıcı giriş yapabilir am
 | Sudo policy | `sudo -l -U aliops` | Beklenen yetki görünmeli |
 | SSH key izinleri | `namei -l /home/aliops/.ssh/authorized_keys` | Dizin ve dosya izinleri güvenli olmalı |
 | Kilitli hesap durumu | `passwd -S hedef_kullanici` | Hesap durumu okunabilmeli |
+| PAM faillock ayarı | `grep -E '^(deny|unlock_time)' /etc/security/faillock.conf` | `deny = 5` ve `unlock_time = 900` görünmeli |
+| Sudoers syntax & log | `sudo visudo -cf /etc/sudoers.d/90-logging && sudo tail -n 5 /var/log/sudo.log` | `parsed OK` ve son `sudo` kayıtları görünmeli |
 | Son girişler | `last \| head` | Beklenen kullanıcı hareketleri görünmeli |

@@ -405,6 +405,108 @@ sudo systemctl restart docker
 | `live-restore`      | Docker restart olunca container'lar ölmesin.                                |
 | `log-driver`        | Logların diski doldurmasını engelle (Log Rotation).                         |
 
+---
+
+## 11. İleri İzolasyon: Rootless Docker, User Namespaces ve Seccomp { #rootless-userns-seccomp }
+
+Container içindeki non-root `USER`, `read_only` ve `cap_drop: [ALL]` kurallarına ek olarak çekirdek (kernel) ve daemon katmanında üç savunma hattı daha bulunur.
+
+| Katman | Ne Sağlar? | Ne Zaman Seçilir? |
+| :----- | :--------- | :---------------- |
+| **`userns-remap`** | Container içi UID `0` host'ta yetkisiz yüksek UID'ye (`100000+`) eşlenir | Mevcut sistem Docker daemon'ı korunarak breakout etkisini azaltmak için ([Docker Bench](docker-bench.md) `2.8`) |
+| **Rootless Docker** | `dockerd` daemon'ının kendisi de root olmadan normal kullanıcıyla çalışır | Çok kiracılı veya daemon seviyesinde root yetkisi istenmeyen host'larda |
+| **Seccomp** | Container'ın çağırabileceği Linux syscall listesini daraltır | Her container'da varsayılan olarak açık kalmalı ([Docker Bench](docker-bench.md) `5.21`) |
+
+### User Namespace Remapping (`userns-remap`)
+
+`/etc/docker/daemon.json` içine `"userns-remap": "default"` eklendiğinde Docker `dockremap` kullanıcısını oluşturur ve container UID'lerini `/etc/subuid` ile `/etc/subgid` aralıklarına haritalar:
+
+```bash
+# 1. daemon.json sözdizimini kontrol et (restart öncesi zorunlu)
+sudo jq . /etc/docker/daemon.json > /dev/null
+
+# 2. Servisi yeniden başlat
+sudo systemctl restart docker
+
+# 3. Haritalanan UID/GID aralıklarını doğrula
+grep dockremap /etc/subuid /etc/subgid
+```
+
+:::caution[Mevcut Volume ve İmaj Etkisi]
+`userns-remap` açıldığında Docker verileri `/var/lib/docker/<uid>.<gid>/` alt dizinine taşınır; önceki imajlar ve bind-mount dosya izinleri yeni UID aralığıyla eşleşmez. Bu ayarı **Day 0 kurulumunda** etkinleştirin ve bind mount klasörlerinin sahipliğini eşlenen UID'ye göre ayarlayın.
+:::
+
+### Rootless Docker (`curl | sh` Olmadan)
+
+`dockerd` servisini tamamen root yetkisi olmadan çalıştırmak için gerekli paketleri resmi APT deposundan kurun (`curl | sh` kullanmayın):
+
+```bash
+sudo apt-get update
+sudo apt-get install -y uidmap dbus-user-session slirp4netns docker-ce-rootless-extras
+```
+
+Ardından rootless kurulumu **normal (non-root) kullanıcıyla** çalıştırın ve oturum kapansa bile servisin ayakta kalması için `linger` açın:
+
+```bash
+# Normal kullanıcı (örn. deployer) ile çalıştırın
+dockerd-rootless-setuptool.sh install
+systemctl --user enable --now docker
+sudo loginctl enable-linger "$USER"
+```
+
+İstemcinin rootless socket'i kullanması için `~/.bashrc` içine ekleyin:
+
+```bash
+export DOCKER_HOST="unix:///run/user/$(id -u)/docker.sock"
+```
+
+:::note[Rootless Kısıtları]
+Rootless modda `<1024` portları (`80/443`) doğrudan bağlanamaz; edge proxy için `net.ipv4.ip_unprivileged_port_start=80` sysctl ayarı veya `CAP_NET_BIND_SERVICE` gerekir. Ayrıca cgroup v2 (`systemd`) aktif olmalıdır.
+:::
+
+### Seccomp Profili (Syscall Kısıtlama)
+
+Docker'ın varsayılan seccomp profili ~44 tehlikeli sistem çağrısını (`reboot`, `mount`, `kexec_load`, `ptrace`, `bpf` vb.) otomatik engeller.
+
+- `security_opt: ["seccomp=unconfined"]` **asla kullanmayın** (profili tamamen devre dışı bırakır).
+- Yüksek riskli servislerde yalnızca gereken syscall'lara izin veren özel bir profil bağlayabilirsiniz:
+
+```yaml
+services:
+  app:
+    image: my-app:1.4.2
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=/etc/docker/seccomp/app-profile.json
+```
+
+### Doğrulama (Verification)
+
+```bash
+# 1. Daemon güvenlik seçeneklerinde seccomp ve userns/rootless görünüyor mu?
+docker info --format '{{.SecurityOptions}}'
+
+# 2. Çalışan container'da seccomp=unconfined kapatılmamış mı?
+docker inspect <container> --format '{{json .HostConfig.SecurityOpt}}'
+
+# 3. Host bakış açısından container süreci root (UID 0) olarak çalışmıyor mu?
+ps -eo user,uid,pid,comm | grep -E '<process_name>|dockerd'
+```
+
+Beklenen sonuç:
+
+- `docker info --format '{{.SecurityOptions}}'` çıktısında `name=seccomp,profile=builtin` (ve aktifse `name=userns` veya `name=rootless`) görünür
+- Hiçbir container'da `seccomp=unconfined` yoktur
+- `ps` çıktısında uygulama süreci host UID `0` yerine non-root veya remapped UID (`100000+`) altında görünür
+
+### İlgili Rehberler
+
+- [Docker Bench Security](docker-bench.md): `2.8` (`userns-remap`) ve `5.21` (`seccomp`) CIS kontrolleri.
+- [Falco (Container Runtime)](falco.md): Seccomp'tan geçen şüpheli syscall davranışlarının gerçek zamanlı tespiti.
+- [Docker Gateway Mimarisi](docker-gateway.md): Ağ ve port izolasyon kuralları.
+
+---
+
 ## Özet: Saldırı vs Önlem 🛡️
 
 | Saldırı Tipi           | Önlem                                      |

@@ -223,7 +223,7 @@ cat /proc/<PID>/environ | tr '\0' '\n'
 
 ---
 
-## 8. Piyasadaki Diğer Alternatifler (Gelişmiş Senaryolar) 🌍
+## 9. Piyasadaki Diğer Alternatifler (Gelişmiş Senaryolar) 🌍
 
 Eğer projeniz büyürse veya `env` dosyasıyla uğraşmak istemezseniz, şu araçlara bakabilirsiniz:
 
@@ -235,4 +235,162 @@ Eğer projeniz büyürse veya `env` dosyasıyla uğraşmak istemezseniz, şu ara
 | **AWS / Google Secrets** | ☁️ Cloud Native  | Bulut sağlayıcınızın kendi servisi. Pahalı olabilir.        | Full AWS/GCP üzerindeki projeler.                                   |
 | **Yandex Lockbox**       | 🇷🇺 Rusya Menşeli | Yandex Cloud'un servisi. HashiCorp alternatifi.             | Yandex Cloud kullananlar. _(Not: Veri gizliliği endişesi olabilir)_ |
 
-> **💡 Tavsiye:** Eğer `.env` yetmiyor ama Vault çok ağır geliyorsa, **Infisical** veya **Bitwarden**'a göz atın. Hem güvenli hem pratiklerdir.
+:::tip[Araç Seçimi]
+`.env` yetmiyor ama Vault ağır geliyorsa **Infisical** veya **Bitwarden Secrets** pratik ve güvenli ara çözümlerdir.
+:::
+
+---
+
+## 10. Gitleaks ile Secret Sızıntısı Önleme { #gitleaks }
+
+`gitleaks`, Git commit geçmişinde, staged değişikliklerde ve dizinlerde unutulmuş API anahtarlarını, private key'leri ve parolaları yakalayan açık kaynak bir secret tarayıcısıdır. Secret'ı `.gitignore` ile korumak tek başına yetmez; yanlışlıkla eklenen bir anahtarı **push edilmeden önce** (pre-commit) ve **merge edilmeden önce** (CI) durdurmak için Gitleaks kullanılır.
+
+### Ne Zaman Kullanılır
+
+- Her geliştirici makinesinde `git commit` öncesi (pre-commit hook)
+- Her Pull Request ve `main` push'unda CI kapısı olarak
+- Mevcut bir repoyu ilk kez public yapmadan veya ekip genişlemeden önce geçmiş commit'leri denetlerken
+
+### Ne İşe Yarar
+
+- Staged dosyalardaki hardcoded token, AWS/GCP anahtarı, SSH/PGP private key ve JWT secret'larını commit anında engeller
+- Tüm Git geçmişini (`gitleaks git`) tarayarak eski commit'lerde unutulmuş sızıntıları çıkarır
+- `--redact` bayrağıyla raporlarda gerçek secret değerini maskeleyerek log sızıntısını önler
+
+### Ne İşe Yaramaz
+
+- Sızmış bir anahtarı otomatik iptal (revoke/rotate) etmez; bulgu çıktığında anahtarı derhal değiştirmeniz gerekir
+- Container imajı içi OS/paket CVE taraması yapmaz; bunun için [Trivy](trivy.md) kullanın
+- Runtime'da çalışan uygulamanın belleğindeki veya loglarındaki secret sızıntısını yakalamaz
+
+### Kurulum (Pinlenmiş Sürüm)
+
+`curl | sh` ve `:latest` kullanmayın. Resmi GitHub release'lerinden belirli bir sürümü çekip SHA256 doğrulaması yapın veya pinlenmiş container imajı kullanın:
+
+```bash
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+VERSION="8.24.2"
+ARCHIVE="gitleaks_${VERSION}_linux_x64.tar.gz"
+BASE_URL="https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}"
+
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+curl -fsSL -o "${TMP_DIR}/${ARCHIVE}" "${BASE_URL}/${ARCHIVE}"
+curl -fsSL -o "${TMP_DIR}/checksums.txt" "${BASE_URL}/gitleaks_${VERSION}_checksums.txt"
+
+(cd "$TMP_DIR" && grep " ${ARCHIVE}\$" checksums.txt | sha256sum -c -)
+
+tar -xzf "${TMP_DIR}/${ARCHIVE}" -C "$TMP_DIR" gitleaks
+sudo install -m 755 "${TMP_DIR}/gitleaks" /usr/local/bin/gitleaks
+```
+
+Kurulumsuz (pinlenmiş Docker imajıyla, read-only mount):
+
+```bash
+docker run --rm -v "$(pwd):/repo:ro" zricethezav/gitleaks:v8.24.2 git /repo --redact
+```
+
+### Kullanım ve Yapılandırma
+
+#### 1. Pre-Commit Hook (Commit Öncesi Engel)
+
+Repo içinde `.git/hooks/pre-commit` oluşturun (veya `pre-commit` framework kullanıyorsanız `.pre-commit-config.yaml` içine pinlenmiş rev ile ekleyin):
+
+```bash
+cat <<'EOF' > .git/hooks/pre-commit
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "HATA: gitleaks kurulu değil. Commit engellendi." >&2
+  exit 1
+fi
+
+gitleaks protect --staged --redact --verbose
+EOF
+
+chmod 755 .git/hooks/pre-commit
+```
+
+#### 2. CI Adımı (GitHub Actions — Tam Commit SHA ile Pinli)
+
+:::caution[Supply Chain Kuralı]
+GitHub Actions workflow'larında `uses:` satırlarını **asla tag ile (`@v2`) değil, resmi release sayfasından doğrulanmış tam 40 karakterlik commit SHA ile** pinleyin.
+:::
+
+```yaml
+# .github/workflows/secret-scan.yml
+name: Secret Scan (Gitleaks)
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@<TAM_COMMIT_SHA> # v4.x
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@<TAM_COMMIT_SHA> # v2.3.x
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+```
+
+#### 3. Geçmiş Commit'leri Tarama (`gitleaks git`)
+
+Repo tarihçesindeki tüm commit'leri taramak için:
+
+```bash
+# Tüm Git geçmişini tara (gerçek değerleri maskele)
+gitleaks git --redact --verbose
+
+# Raporu JSON olarak kaydet (izin 600)
+umask 077
+gitleaks git --redact --report-format json --report-path /tmp/gitleaks-report.json
+```
+
+### Sonuç Nasıl Okunur
+
+- **`no leaks found` (exit code `0`):** Taranan kapsamda kural eşleşmesi yok.
+- **`leaks found` (exit code `1`):** Çıktıdaki `RuleID`, `File`, `Commit` ve `StartLine` alanlarını inceleyin.
+  - **Gerçek secret ise:** Önce ilgili anahtarı/parolayı hemen **rotate/revoke** edin; ardından gerekirse yukarıdaki Bölüm 6'daki gibi geçmişi temizleyin.
+  - **Test/sahte veri (false positive) ise:** Yalnızca o bulgunun fingerprint değerini gerekçesiyle `.gitleaksignore` dosyasına ekleyin; tüm kuralı kapatmayın.
+
+### Verification
+
+```bash
+# 1. Sürüm doğrulaması
+gitleaks version
+
+# 2. Pre-commit hook çalıştırılabilir mi?
+test -x .git/hooks/pre-commit && echo "OK: pre-commit hook executable"
+
+# 3. Staged alan ve tüm geçmiş taraması
+gitleaks protect --staged --redact
+gitleaks git --redact
+```
+
+Beklenen sonuç:
+
+- `gitleaks version` pinlenen sürümü (`8.24.2`) döner
+- `.git/hooks/pre-commit` çalıştırılabilir (`755`)
+- Temiz repoda `gitleaks protect --staged --redact` ve `gitleaks git --redact` `no leaks found` ile `exit 0` döner; bilerek eklenen sahte bir test anahtarında `exit 1` ile commit'i durdurur
+
+### Handbook İlişkisi
+
+- [Uygulama-Sunucu Kontratı](../ai-dev/app-contracts.md): Secret sızıntısı önleme ve Gitleaks CI/pre-commit zorunluluğu.
+- [Hazır Context Şablonları](../ai-dev/context-templates.md): Yeni repolarda AI asistanına verilen Gitleaks ve SHA-pin kuralları.
+- [Trivy (Image Taraması)](trivy.md): İmaj ve bağımlılık taraması; Gitleaks ise Git geçmişi ve commit kapısında uzmanlaşır.
+- [Prod-Ready Checklist](../checklists/prod-ready.md): Canlıya çıkış öncesi secret hijyeni doğrulaması.

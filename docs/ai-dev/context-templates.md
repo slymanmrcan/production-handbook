@@ -29,9 +29,10 @@ This application will be deployed to a hardened Ubuntu LTS server running Docker
    - Expose `GET /healthz` returning HTTP 200.
    - Log structured output to `stdout`/`stderr` (no local log files inside containers).
    - Handle `SIGTERM` for graceful shutdown.
-5. **Secrets:**
+5. **Secrets & CI Hygiene:**
    - Never hardcode secrets or commit `.env`. Maintain `.env.example` with placeholders only.
    - Support file-based secrets (`/run/secrets/...`) where applicable.
+   - Enforce `gitleaks` in pre-commit (`gitleaks protect --staged --redact`) and CI (`gitleaks git --redact`), and pin all GitHub Actions `uses:` references to full commit SHAs (never mutable tags).
 ```
 
 ---
@@ -58,7 +59,8 @@ Kendi standart stack'iniz için doğrudan kullanılabilir genişletilmiş şablo
   - Redis requires password + `maxmemory` policy; app must handle temporary cache unavailability gracefully.
 - **Verification Before Done:**
   - `docker compose config --quiet` must pass.
-  - No hardcoded secrets, no `:latest` tags, no public `0.0.0.0` port bindings except edge `80/443`.
+  - `gitleaks protect --staged --redact` and `gitleaks git --redact` must pass with zero leaks.
+  - No hardcoded secrets, no `:latest` tags, no unpinned GitHub Actions tags, no public `0.0.0.0` port bindings except edge `80/443`.
 ```
 
 ---
