@@ -49,7 +49,7 @@
   "verification": "Onaylı bakımdan sonra uname -r ile hedef sürümü, systemctl --failed ile servis durumunu ve journalctl -b -p err ile yeni açılış hatalarını denetle.",
   "quiz": {
     "question": "Diskte eski ve yeni görüntü bir aradayken hangisi etkin olanı gösterir?",
-    "choices": ["En büyük dosya", "uname -r", "En yeni değişiklik zamanı"],
+    "choices": ["ls -t /boot", "uname -r", "stat /vmlinuz"],
     "correct": 1,
     "explanation": "Birden fazla çekirdek kurulu olabilir. Çalışan sürümü doğrudan sistemden sormak gerekir."
   }

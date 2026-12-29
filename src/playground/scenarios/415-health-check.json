@@ -33,6 +33,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Ölçülen disk kullanımı eşiğin kaç yüzde puan üzerinde?",
       "acceptedCommands": ["2", "2 puan", "iki"],
       "hint": "WARN satırındaki orandan varsayılan eşiği çıkar.",
@@ -51,7 +52,7 @@
   "verification": "Kapasite düzenlemesinden sonra df -h / ile kullanımı kontrol et. /usr/local/bin/health-check.sh sonrasında echo $? sonucu tüm kontroller geçtiğinde 0 olmalı.",
   "quiz": {
     "question": "Betik başarıyla döndüğünde hangi risk devam edebilir?",
-    "choices": ["80 portu kontrol edilmemiştir", "HTTP uç noktası 500 hatası veriyor olabilir", "Betiğin hiçbir servisi kontrol etmemesi"],
+    "choices": ["Yerel 80 ve 443 portları hiç denetlenmez", "HTTP uç noktası 500 hatası veriyor olabilir", "Systemd birimlerinin etkinliği kontrol edilmez"],
     "correct": 1,
     "explanation": "Portun dinlemesi işlevsel bir HTTP yanıtını garanti etmez. Ayrı bir uygulama testi gerekir."
   }

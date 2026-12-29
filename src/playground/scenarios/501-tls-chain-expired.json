@@ -1,0 +1,86 @@
+{
+  "id": "tls-chain-expired",
+  "host": "edge-01",
+  "title": "Eksik ara sertifika zinciri ve acil TLS doğrulaması",
+  "description": "12 Mayıs 2026 saat 10.00 UTC. Süresi dolan shop.example.com sertifikası bu sabah yenilendi. İstemciler hâlâ doğrulama hatası alıyor. Sunulan sertifikanın tarihlerini ve zincirini ayrı ayrı kontrol et.",
+  "category": "SSL/TLS",
+  "difficulty": "Orta",
+  "relatedGuide": ["runbooks/cert-expired", "how-to/tls", "how-to/nginx"],
+  "steps": [
+    {
+      "question": "shop.example.com:443 için SNI ile TLS bağlantısı kur. grep -E ile sertifika zincirindeki s: ve i: satırlarını ve Verify return code değerini göster.",
+      "acceptedCommands": [
+        "openssl s_client -connect shop.example.com:443 -servername shop.example.com </dev/null 2>/dev/null | grep -E 's:|i:|Verify return code'",
+        "openssl s_client -servername shop.example.com -connect shop.example.com:443 </dev/null 2>/dev/null | grep -E 's:|i:|Verify return code'"
+      ],
+      "expectedOutput": " 0 s:CN = shop.example.com\n   i:C = US, O = Let's Encrypt, CN = R11\n    Verify return code: 21 (unable to verify the first certificate)",
+      "hint": "openssl s_client ile -connect ve -servername verip </dev/null 2>/dev/null sonrası grep -E ile s:, i: ve Verify return code satırlarını süz.",
+      "explanation": "Sunucunun listesinde yalnızca yaprak sertifika var. İstemci R11 ara sertifikası üzerinden güven zinciri kuramamış. Nginx’in hangi dosyayı kullandığını kontrol et.",
+      "verification": "Sunucunun eksik ara sertifika zinciri sunduğunu doğruladın."
+    },
+    {
+      "question": "/etc/nginx/sites-enabled/shop.conf içindeki ssl_certificate satırını görüntüle.",
+      "acceptedCommands": [
+        "grep -E 'ssl_certificate\\b' /etc/nginx/sites-enabled/shop.conf",
+        "sudo grep -E 'ssl_certificate\\b' /etc/nginx/sites-enabled/shop.conf",
+        "grep 'ssl_certificate ' /etc/nginx/sites-enabled/shop.conf",
+        "sudo grep 'ssl_certificate ' /etc/nginx/sites-enabled/shop.conf"
+      ],
+      "expectedOutput": "    ssl_certificate /etc/letsencrypt/live/shop.example.com/cert.pem;",
+      "hint": "sites-enabled/shop.conf dosyasında ssl_certificate yönergesini grep ile ara.",
+      "explanation": "Yapılandırma tam zincir yerine yalnızca yaprak sertifikayı içeren cert.pem dosyasına işaret ediyor.",
+      "verification": "Nginx yapılandırmasının yanlış sertifika dosyasını gösterdiğini buldun."
+    },
+    {
+      "question": "cert.pem ve fullchain.pem içindeki sertifika blok sayılarını tek komutta karşılaştır.",
+      "acceptedCommands": [
+        "sudo grep -c 'BEGIN CERTIFICATE' /etc/letsencrypt/live/shop.example.com/cert.pem /etc/letsencrypt/live/shop.example.com/fullchain.pem",
+        "grep -c 'BEGIN CERTIFICATE' /etc/letsencrypt/live/shop.example.com/cert.pem /etc/letsencrypt/live/shop.example.com/fullchain.pem"
+      ],
+      "expectedOutput": "/etc/letsencrypt/live/shop.example.com/cert.pem:1\n/etc/letsencrypt/live/shop.example.com/fullchain.pem:2",
+      "hint": "İki PEM dosyasında BEGIN CERTIFICATE satırlarını saymak için grep -c kullan.",
+      "explanation": "cert.pem tek sertifika taşırken fullchain.pem yaprak sertifikayla birlikte ara sertifikayı da içerir.",
+      "verification": "İki dosya arasındaki zincir farkını sayıyla doğruladın."
+    },
+    {
+      "question": "OpenSSL ile shop.example.com:443 üzerinden sunulan yaprak sertifikanın geçerlilik tarihlerini göster. SNI kullan ve tanı mesajlarını gizle.",
+      "acceptedCommands": [
+        "openssl s_client -connect shop.example.com:443 -servername shop.example.com </dev/null 2>/dev/null | openssl x509 -noout -dates",
+        "openssl s_client -servername shop.example.com -connect shop.example.com:443 </dev/null 2>/dev/null | openssl x509 -noout -dates"
+      ],
+      "expectedOutput": "notBefore=May 12 06:00:00 2026 GMT\nnotAfter=Aug 10 05:59:59 2026 GMT",
+      "hint": "İlk adımdaki s_client çağrısını kullan. Bu kez çıktıyı openssl x509 -noout -dates ile işle.",
+      "explanation": "12 Mayıs saat 10.00 UTC, sunulan sertifikanın geçerlilik aralığında. Zincirde eksik olan ara sertifika hâlâ gerekli.",
+      "verification": "İstemcinin gördüğü sertifikanın süresinin dolmadığını doğruladın."
+    },
+    {
+      "type": "answer",
+      "question": "Ara sertifikanın da istemcilere sunulması için ssl_certificate yönergesi hangi dosya adına işaret etmelidir?",
+      "acceptedCommands": [
+        "fullchain.pem",
+        "/etc/letsencrypt/live/shop.example.com/fullchain.pem"
+      ],
+      "hint": "Yaprak ve ara sertifikayı birlikte taşıyan PEM dosyasının adını yaz.",
+      "explanation": "Bu Certbot kurulumunda fullchain.pem önce yaprak sertifikayı, ardından ara sertifikayı taşır. Nginx bu sırayla zinciri sunabilir."
+    },
+    {
+      "question": "Ekip ssl_certificate yolunu düzeltti. Servisi yeniden yüklemeden önce Nginx yapılandırmasını test et.",
+      "acceptedCommands": ["sudo nginx -t"],
+      "expectedOutput": "nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\nnginx: configuration file /etc/nginx/nginx.conf test is successful",
+      "hint": "Nginx yapılandırmasını reload öncesi sınayan bayrağı sudo ile çalıştır.",
+      "explanation": "Sözdizimi ve sertifika dosya yolları geçerli. Şimdi güvenli biçimde reload yapılıp dışarıdan tekrar TLS doğrulaması yapılabilir.",
+      "verification": "Reload öncesi Nginx yapılandırma testini başarıyla geçtin."
+    }
+  ],
+  "verification": "Onaylı değişiklikte sudo nginx -t && sudo systemctl reload nginx kullan. Dışarıdan openssl s_client -connect shop.example.com:443 -servername shop.example.com -verify_hostname shop.example.com -verify_return_error </dev/null ile zinciri ve alan adını doğrula. curl -fsSI https://shop.example.com/ ile beklenen HTTP 200 yanıtını kontrol et.",
+  "quiz": {
+    "question": "Nginx’te fullchain.pem yerine cert.pem kullanıldığında neden Verify return code: 21 oluşur?",
+    "choices": [
+      "Sunucu ara sertifikayı göndermediği için istemci güven zincirini kuramaz",
+      "cert.pem dosyası özel anahtarı da içerdiğinden el sıkışma sırasında reddedilir",
+      "Let’s Encrypt yaprak sertifikası 24 saat içinde otomatik iptal edilir"
+    ],
+    "correct": 0,
+    "explanation": "Bazı masaüstü tarayıcılar eksik ara sertifikayı önbellekten tamamlayabilse de curl, mobil istemciler ve API servisleri zincir eksikliğinde bağlantıyı reddeder."
+  }
+}

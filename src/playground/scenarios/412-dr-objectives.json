@@ -25,6 +25,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Ölçülen veri kaybı penceresi kaç dakika?",
       "acceptedCommands": ["12", "12 dk", "12 dakika"],
       "hint": "Kesinti anından son kontrol işaretinin zamanını çıkar.",
@@ -40,6 +41,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Hizmete dönüş süresi RTO hedefini kaç dakika aştı?",
       "acceptedCommands": ["4", "4 dk", "4 dakika"],
       "hint": "ORDER_OK ile OUTAGE arasındaki süreden 30 dakikayı çıkar.",

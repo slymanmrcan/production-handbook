@@ -50,7 +50,7 @@
   "verification": "Kural düzeltildikten sonra sudo logrotate -d /etc/logrotate.d/app çalıştır. Staging rotasyonunda sudo ls -l /proc/2410/fd ile güncel tanıtıcıyı bul ve stat -c '%s' app.log ile yeni veri yazıldığını doğrula.",
   "quiz": {
     "question": "copytruncate neden son çare olarak düşünülür?",
-    "choices": ["Kopyalama ve sıfırlama arasında yazılan kayıtlar kaybolabilir", "Hiçbir zaman disk alanı kullanmaz", "Yalnız journal ile çalışır"],
+    "choices": ["Kopyalama ve sıfırlama arasında yazılan kayıtlar kaybolabilir", "İşlem sırasında eski günlük dosyasını kopyalamadan siler", "Yalnızca systemd journal dosyaları için geçerli olup diskte çalışmaz"],
     "correct": 0,
     "explanation": "Kopyalama ve kısaltma ayrı işlemlerdir. Uygulama izin veriyorsa dosyayı güvenle yeniden açtırmak tercih edilir."
   }

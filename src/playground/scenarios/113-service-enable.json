@@ -41,7 +41,7 @@
     },
     {
       "question": "journalctl ile report-worker biriminin son iki kaydını getir.",
-      "acceptedCommands": ["journalctl -u report-worker -n 2 --no-pager", "journalctl -u report-worker.service -n 2", "journalctl -u report-worker -n 2"],
+      "acceptedCommands": ["journalctl -u report-worker -n 2 --no-pager", "journalctl -u report-worker.service -n 2", "journalctl -u report-worker -n 2", "sudo journalctl -u report-worker -n 2 --no-pager", "sudo journalctl -u report-worker.service -n 2", "sudo journalctl -u report-worker -n 2"],
       "expectedOutput": "May 12 11:50:12 web-01 worker[2861]: connected queue=reports\nMay 12 11:50:13 web-01 worker[2861]: accepted job=842",
       "hint": "-u report-worker birimi, -n 2 kayıt sayısını seçer.",
       "explanation": "İşçi kuyruğa bağlanmış ve bir iş almış. İşin tamamlanıp tamamlanmadığını ayrıca izle.",

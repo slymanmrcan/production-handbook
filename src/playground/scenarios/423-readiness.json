@@ -32,7 +32,7 @@
     },
     {
       "question": "journalctl ile worker biriminin son iki kaydını sayfalama olmadan oku.",
-      "acceptedCommands": ["journalctl -u worker -n 2 --no-pager", "journalctl -u worker.service -n 2 --no-pager", "journalctl --no-pager -n 2 -u worker"],
+      "acceptedCommands": ["journalctl -u worker -n 2 --no-pager", "journalctl -u worker.service -n 2 --no-pager", "journalctl --no-pager -n 2 -u worker", "sudo journalctl -u worker -n 2 --no-pager", "sudo journalctl -u worker.service -n 2 --no-pager", "sudo journalctl --no-pager -n 2 -u worker"],
       "expectedOutput": "May 12 10:25:00 web-01 worker[3241]: dependency=queue connect timeout\nMay 12 10:25:01 web-01 worker[3241]: GET /readyz 503 reason=queue_unavailable",
       "hint": "journalctl -u ile birimi, -n 2 ile kayıt sayısını ver ve --no-pager ekle.",
       "explanation": "İş kuyruğuna bağlantı zaman aşımına uğramış. Bağımlılığın erişimini ve durumunu ilgili ekiple incele.",
@@ -40,6 +40,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Hangi bağımlılık iş kabulünü engelliyor?",
       "acceptedCommands": ["queue", "kuyruk", "iş kuyruğu", "mesaj kuyruğu"],
       "hint": "İlk satırdaki dependency alanına bak.",
@@ -49,7 +50,7 @@
   "verification": "curl -fsS http://127.0.0.1:4200/readyz başarılı olmalı. journalctl -u worker --since '5 minutes ago' --no-pager içinde yeni timeout olmadığını ve test işinin tüketildiğini doğrulamadan trafik açma.",
   "quiz": {
     "question": "Trafiği /livez sonucuna göre açmanın riski nedir?",
-    "choices": ["Kuyruğa ulaşamayan işleyiciye yeni işler gelebilir", "İşleyici otomatik silinir", "Kuyruk boyutu sıfırlanır"],
+    "choices": ["Kuyruğa ulaşamayan işleyiciye yeni işler gelebilir", "Bağlantı hatasında işleyici konteyneri otomatik silinir", "Liveness geçtiğinde biriken iş kuyruğu sıfırlanır"],
     "correct": 0,
     "explanation": "Canlılık, sürecin yanıt verdiğini gösterir. Trafik kabulü için gereken bağımlılıklar hazırlık denetiminde ölçülmelidir."
   }

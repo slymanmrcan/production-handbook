@@ -40,6 +40,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Yenileme için başka yol hazırlanmadan snapd temizlenebilir mi?",
       "acceptedCommands": ["hayır", "hayir", "temizlenemez"],
       "hint": "Kullandığın istemcinin dizinini ve timer adını karşılaştır.",
@@ -49,7 +50,7 @@
   "verification": "systemctl list-timers snap.certbot.renew.timer ile sonraki tetiklemeyi bul. Onaylı bakımda sudo certbot renew --dry-run ile yenilemeyi sına.",
   "quiz": {
     "question": "Kullanılmayan servis kararından önce ne araştırılır?",
-    "choices": ["Bağlı uygulamalar ve zamanlayıcılar", "Yalnız anlık CPU kullanımı", "Son giriş yapan kullanıcı"],
+    "choices": ["Bağlı uygulamalar ve zamanlayıcılar", "Servisin son bir saatteki CPU kullanımı", "Kurulu paketin diskteki kapladığı alan"],
     "correct": 0,
     "explanation": "Aralıklı çalışan kritik işler gözlem anında CPU tüketmeyebilir."
   }

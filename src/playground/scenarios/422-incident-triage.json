@@ -33,6 +33,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "İki düğüm toplamında 09.05 dakikasındaki 503 oranı yüzde kaç?",
       "acceptedCommands": ["25", "%25", "25%", "yüzde 25"],
       "hint": "450 hatayı iki düğümün toplam istek sayısına böl.",
@@ -50,7 +51,7 @@
   "verification": "Onaylı müdahale sonrasında tail -n 10 traffic.log ve tail -n 10 probes.log ile kullanıcı hatalarının düştüğünü ve kalan düğümde yük sınırının aşılmadığını izle. Müdahale saatini ve sonucu olay kaydına ekle.",
   "quiz": {
     "question": "İlk hatadan 30 saniye önceki yayın neyi kanıtlar?",
-    "choices": ["Yayının kesin kök neden olduğunu", "Geri dönüşün güvenli olacağını", "Zaman yakınlığını ve araştırılması gereken bir ilişkiyi"],
+    "choices": ["Son yayının başka kanıt olmadan kesin kök neden olduğunu", "Önceki sürüme geri dönüşün tamamen risksiz olacağını", "Zaman yakınlığını ve araştırılması gereken bir ilişkiyi"],
     "correct": 2,
     "explanation": "Tek başına zaman sırası nedensellik kurmaz. Hata kayıtlarını, sürüm farklarını ve müdahale sonrasındaki ölçümleri karşılaştır."
   }

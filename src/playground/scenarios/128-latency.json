@@ -33,6 +33,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "TLS kurulumunun bitişiyle ilk baytın gelişi arasında kaç milisaniye var?",
       "acceptedCommands": ["2100", "2100 ms", "2100ms"],
       "hint": "Üçüncü değerden ikinciyi çıkar ve 1000 ile çarp.",
@@ -50,7 +51,7 @@
   "verification": "Her iki curl ölçümünü aynı zaman aralığında tekrarla. /reports için time_starttransfer değerini proxy günlüklerindeki upstream süreleri ve uygulamanın p95 gecikmesiyle karşılaştır.",
   "quiz": {
     "question": "Bu ölçümler hangi sonucu destekler?",
-    "choices": ["İkinci yönlendirici HTTP isteklerinin %30’unu düşürüyor", "TLS kurulumu iki saniye sürüyor", "Rapor isteğinde TLS sonrasındaki bekleme ayrıca incelenmeli"],
+    "choices": ["İkinci yönlendirici HTTP isteklerinin %30’unu düşürüyor", "TLS el sıkışması her istekte iki saniyeden fazla gecikme yaratıyor", "Rapor isteğinde TLS sonrasındaki bekleme ayrıca incelenmeli"],
     "correct": 2,
     "explanation": "Karşılaştırma, araştırmayı rapor yoluna daraltır. Kesin neden için sunucu tarafındaki süreler de gerekir."
   }

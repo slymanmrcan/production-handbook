@@ -50,7 +50,7 @@
   "verification": "sudo findmnt --verify ile fstab hatalarını denetle. Planlı açılıştan sonra findmnt -M /srv/media ve df -hT /srv/media ile kaynağı ve kapasiteyi yeniden doğrula.",
   "quiz": {
     "question": "Uygulamanın diski beklemesi için systemd biriminde hangi bağımlılık uygun olur?",
-    "choices": ["After=network.target", "RequiresMountsFor=/srv/media", "Restart=always"],
+    "choices": ["After=network-online.target", "RequiresMountsFor=/srv/media", "WorkingDirectory=/srv/media"],
     "correct": 1,
     "explanation": "RequiresMountsFor, belirtilen yola erişmek için gerekli mount birimlerini başlatma sırasına dahil eder."
   }

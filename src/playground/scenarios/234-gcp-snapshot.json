@@ -49,7 +49,7 @@
   "verification": "dr-lab-01 üzerinde lsblk -f ve findmnt -T /srv/restore ile kurtarma diskini ve salt okunur bağlamayı doğrula. Beklenen veri örneklerini tatbikat envanteriyle karşılaştır.",
   "quiz": {
     "question": "Aynı adla disk silinip yeniden oluşturulduğunda hangi alan kaynak ayrımını sağlar?",
-    "choices": ["Zone adı", "Disk kapasitesi", "Snapshot içindeki sourceDiskId"],
+    "choices": ["Snapshot içindeki storageBytes", "Diskin bulunduğu bölge (zone) adı", "Snapshot içindeki sourceDiskId"],
     "correct": 2,
     "explanation": "Snapshot kaynak disk kimliğini saklar. İsim tekrar kullanılsa bile bu kimlikle eski ve yeni diski ayırt edebilirsin."
   }

@@ -49,7 +49,7 @@
   "verification": "aws ec2 describe-instances --profile lab-reader --region eu-central-1 --query 'Reservations[].Instances[].InstanceId' ile izin verilen envanteri doğrula. Kimlik veya bölge uyuşmazlığında işlemi durdur.",
   "quiz": {
     "question": "STS yanıtındaki ARN tek başına hangi bilgiyi vermez?",
-    "choices": ["Rolün adını", "Gerçek izinlerin yalnızca okumayla sınırlı olduğunu", "Oturum ARN’sindeki hesap numarasını"],
+    "choices": ["Üstlenilen IAM rolünün adını ve oturum kimliğini", "Gerçek izinlerin yalnızca okumayla sınırlı olduğunu", "Bu kimliğin bağlı olduğu AWS hesap numarasını"],
     "correct": 1,
     "explanation": "Adlandırma bir ipucudur. Etkin izinler ilgili politikalara ve erişim sınırlarına bağlıdır."
   }

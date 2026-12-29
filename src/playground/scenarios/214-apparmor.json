@@ -32,6 +32,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Reddedilen erişim okuma mı yazma mı?",
       "acceptedCommands": ["okuma", "r", "read"],
       "hint": "denied_mask içindeki r harfini yorumla.",
@@ -49,7 +50,7 @@
   "verification": "Onaylı profil güncellemesinden sonra aynı isteği tekrarla. sudo journalctl -k --since '2 minutes ago' | grep DENIED ile yeni ret olup olmadığına bak ve profilin enforce kaldığını doğrula.",
   "quiz": {
     "question": "Tema dosyası için en dar kapsamlı düzeltme hangisi?",
-    "choices": ["Tüm profilleri kaldırmak", "Tüm dizini yazılabilir yapmak", "İhtiyaç doğrulanırsa tek dosyaya profil içinde okuma izni tanımlamak"],
+    "choices": ["Hatanın tekrarını önlemek için servisin AppArmor profilini silmek", "Erişim sorununu gidermek için tüm /srv/theme dizinini yazılabilir yapmak", "İhtiyaç doğrulanırsa tek dosyaya profil içinde okuma izni tanımlamak"],
     "correct": 2,
     "explanation": "İzin değişikliği uygulamanın gerçekten ihtiyaç duyduğu kaynak ve işlemle sınırlanır."
   }

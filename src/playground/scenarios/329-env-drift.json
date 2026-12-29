@@ -50,7 +50,7 @@
   "verification": "Onaylı düzeltmeden sonra docker compose --env-file .env.staging config --quiet ile modeli doğrula. Yeni dağıtımda curl -fsS http://127.0.0.1:4400/readyz ile veritabanı erişimini sınayan hazırlık kontrolünü çalıştır.",
   "quiz": {
     "question": "Anahtar adı düzeldikten sonra uygulama hâlâ dosyayı okuyamıyorsa neyi kontrol edersin?",
-    "choices": ["Gizli dosyanın bağlandığı yolu ve uygulama kullanıcısının okuma iznini", "Tarayıcının çerez süresini", "Alan adının CAA kaydını"],
+    "choices": ["Gizli dosyanın bağlandığı yolu ve uygulama kullanıcısının okuma iznini", "Konteyner imajının oluşturulma tarihini ve işletim sistemi sürümünü", "Compose dosyasındaki servis adının büyük/küçük harf sırasını ve portunu"],
     "correct": 0,
     "explanation": "Dosya yolunun tanımlı olması, dosyanın doğru yerde ve erişilebilir olduğunu garanti etmez."
   }

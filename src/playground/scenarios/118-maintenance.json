@@ -33,6 +33,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Planlanan saklama süresi yedi günlük alt sınırın kaç gün gerisinde?",
       "acceptedCommands": ["4", "4 gün", "dört"],
       "hint": "Kuralla deneme çıktısındaki gün sayısını karşılaştır.",
@@ -40,7 +41,7 @@
     },
     {
       "question": "Journal dosyalarının mevcut disk kullanımını journalctl ile ölç.",
-      "acceptedCommands": ["sudo journalctl --disk-usage", "journalctl --disk-usage", "journalctl --disk-usage --no-pager"],
+      "acceptedCommands": ["sudo journalctl --disk-usage", "journalctl --disk-usage", "journalctl --disk-usage --no-pager", "sudo journalctl --disk-usage --no-pager"],
       "expectedOutput": "Archived and active journals take up 428.0M in the file system.",
       "hint": "journalctl komutuna --disk-usage ekle.",
       "explanation": "428 MiB değeri etkin ve arşivlenmiş dosyaların toplamı. Temizlenebilecek alan doğrudan bu sayıdan çıkarılamaz.",
@@ -50,7 +51,7 @@
   "verification": "İncelenmiş yeni sürümde sudo DRY_RUN=1 /usr/local/bin/maintenance.sh ile bütün planı yeniden denetle. Saklama süresi en az 7d olmalı. Paket ve imaj temizliği geri dönüş planına uymalı.",
   "quiz": {
     "question": "Volume temizliğinin kapalı olması hangi riski hâlâ açık bırakır?",
-    "choices": ["Zamanlayıcı saat dilimi değişir", "Bütün bağlı volume’lar silinir", "Kullanılmayan geri dönüş imajları kaldırılabilir"],
+    "choices": ["Çalışan konteynerlerin kök dosya sistemi silinir", "Bağlı tüm kalıcı volume verileri sıfırlanabilir", "Kullanılmayan geri dönüş imajları kaldırılabilir"],
     "correct": 2,
     "explanation": "İmaj temizliği ayrı bir işlemdir. Bakım öncesinde önceki sürümün yeniden temin edilebildiğini doğrula."
   }

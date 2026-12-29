@@ -50,7 +50,7 @@
   "verification": "sha256sum -c offsite.sha256 && gzip -t offsite.sql.gz başarıyla bitmeli. İzole geri yüklemeden sonra beklenen satır sayılarıyla karşılaştır ve yerel aktarım hatasını olay kaydına ekle.",
   "quiz": {
     "question": "İki kopya da bütünlük testinde başarısız olursa ne yaparsın?",
-    "choices": ["Arşivleri korur, kurtarma sorumlusuna haber verir ve önceki doğrulanmış kopyayı araştırırım", "Dosya uzantısını değiştiririm", "Daha büyük dosyayı canlı veritabanında denerim"],
+    "choices": ["Arşivleri korur, kurtarma sorumlusuna haber verir ve önceki doğrulanmış kopyayı araştırırım", "Sıkıştırma başlığını atlamak için dosya uzantısını değiştirip arşivleri yeniden açmaya çalışırım", "Daha büyük boyuttaki kopyayı sağlam varsayıp doğrudan canlı veritabanına geri yüklerim"],
     "correct": 0,
     "explanation": "Kurtarma noktası geriye kayabilir. Olası veri kaybını ve yeni kurtarma süresini ekiple değerlendir."
   }

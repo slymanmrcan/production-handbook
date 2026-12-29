@@ -49,7 +49,7 @@
   "verification": "sudo journalctl -u crowdsec-firewall-bouncer -n 20 ile hatayı yerel olarak incele. Düzeltme sonrasında sudo cscli bouncers list ile son sorgu zamanını ve firewall üzerindeki kuralı doğrula.",
   "quiz": {
     "question": "cscli decisions list içinde ban görülmesi neyi doğrular?",
-    "choices": ["Firewall paketi düşürdü", "Etkin bir engel kararı var", "SSH durduruldu"],
+    "choices": ["Bouncer paketi düşürdü", "Etkin bir engel kararı var", "SSH servisi erişime kapatıldı"],
     "correct": 1,
     "explanation": "Karar ve uygulama farklı aşamalardır. Sonucu güvenlik duvarında ayrıca doğrula."
   }

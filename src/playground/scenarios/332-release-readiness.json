@@ -41,6 +41,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Karar matrisine göre GO, GO with Risk veya NO-GO seçeneklerinden hangisini kaydedersin?",
       "acceptedCommands": ["NO-GO", "NO GO", "NOGO"],
       "hint": "Yedekten dönüş zorunlu kontroller arasında.",
@@ -50,7 +51,7 @@
   "verification": "Yeni prova sonrası tail -n 3 restore-test.log ile başarıyı ve veri kontrollerini doğrula. Tüm zorunlu maddeler geçince kararı yenile. Yayın sonrası ilk 15 dakika sağlık ve hata oranlarını izle.",
   "quiz": {
     "question": "Hangi kanıt eksik olan kontrolü tamamlar?",
-    "choices": ["Aynı yedeğin izole ortama geri yüklenmesi ve veri doğrulamasının geçmesi", "Bir kez daha HTTP 200 almak", "Arşiv dosyasının boyutunu ölçmek"],
+    "choices": ["Aynı yedeğin izole ortama geri yüklenmesi ve veri doğrulamasının geçmesi", "Önizleme adresinden farklı aralıklarla bir kez daha HTTP 200 yanıtı almak", "Üretilen yedek arşivinin dosya boyutunu ve oluşturma tarihini doğrulamak"],
     "correct": 0,
     "explanation": "Kurtarılabilirliği göstermek için gerçek geri yükleme ve veri kontrolleri birlikte gerekir."
   }

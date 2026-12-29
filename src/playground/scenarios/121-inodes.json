@@ -51,7 +51,7 @@
   "verification": "İş sahibiyle birikimi giderdikten sonra df -i /srv/previews ile IFree değerinin arttığını, journalctl -u preview-worker -n 20 ile yeni yazma hatası olmadığını ve kuyruğun azaldığını doğrula.",
   "quiz": {
     "question": "Dolu bir dosyayı sıfır bayta kısaltmak neden bu sorunu çözmeyebilir?",
-    "choices": ["Kısaltma her zaman yeni bir bölüm oluşturur", "Boş dosyaların hepsi RAM’de tutulur", "Dosya varlığını sürdürür ve inode kullanır"],
+    "choices": ["Kısaltma dosya sahibinin kotasını hemen yenilemez", "Sıfır baytlık dosyalar önbellekte blok tutar", "Dosya varlığını sürdürür ve inode kullanır"],
     "correct": 2,
     "explanation": "İçeriği küçültmek veri bloklarını serbest bırakabilir. Dosya kaydı kaldığı sürece inode kullanımda kalır."
   }

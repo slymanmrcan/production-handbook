@@ -49,7 +49,7 @@
   "verification": "journalctl -u catalog -b ile önceki çıkışları incele. Onaylı düzeltme sonrası systemd-analyze verify catalog.service ve sudo systemctl daemon-reload ardından systemctl show catalog -p Restart ile etkin değeri doğrula.",
   "quiz": {
     "question": "Paket güncellemesinde yerel kuralı korumak için nerede düzenleme yaparsın?",
-    "choices": ["Paketin /usr/lib altındaki ana dosyasında", "/etc/systemd/system/catalog.service.d/ altında", "Journal dosyasında"],
+    "choices": ["Paketin /usr/lib/systemd/system birim dosyasında", "/etc/systemd/system/catalog.service.d/ altında", "/run/systemd/system altındaki geçici dizinde"],
     "correct": 1,
     "explanation": "Yerel ek dosya paketle gelen ana tanımın üzerine uygulanır ve ayrı yönetilir."
   }

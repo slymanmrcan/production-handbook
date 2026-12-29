@@ -7,7 +7,7 @@
   "relatedGuide": ["security/firewall", "how-to/port-checks", "troubleshooting/network", "reference/commands/network"],
   "quiz": {
     "question": "UFW’de izin görünmesine ve Nginx’in dinlemesine rağmen dış bağlantı zaman aşımına uğruyor. Hangi katmanı da kontrol etmelisin?",
-    "choices": ["Bulut güvenlik duvarı", "Log saklama süresi", "Swap boyutu"],
+    "choices": ["Bulut güvenlik duvarı", "Nginx worker sınırı", "Yerel DNS önbelleği"],
     "correct": 0,
     "explanation": "Bulut sağlayıcısının ağ kuralları, paketler sunucuya ulaşmadan önce trafiği engelleyebilir."
   },
@@ -23,6 +23,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Hiçbir kuralla eşleşmeyen yeni bir gelen bağlantıya hangi varsayılan işlem uygulanır? İngilizce işlem adını yaz.",
       "acceptedCommands": ["deny", "deny (incoming)"],
       "hint": "Default satırında (incoming) ifadesinin hemen soluna bak.",
@@ -48,6 +49,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "198.51.100.27 adresinden TCP 443’e gelen bağlantıyı hangi kural engelliyor? Kural numarasını yaz.",
       "acceptedCommands": ["3", "[3]", "[ 3]", "3. kural"],
       "hint": "198.51.100.27, 198.51.100.0/24 ağı içinde. Bu kaynakla ve 443/tcp ile ilk eşleşen satırı bul.",

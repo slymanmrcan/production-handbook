@@ -49,7 +49,7 @@
   "verification": "Yeni oturumda printenv LANG ile C.UTF-8 sonucunu ara. sudo -l -U deployer ile bu başlangıç hesabının gerçek sudo politikasını denetle.",
   "quiz": {
     "question": "İlk açılış beklenenden uzun sürerse en çok zaman alan aşamaları hangi komut gösterir?",
-    "choices": ["cloud-init clean", "cloud-init analyze blame", "hostnamectl --static"],
+    "choices": ["cloud-init status --long", "cloud-init analyze blame", "cloud-init query --all"],
     "correct": 1,
     "explanation": "analyze blame aşama sürelerini listeler. clean durum kaydını değiştirdiği için teşhis amacıyla kullanılmaz."
   }

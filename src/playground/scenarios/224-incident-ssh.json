@@ -3,7 +3,7 @@
   "title": "Şüpheli SSH girişinin zaman çizelgesini kurma",
   "description": "web-01 güvenilir konsoldan izole edildi. Olay ekibi, host dışındaki merkezi arşivden alınan ve hassas alanları çıkarılan salt okunur UTC kayıtlarını hazırladı. 12 Mayıs 2026 günü 03.10–03.15 arasını incele.",
   "category": "Güvenlik",
-  "difficulty": "İleri",
+  "difficulty": "Orta",
   "directory": "/srv/incident/42",
   "relatedGuide": ["runbooks/suspected-compromise", "security/monitoring", "runbooks/incident-response", "how-to/centralized-logging"],
   "steps": [

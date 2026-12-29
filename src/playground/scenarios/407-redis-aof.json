@@ -50,7 +50,7 @@
   "verification": "Kapasite sağlandıktan sonra df -h /srv/cache/data ve redis-cli INFO persistence | grep aof_last_write_status ile boş alanı ve ok durumunu doğrula. İzole ortamda kurtarma testi yap.",
   "quiz": {
     "question": "Bu durumda neden doğrudan restart risklidir?",
-    "choices": ["Son değişiklikler yalnız bellekte olabilir", "Restart diski genişletir", "Restart inode sayısını azaltır"],
+    "choices": ["Son değişiklikler yalnız bellekte olabilir", "Restart işlemi bellek sınırını sıfırlar", "Restart işlemi RDB anlık görüntüsünü siler"],
     "correct": 0,
     "explanation": "Başarısız AOF yazıları sonrası kalıcı kayıt bellekteki durumun gerisinde kalabilir."
   }

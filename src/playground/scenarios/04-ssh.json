@@ -1,13 +1,13 @@
 {
   "id": "ssh-publickey",
   "title": "SSH bağlantısı neden reddediliyor?",
-  "description": "Dosya aktarımından sonra ops hesabıyla girişte Permission denied (publickey) hatası alıyorsun. web-01 sağlayıcı konsolunda ops olarak oturumun açık.",
+  "description": "Dosya aktarımından sonra ops hesabıyla girişte Permission denied (publickey) hatası alıyorsun. web-01 sağlayıcı konsolunda ops olarak oturumun açık. Bu makinede portu doğrudan ssh.service dinliyor.",
   "difficulty": "Başlangıç",
   "category": "SSH",
   "relatedGuide": ["security/ssh", "runbooks/ssh-lockout", "how-to/file-permissions", "how-to/base-os"],
   "quiz": {
     "question": "İzinler düzeltildi. Mevcut konsolu kapatmadan erişimin geri geldiğini nasıl doğrularsın?",
-    "choices": ["Yalnızca servis durumuna bakarım", "Sunucuyu yeniden başlatırım", "İkinci terminalden anahtarla giriş yaparım"],
+    "choices": ["Yalnızca sshd servisinin durumuna bakarım", "Mevcut oturumu kapatıp yeniden bağlanırım", "İkinci terminalden anahtarla giriş yaparım"],
     "correct": 2,
     "explanation": "Yeni bir oturum açmak bağlantıyı ve kimlik doğrulamayı birlikte sınar. Başarılı olana kadar konsolu açık tut."
   },
@@ -17,7 +17,7 @@
       "acceptedCommands": ["sudo ss -lntp | grep sshd", "sudo ss -tlnp | grep sshd", "sudo ss -ntlp | grep sshd", "sudo ss -ltnp | grep sshd", "sudo ss -lntp | grep 'sshd'", "sudo ss -lntp | grep \"sshd\"", "sudo ss -lntp | grep -i sshd"],
       "expectedOutput": "LISTEN 0 128 0.0.0.0:2222 0.0.0.0:* users:((\"sshd\",pid=824,fd=3))",
       "hint": "sudo ss komutunda -l dinleyicileri, -n sayısal adresleri, -t TCP’yi, -p süreçleri gösterir. Çıktıyı | grep sshd ile süz.",
-      "explanation": "sshd bir IPv4 soketinde dinliyor. Yerel adresin sonundaki sayı, istemcinin kullanacağı portu gösterir.",
+      "explanation": "Yerel adresin sonundaki sayı SSH portunu gösterir. ssh.socket etkinse dinleyici systemd olarak da görünebilir. Böyle bir sistemde süreç adına göre süzmeden soketleri kontrol et.",
       "verification": "ss ile SSH dinleyicisinin hangi porta bağlı olduğunu doğruladın."
     },
     {
@@ -29,7 +29,7 @@
     },
     {
       "question": "journalctl ile ssh.service biriminin son 3 kaydını getir.",
-      "acceptedCommands": ["sudo journalctl -u ssh.service -n 3 --no-pager", "journalctl -u ssh.service -n 3 --no-pager", "journalctl -u ssh.service -n 3", "journalctl -u ssh -n 3", "journalctl -u ssh -n 3 --no-pager", "journalctl -n 3 -u ssh.service", "journalctl -u ssh.service -n3"],
+      "acceptedCommands": ["sudo journalctl -u ssh.service -n 3 --no-pager", "journalctl -u ssh.service -n 3 --no-pager", "journalctl -u ssh.service -n 3", "journalctl -u ssh -n 3", "journalctl -u ssh -n 3 --no-pager", "journalctl -n 3 -u ssh.service", "journalctl -u ssh.service -n3", "sudo journalctl -u ssh.service -n 3", "sudo journalctl -u ssh -n 3", "sudo journalctl -u ssh -n 3 --no-pager", "sudo journalctl -n 3 -u ssh.service", "sudo journalctl -u ssh.service -n3"],
       "expectedOutput": "May 12 09:32:18 web-01 sshd[2541]: Authentication refused: bad ownership or modes for file /home/ops/.ssh/authorized_keys\nMay 12 09:32:18 web-01 sshd[2541]: Failed publickey for ops from 203.0.113.10 port 52146 ssh2\nMay 12 09:32:18 web-01 sshd[2541]: Connection closed by authenticating user ops 203.0.113.10 port 52146 [preauth]",
       "hint": "journalctl komutuna -u ssh.service ile birimi ve -n 3 ile satır sınırını ekle.",
       "explanation": "İlk kayıt authorized_keys dosyasının sahipliğine veya izinlerine işaret ediyor. 52146 istemcinin geçici kaynak portu.",
@@ -45,6 +45,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "authorized_keys dosyasına sahibi dışında kim yazabiliyor? Grup veya diğerleri olarak yanıtla.",
       "acceptedCommands": ["grup", "grubu", "ops grubu", "grup üyeleri", "group", "g"],
       "hint": "Dosya satırındaki -rw-rw-r-- ifadesinde ikinci ve üçüncü izin üçlülerini karşılaştır. Yazma izni w ile gösterilir.",

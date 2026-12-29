@@ -50,7 +50,7 @@
   "verification": "Düzeltme sonrası hedef ortamda findmnt --verify --tab-file /mnt/yeni-disk/etc/fstab çalıştır. Önyükleyicinin hedef diskini ve arşiv dışında kalan dosya sistemlerini ayrıca doğrula. Açılışı önce izole ortamda dene.",
   "quiz": {
     "question": "Arşiv --one-file-system ile yalnız / üzerinden alınmışsa ayrı bir /boot için hangi kontrol gerekir?",
-    "choices": ["Ayrı /boot içeriğinin de yedeklenip geri yüklendiğini kontrol etmek", "Arşivin adını /boot yapmak", "Kök UUID'sini /boot için de kullanmak"],
+    "choices": ["Ayrı /boot içeriğinin de yedeklenip geri yüklendiğini kontrol etmek", "Klonlanan arşivdeki /etc/fstab içinden /boot girdisini kaldırmak", "Kök dosya sisteminin UUID değerini /boot satırında da tekrar kullanmak"],
     "correct": 0,
     "explanation": "Tar farklı bir dosya sistemine geçmediğinde bağlantı noktasının içeriği arşiv dışında kalır."
   }

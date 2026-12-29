@@ -1,0 +1,65 @@
+{
+  "id": "nftables-inspection",
+  "host": "edge-01",
+  "os": "Debian 12",
+  "title": "Debian 12 üzerinde nftables kuralları ve dinamik engel seti okuma",
+  "description": "Debian 12 kenar sunucusunda Fail2ban özel bir nftables eylemiyle süreli engeller ekliyor. Etkin tabloları, gelen trafik politikasını ve engellenen IPv4 adreslerini kuralları değiştirmeden incele.",
+  "category": "Güvenlik",
+  "difficulty": "Orta",
+  "relatedGuide": ["security/firewall", "security/fail2ban", "reference/commands/network"],
+  "steps": [
+    {
+      "question": "Çekirdekte yüklü tüm nftables tablolarını listele.",
+      "acceptedCommands": ["sudo nft list tables"],
+      "expectedOutput": "table inet filter\ntable inet f2b-table",
+      "hint": "nft komutuyla etkin tabloları görmek için list tables alt komutunu sudo ile kullan.",
+      "explanation": "Ana güvenlik duvarı inet filter altında, Fail2ban yasakları ise ayrı inet f2b-table tablosunda yönetiliyor. inet ailesi hem IPv4 hem IPv6 trafiğini kapsar.",
+      "verification": "Yüklü nftables tablolarını belirledin."
+    },
+    {
+      "question": "inet filter tablosundaki input zincirinin kurallarını ve varsayılan politikasını görüntüle.",
+      "acceptedCommands": ["sudo nft list chain inet filter input"],
+      "expectedOutput": "table inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t\tiifname \"lo\" accept\n\t\tct state established,related accept\n\t\tip saddr 198.51.100.0/24 tcp dport 2222 accept\n\t\ttcp dport { 80, 443 } accept\n\t}\n}",
+      "hint": "Tek bir zinciri okumak için sudo nft list chain <aile> <tablo> <zincir> yapısını kullan.",
+      "explanation": "Bu zincirin varsayılan politikası drop. Loopback, mevcut ve ilişkili bağlantılar ile web trafiği kabul ediliyor. Yeni SSH bağlantıları için 2222 yalnızca 198.51.100.0/24 yönetim ağına açık.",
+      "verification": "input zincirinin varsayılan drop politikasını ve açık portları doğruladın."
+    },
+    {
+      "question": "Fail2ban’in yönettiği inet f2b-table tablosunun tamamını ve dinamik IP setini incele.",
+      "acceptedCommands": ["sudo nft list table inet f2b-table"],
+      "expectedOutput": "table inet f2b-table {\n\tset addr-set-sshd {\n\t\ttype ipv4_addr\n\t\tflags timeout\n\t\telements = { 198.51.100.44 timeout 1h expires 48m12s }\n\t}\n\tchain f2b-chain {\n\t\ttype filter hook input priority filter - 1; policy accept;\n\t\ttcp dport 2222 ip saddr @addr-set-sshd reject with icmp port-unreachable\n\t}\n}",
+      "hint": "sudo nft ile tek tabloyu listelemek için list table alt komutundan sonra aileyi ve tablo adını yaz.",
+      "explanation": "f2b-chain önceliği filter - 1 olduğu için ana filter zincirinden önce değerlendirilir ve @addr-set-sshd içindeki adresleri 2222 portunda reddeder.",
+      "verification": "Fail2ban’in nftables set yapısını ve engellenen adresi okudun."
+    },
+    {
+      "type": "answer",
+      "question": "addr-set-sshd kümesinde şu anda geçici olarak engellenmiş IPv4 adresi hangisi?",
+      "acceptedCommands": ["198.51.100.44"],
+      "hint": "elements kümesinin içindeki IPv4 adresini yaz.",
+      "explanation": "Adres zaman aşımıyla (timeout 1h) tutuluyor. Kalan süre dolduğunda çekirdek girdiyi otomatik siler."
+    },
+    {
+      "question": "/etc/nftables.conf dosyasını çekirdeğe uygulamadan sözdizimi yönünden test et ve başarılıysa OK yazdır.",
+      "acceptedCommands": [
+        "sudo nft -c -f /etc/nftables.conf && echo OK",
+        "sudo nft -cf /etc/nftables.conf && echo OK"
+      ],
+      "expectedOutput": "OK",
+      "hint": "nft komutunda uygulamadan denetim için -c ve dosya için -f kullan. echo OK yalnızca başarılı denetimden sonra çalışmalı.",
+      "explanation": "-c dosyayı canlı kuralları değiştirmeden denetler. Geçerli bir kural da yönetim erişimini engelleyebilir.",
+      "verification": "nftables yapılandırma dosyasının sözdizimini güvenle doğruladın."
+    }
+  ],
+  "verification": "Önce sudo nft -c -f /etc/nftables.conf çalıştır. Mevcut SSH oturumunu açık tut ve bağımsız konsol erişimini doğrula. Onaylı değişiklikten sonra sudo nft list ruleset ile etkin kuralları incele ve yönetim ağından ikinci bir SSH bağlantısını dene.",
+  "quiz": {
+    "question": "Canlı sunucuda /etc/nftables.conf dosyasını yüklemeden önce sudo nft -c -f çalıştırmak ne sağlar?",
+    "choices": [
+      "Mevcut tüm bağlantıları kesmeden eski iptables kurallarını otomatik dönüştürür",
+      "Fail2ban tarafından eklenen geçici engel listelerini kalıcı dosyaya kaydeder",
+      "Kural dosyasındaki sözdizimi hatalarını canlı tabloyu bozmadan önce yakalar"
+    ],
+    "correct": 2,
+    "explanation": "Denetim modu (-c) hataları kuralları yüklemeden bildirir. SSH erişiminin korunacağını ayrıca doğrulamak gerekir."
+  }
+}

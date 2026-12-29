@@ -40,6 +40,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Şu anda bu sınır içinde kaç yeni görev için boş yer var?",
       "acceptedCommands": ["0", "sıfır", "sifir", "0 görev"],
       "hint": "pids.max değerinden pids.current değerini çıkar.",

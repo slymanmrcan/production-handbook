@@ -3,7 +3,7 @@
   "title": "PostgreSQL verisini taşıyan volume’u belirle",
   "description": "Mağaza projesinde iki benzer volume var. Taşımadan önce çalışan PostgreSQL 16 örneğinin hangisini kullandığını veri dosyalarına dokunmadan doğrula.",
   "category": "Docker",
-  "difficulty": "Başlangıç",
+  "difficulty": "Orta",
   "relatedGuide": ["how-to/docker-compose", "reference/commands/docker", "file-templates/postgres"],
   "steps": [
     {
@@ -49,7 +49,7 @@
   "verification": "Taşımadan önce tutarlı DB yedeğini izole ortamda geri yükle. Taşıma sonrası docker volume inspect shop_pgdata_old ve uygulama sorgusuyla hedefi doğrula.",
   "quiz": {
     "question": "Bir volume’a bağlı konteyner kalmamış. Silme kararı için ne gerekir?",
-    "choices": ["Veri sahibinin onayı, saklama politikası ve doğrulanmış yedek", "Adında old bulunması", "Sürücünün local olması"],
+    "choices": ["Veri sahibinin onayı, saklama politikası ve doğrulanmış yedek", "Volume adında old veya backup ifadesinin geçmesi yeterlidir", "Sürücünün local olması ve docker ps çıktısında görünmemesi"],
     "correct": 0,
     "explanation": "Bağlantısız bir volume da geri dönüş için gerekli veri barındırabilir."
   }

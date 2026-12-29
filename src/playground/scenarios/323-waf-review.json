@@ -34,6 +34,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Hangi normal akış için engelleme riskini ayrıca incelemelisin?",
       "acceptedCommands": ["support", "destek", "destek kaydı", "destek kaydi"],
       "hint": "qa32 kimliğini flows.tsv içinde bul.",
@@ -51,7 +52,7 @@
   "verification": "Tekrar testinde cat flows.tsv ve cat scores.log ile normal akışlarda eşiğin aşılmadığını, beklenen HTTP kodlarının korunduğunu ve onaylı kontrol örneklerinin hâlâ algılandığını doğrula.",
   "quiz": {
     "question": "Bir destek mesajı yanlış alarm ürettiğinde hangi adım en dar değişikliği hedefler?",
-    "choices": ["Tüm WAF kurallarını kapatmak", "Tüm sitenin puan eşiğini yükseltmek", "İlgili yol ve alanı yeniden test edip yalnız doğrulanmış eşleşmeyi ele almak"],
+    "choices": ["Kullanıcı şikayeti kesilsin diye tüm WAF kural kümesini DetectionOnly yapmak", "Yanlış alarmlar düşsün diye tüm sitenin genel anomali puan eşiğini yükseltmek", "İlgili yol ve alanı yeniden test edip yalnız doğrulanmış eşleşmeyi ele almak"],
     "correct": 2,
     "explanation": "Dar kapsamlı inceleme diğer yolların mevcut korumasını muhafaza eder."
   }

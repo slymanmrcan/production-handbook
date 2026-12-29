@@ -17,9 +17,9 @@
     },
     {
       "question": "sysctl ile net.ipv4.conf.all.forwarding değerini adıyla oku.",
-      "acceptedCommands": ["sysctl net.ipv4.conf.all.forwarding", "sysctl -e net.ipv4.conf.all.forwarding"],
+      "acceptedCommands": ["sysctl net.ipv4.conf.all.forwarding", "sysctl -e net.ipv4.conf.all.forwarding", "/usr/sbin/sysctl net.ipv4.conf.all.forwarding", "sudo sysctl net.ipv4.conf.all.forwarding"],
       "expectedOutput": "net.ipv4.conf.all.forwarding = 1",
-      "hint": "sysctl sonrasında doğrudan anahtarı yaz. -w kullanma.",
+      "hint": "sysctl sonrasında doğrudan anahtarı yaz. PATH içinde /usr/sbin yoksa /usr/sbin/sysctl kullan. -w ayarı değiştirir.",
       "explanation": "Etkin durumda IPv4 paket iletimi açık.",
       "verification": "Çekirdeğin çalışan yönlendirme ayarını aldın."
     },
@@ -33,6 +33,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Bu köprü ağı için forwarding hangi değerde kalmalı?",
       "acceptedCommands": ["1", "açık", "acik"],
       "hint": "Dış servislere erişimde sunucu paket iletiyor.",
@@ -40,7 +41,7 @@
     },
     {
       "question": "Bağımsız iki kontrolü birlikte oku. Önce net.ipv4.tcp_syncookies, ardından kernel.dmesg_restrict değerini göster.",
-      "acceptedCommands": ["sysctl net.ipv4.tcp_syncookies kernel.dmesg_restrict", "sysctl -e net.ipv4.tcp_syncookies kernel.dmesg_restrict"],
+      "acceptedCommands": ["sysctl net.ipv4.tcp_syncookies kernel.dmesg_restrict", "sysctl -e net.ipv4.tcp_syncookies kernel.dmesg_restrict", "/usr/sbin/sysctl net.ipv4.tcp_syncookies kernel.dmesg_restrict", "sudo sysctl net.ipv4.tcp_syncookies kernel.dmesg_restrict"],
       "expectedOutput": "net.ipv4.tcp_syncookies = 1\nkernel.dmesg_restrict = 1",
       "hint": "sysctl sonrasında iki anahtarı boşlukla ayır.",
       "explanation": "SYN kuyruğu taştığında çerez desteği ve çekirdek günlüğü erişim kısıtı etkin. Her anahtar kendi anlamıyla değerlendirilir.",

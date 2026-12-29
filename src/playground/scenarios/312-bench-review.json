@@ -50,7 +50,7 @@
   "verification": "docker stats --no-stream invoice ile olağan yükte kullanımı kontrol et. İki raporu ve ayar değişikliğini denetim kaydında sakla.",
   "quiz": {
     "question": "Bellek maddesinin PASS olması hangi sonucu destekler?",
-    "choices": ["İmajda güvenlik açığı kalmadığını", "Kapasitenin her yük için yeterli olduğunu", "Denetlenen konteynerlerde bellek sınırlamasının bulunduğunu"],
+    "choices": ["Çalışan imajlarda bilinen güvenlik açığının kalmadığını", "Atanan bellek kapasitesinin her trafik yüküne yeteceğini", "Denetlenen konteynerlerde bellek sınırlamasının bulunduğunu"],
     "correct": 2,
     "explanation": "Denetim belirli bir yapılandırma maddesini ölçer. Paket güvenliği ve kapasite ayrı değerlendirilir."
   }

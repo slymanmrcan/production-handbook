@@ -49,7 +49,7 @@
   "verification": "Merkezi loglarda req=p22 için aynı iki zamanı ara. Ödeme kaydının yalnız bir kez oluştuğunu yetkili işlem ekranından doğrula.",
   "quiz": {
     "question": "504 sonrası ödeme yeniden gönderilmeden önce hangi kanıt gerekir?",
-    "choices": ["İşlem kimliğine ait kalıcı sonuç", "Sağlık kontrolünden 200", "Konteynerin çalışma süresi"],
+    "choices": ["İşlem kimliğine ait kalıcı sonuç", "Sağlık kontrolünden 200 dönmesi", "Konteynerin kesintisiz çalışma süresi"],
     "correct": 0,
     "explanation": "İstemcinin bekleme süresi dolsa da arka plandaki yazma tamamlanabilir."
   }

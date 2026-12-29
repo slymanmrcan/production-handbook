@@ -16,7 +16,7 @@
     },
     {
       "question": "orders servisine ait son iki journal kaydını getir.",
-      "acceptedCommands": ["journalctl -u orders -n 2 --no-pager", "journalctl -u orders -n 2", "journalctl -u orders.service -n2"],
+      "acceptedCommands": ["journalctl -u orders -n 2 --no-pager", "journalctl -u orders -n 2", "journalctl -u orders.service -n2", "sudo journalctl -u orders -n 2 --no-pager", "sudo journalctl -u orders -n 2", "sudo journalctl -u orders.service -n2"],
       "expectedOutput": "May 12 11:00:04 web-01 orders[3122]: SQLSTATE 53300 FATAL: remaining connection slots are reserved for roles with the SUPERUSER attribute\nMay 12 11:00:04 web-01 orders[3122]: GET /readyz 503",
       "hint": "journalctl komutunda -u orders ve -n 2 kullan.",
       "explanation": "Sunucu bağlantıya yanıt vermiş. Normal uygulama rolleri için kullanılabilir yuva kalmamış.",
@@ -49,7 +49,7 @@
   "verification": "Oturum dağılımını yeniden ölç. curl -fsS http://127.0.0.1:4000/readyz ile orders hazır yanıtını ve journalctl -u orders --since '5 min ago' ile yeni 53300 hatası olmadığını doğrula.",
   "quiz": {
     "question": "Yönetici hesabıyla SELECT 1 başarılıyken uygulama neden reddedilebilir?",
-    "choices": ["idle oturumlar otomatik kapanır", "Yönetici ayrılmış bağlantı yuvasını kullanabilir", "SELECT 1 daima ağ hatası verir"],
+    "choices": ["Boştaki uygulama oturumları her saniye kapanır", "Yönetici ayrılmış bağlantı yuvasını kullanabilir", "SELECT 1 sorgusu bağlantı havuzunu tamamen atlar"],
     "correct": 1,
     "explanation": "Yönetim erişimi için tutulan pay normal rollere açık olmayabilir. Son testi uygulama yolu üzerinden yap."
   }

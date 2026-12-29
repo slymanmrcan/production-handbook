@@ -51,7 +51,7 @@
   "verification": "sed -n '118,120p' logs/batch.log ile hatayı ve kapanış özetini birlikte kontrol et. Düzeltmeden sonra girdi ve kabul sayılarının eşleşmesini ara.",
   "quiz": {
     "question": "Günlük yeniden adlandırılıp aynı yolda yenisi açılıyorsa hangisi dosya adını izlemeye devam eder?",
-    "choices": ["head -n 1", "tail -n 10", "tail -F"],
+    "choices": ["tail -f", "tail -n 10", "tail -F"],
     "correct": 2,
     "explanation": "GNU tail -F dosya adını takip eder ve dosya geçici olarak kaybolduğunda tekrar açmayı dener."
   }

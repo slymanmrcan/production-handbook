@@ -58,7 +58,7 @@
   "verification": "docker compose ps ile api durumunu ve curl -fsS https://rates.example.com/healthz ile dönen sürümü birkaç dakika sonra yeniden doğrula.",
   "quiz": {
     "question": "Healthcheck tanımlanmayan bir serviste --wait neyi bekler?",
-    "choices": ["İlk gerçek kullanıcı isteğini", "Sertifika doğrulamasını", "Servisin çalışır duruma gelmesini"],
+    "choices": ["İlk gerçek HTTP isteğini almayı", "TLS sertifikasının doğrulanmasını", "Servisin çalışır duruma gelmesini"],
     "correct": 2,
     "explanation": "Uygulamanın hazır olduğunu ayırt etmek için anlamlı bir sağlık kontrolü gerekir."
   }

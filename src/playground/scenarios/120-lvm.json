@@ -53,7 +53,7 @@
   "verification": "Kapasite ve yedek doğrulandıktan sonra onaylı büyütme işlemini planla. İşlem sonunda sudo vgs vg_data, sudo lvs vg_data ve df -hT /srv/app ile rezervi, LV boyutunu ve dosya sistemini ayrı ayrı kontrol et.",
   "quiz": {
     "question": "LV büyümüş fakat df hâlâ eski boyutu gösteriyor. Önce neyi kontrol edersin?",
-    "choices": ["Dosya sisteminin de genişletilip genişletilmediğini", "vg_root içindeki günlükleri", "Swap önceliğini"],
+    "choices": ["Dosya sisteminin de genişletilip genişletilmediğini", "Volume group içindeki toplam PE boyutunun değiştiğini", "Fiziksel diskin bölüm tablosunun güncellendiğini"],
     "correct": 0,
     "explanation": "Mantıksal hacim ve üzerindeki dosya sistemi farklı katmanlardır. Doğru bağlama noktasını ve dosya sistemi boyutunu kontrol et."
   }

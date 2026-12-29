@@ -49,7 +49,7 @@
   "verification": "sudo grep LB-Probe /var/log/nginx/access.log | tail -n 5 ile yeni yola gelen ardışık 200 yanıtlarını ve sağlayıcı panelinde healthy durumunu doğrula.",
   "quiz": {
     "question": "Yerelde doğru yolun 200 dönmesi neyi açık bırakır?",
-    "choices": ["Nginx’in HTTP yanıtlayabilmesini", "Yük dengeleyicinin yeni yolu kullanarak hedefi sağlıklı saymasını", "Yerel istekte kullanılan Host adını"],
+    "choices": ["Nginx sürecinin yerel 80 ve 443 portlarında HTTP yanıtlayabilmesini", "Yük dengeleyicinin yeni yolu kullanarak hedefi sağlıklı saymasını", "Curl isteğinde gönderilen Host başlığının doğru sunucu bloğuna düşmesini"],
     "correct": 1,
     "explanation": "Rotasyona dönüş için yük dengeleyicinin kendi kontrol eşiğini de geçmesi gerekir."
   }

@@ -32,6 +32,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Plan kaç mevcut paketi kaldırıyor?",
       "acceptedCommands": ["0", "sıfır", "0 paket"],
       "hint": "to remove ifadesinin hemen önündeki sayıya bak.",
@@ -41,15 +42,15 @@
       "question": "tree paketini apt-get ile kur. Normal çıktıyı /dev/null hedefine yönlendir ve && command -v tree ile yolu doğrula.",
       "acceptedCommands": ["sudo apt-get install tree >/dev/null && command -v tree", "sudo apt-get install tree > /dev/null && command -v tree", "sudo apt-get install -y tree >/dev/null && command -v tree"],
       "expectedOutput": "/usr/bin/tree",
-      "hint": "sudo apt-get install tree ardından > /dev/null ve && command -v tree ekle.",
-      "explanation": "Kabuk programı artık /usr/bin içinde buluyor. Yönlendirme standart hata akışını açık bıraktı.",
+      "hint": "Önceki adımda onayladığın paketi install ile kur. Yalnızca standart çıktıyı yönlendir ve başarı durumunda yolu sorgula.",
+      "explanation": "Kabuk tree programını /usr/bin içinde buluyor. Bu örnekte yalnızca tree kuruluyor. Gerçek bakımda onay istemlerini görebilmek için kurulum çıktısını açık tut.",
       "verification": "Onaylanan paketi kurup programın yolunu buldun."
     }
   ],
   "verification": "dpkg-query -W tree ile kurulu sürümü adayla karşılaştır. tree -L 1 /srv ile tek seviyelik örnek raporu kontrol et.",
   "quiz": {
     "question": "Bir paketin yeni sürümü beklediğin halde önerilmiyor. Hangi komut beklemeye alınmış paketleri listeler?",
-    "choices": ["apt-get clean", "dpkg --print-architecture", "apt-mark showhold"],
+    "choices": ["apt-cache policy", "apt-mark showmanual", "apt-mark showhold"],
     "correct": 2,
     "explanation": "showhold bekleyen paketleri gösterir. Kısıtın nedenini ve bakım planını öğrenmeden kaldırma."
   }

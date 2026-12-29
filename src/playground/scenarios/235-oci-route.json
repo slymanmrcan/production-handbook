@@ -49,7 +49,7 @@
   "verification": "Onaylı işlemden sonra oci network internet-gateway get --ig-id \"$IG_ID\" ile etkinliği tekrar oku. NSG, security list ve UFW kurallarını kontrol edip hosttan curl -I https://example.com ile çıkışı doğrula.",
   "quiz": {
     "question": "Önce subnet üzerindeki route-table-id neden kontrol edildi?",
-    "choices": ["İlgili alt ağın gerçekten kullandığı tabloyu bulmak için", "Public IP atamak için", "UFW kurallarını görmek için"],
+    "choices": ["İlgili alt ağın gerçekten kullandığı tabloyu bulmak için", "Alt ağdaki sunuculara yeni public IP adresi atamak için", "Host üzerindeki UFW çıkış kurallarını listelemek için"],
     "correct": 0,
     "explanation": "Aynı VCN içinde farklı alt ağlar farklı rota tablolarına bağlı olabilir."
   }

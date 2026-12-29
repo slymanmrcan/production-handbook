@@ -53,7 +53,7 @@
   "verification": "Düzeltme sonrası docker compose config --format json | jq '.services.edge.networks | keys' ile yalnız proxy ağını bekle. Aynı incelemeyi db için yap ve yalnız backend gördüğünü doğrula.",
   "quiz": {
     "question": "Dosya VALID çıktısı verdiği halde neden dağıtım durduruldu?",
-    "choices": ["Ağın adında küçük harf var", "Geçerli Compose modeli proje izolasyon kuralını ihlal ediyor", "İç ağlar Compose tarafından desteklenmiyor"],
+    "choices": ["Compose dosyasında tanımlanan ağ adı büyük harf içermiyor", "Geçerli Compose modeli proje izolasyon kuralını ihlal ediyor", "Docker Compose v2 sürümleri internal ağ tanımını desteklemiyor"],
     "correct": 1,
     "explanation": "Compose modeli teknik olarak geçerli olabilir. Projenin erişim kurallarını doğrulamak ayrı bir inceleme adımıdır."
   }

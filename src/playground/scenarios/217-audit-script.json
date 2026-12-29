@@ -49,7 +49,7 @@
   "verification": "Yetkili müdahale sonrası stat -c '%a %U %G' /var/run/docker.sock ile 660 root docker değerini doğrula. sudo /usr/local/bin/audit.sh komutunu filtresiz çalıştırarak çıkış kodunu denetle.",
   "quiz": {
     "question": "Betiği yalnızca | grep WARN ile süzmek neden uyarıyı kaçırabilir?",
-    "choices": ["grep izinleri değiştirir", "Betik WARN satırını stderr üzerine yazar", "Bash boru hattı çalıştırmaz"],
+    "choices": ["grep büyük harfli kelimeleri eşlemez", "Betik WARN satırını stderr üzerine yazar", "Betik uyarıları yalnızca syslog dosyasına yazar"],
     "correct": 1,
     "explanation": "Standart boru yalnızca stdout akışını taşır. stderr ayrıca yönlendirilmelidir."
   }

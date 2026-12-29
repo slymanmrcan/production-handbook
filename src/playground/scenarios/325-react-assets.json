@@ -3,7 +3,7 @@
   "title": "React yayınında derin bağlantıyı ve önbelleği sına",
   "description": "Yeni React sürümü Nginx arkasında panel.example.com alanından sunuluyor. Kullanıcı bir bağlantıyı doğrudan açtığında doğru HTML belgesinin ve ona ait JavaScript paketinin geldiğini kontrol et.",
   "category": "Uygulama yayını",
-  "difficulty": "Başlangıç",
+  "difficulty": "Orta",
   "relatedGuide": ["recipes/react", "file-templates/nginx", "ai-dev/app-contracts", "checklists/app-launch"],
   "steps": [
     {

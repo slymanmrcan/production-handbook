@@ -5,7 +5,7 @@
   "category": "Bulut",
   "difficulty": "Başlangıç",
   "directory": "/srv/finops/lab",
-  "relatedGuide": ["cloud/shared/cost-guardrails", "cloud/shared", "cloud/google/networking", "cloud/aws/storage"],
+  "relatedGuide": ["cloud/shared/cost-guardrails", "cloud/shared"],
   "steps": [
     {
       "question": "budget.json içindeki spent değerini limit değerine bölüp 100 ile çarparak kullanım yüzdesini jq ile hesapla.",
@@ -50,7 +50,7 @@
   "verification": "grep -F old-build disks.tsv ile güncel kaydı takip et. Sağlayıcı konsolunda kaynak kimliğini, gerçek ücret kalemini, kota kullanımını ve bütçe alarmının doğru ekibe ulaştığını doğrula.",
   "quiz": {
     "question": "Bir disk detached durumundaysa hangi sonuca ulaşabilirsin?",
-    "choices": ["Silme onayı verilmiş", "Yedeği doğrulanmış", "Envanter alındığında bir VM’ye bağlı görünmüyor"],
+    "choices": ["Veri sahibinden kalıcı silme onayı alınmış demektir", "Diskin güncel ve doğrulanmış bir yedeği mevcuttur", "Envanter alındığında bir VM’ye bağlı görünmüyor"],
     "correct": 2,
     "explanation": "Bağlantı durumu, iş değeri veya saklama zorunluluğu hakkında tek başına karar verdirmez."
   }

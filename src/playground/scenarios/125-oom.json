@@ -8,7 +8,7 @@
   "steps": [
     {
       "question": "Bu açılışın çekirdek günlüğünde Killed process geçen son satırı getir.",
-      "acceptedCommands": ["sudo journalctl -k -b --no-pager | grep 'Killed process' | tail -n 1", "sudo journalctl -k -b | grep 'Killed process' | tail -1", "sudo journalctl -k -b --no-pager | grep 'Killed process' | tail -1"],
+      "acceptedCommands": ["sudo journalctl -k -b --no-pager | grep 'Killed process' | tail -n 1", "sudo journalctl -k -b | grep 'Killed process' | tail -1", "sudo journalctl -k -b --no-pager | grep 'Killed process' | tail -1", "sudo journalctl -k -b | grep 'Killed process' | tail -n 1"],
       "expectedOutput": "May 12 14:20:03 web-01 kernel: Memory cgroup out of memory: Killed process 8421 (renderer) total-vm:1421024kB, anon-rss:442368kB, file-rss:4096kB, shmem-rss:0kB, UID:996 pgtables:1024kB oom_score_adj:0",
       "hint": "sudo journalctl -k -b --no-pager ardından grep ve tail -n 1 kullan.",
       "explanation": "Çekirdek bir bellek grubu içinde OOM bildirmiş. Sonlandırılan PID 8421. Hangi birimin sınırına ulaşıldığını önceki satırdan araştır.",
@@ -49,7 +49,7 @@
   "verification": "Eşzamanlılık azaltıldıktan sonra aynı iş yükünde systemctl show render.service -p MemoryCurrent -p MemoryMax ile payı izle. memory.events sayaçları sabit kalmalı ve bekleyen işler tamamlanmalı.",
   "quiz": {
     "question": "Olaydan hemen sonra free -h çıktısında 4 GiB kullanılabilir RAM olması ne anlama gelir?",
-    "choices": ["Kernel kaydı geçersizdir", "Birim kendi sınırına ulaşırken host üzerinde boş RAM kalabilir", "Servis otomatik olarak 4 GiB daha kullanabilir"],
+    "choices": ["Çekirdek OOM kaydı önceki açılıştan kalma eski bir veridir", "Birim kendi sınırına ulaşırken host üzerinde boş RAM kalabilir", "Servis yeniden başladığında hosttaki 4 GiB belleği otomatik alır"],
     "correct": 1,
     "explanation": "Host genelindeki kapasite, cgroup için yapılandırılmış üst sınırı kaldırmaz."
   }

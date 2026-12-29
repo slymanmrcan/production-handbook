@@ -41,6 +41,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Büyütme planında sırada hangi dosya sistemi var?",
       "acceptedCommands": ["ext4", "ext4 dosya sistemi"],
       "hint": "findmnt çıktısının ikinci alanı.",

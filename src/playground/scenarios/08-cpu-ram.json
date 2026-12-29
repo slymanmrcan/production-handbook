@@ -7,7 +7,7 @@
   "relatedGuide": ["troubleshooting/performance", "runbooks/cpu-spike", "runbooks/oom-kill", "how-to/monitoring", "troubleshooting/cheat-sheet"],
   "quiz": {
     "question": "Bir sonraki ölçümde CPU’nun çoğu boşta ama vmstat çıktısında b ve wa sürekli yüksek. Önce hangi alanı incelersin?",
-    "choices": ["Disk ve diğer I/O beklemeleri", "TLS sertifika tarihleri", "SSH dosya izinleri"],
+    "choices": ["Disk ve diğer I/O beklemeleri", "İşlemci saat frekansı ayarı", "TCP soket dinleme kuyruğu doluluğu"],
     "correct": 0,
     "explanation": "b, I/O bekleyen süreçleri, wa ise I/O beklemesine ayrılan CPU zamanını gösterir. Depolama ve ağ dosya sistemlerini inceleyerek nedeni daraltabilirsin."
   },
@@ -48,6 +48,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "CPU talebini araştırırken ilk inceleyeceğin sürecin PID değeri nedir?",
       "acceptedCommands": ["4286", "PID 4286", "PID=4286"],
       "hint": "En büyük %CPU değerinin bulunduğu satırdaki ikinci sütunu oku.",

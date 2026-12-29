@@ -3,7 +3,7 @@
   "title": "Google Cloud’da HTTPS kuralının hedef etiketini denetleme",
   "description": "handbook-lab projesinin tek VPC ağında iki edge VM var. edge-01 HTTPS trafiği alıyor, aynı zone içindeki edge-02 alamıyor. Etkin allow-https kuralı yalnızca belirli ağ etiketlerini hedefliyor.",
   "category": "Bulut",
-  "difficulty": "Başlangıç",
+  "difficulty": "Orta",
   "relatedGuide": ["cloud/google/networking", "cloud/google/overview", "cloud/google/cli", "cloud/google/compute"],
   "steps": [
     {
@@ -49,7 +49,7 @@
   "verification": "gcloud compute firewall-rules list --filter='targetTags:public-edge' ile etkilenen kuralları gözden geçir. Onay sonrası iki edge hedefi için ayrı HTTPS kontrolleri yap.",
   "quiz": {
     "question": "Neden kuralı tüm VPC’ye genişletmek sakıncalı?",
-    "choices": ["Tüm VM’lerin diskleri büyür", "İlgisiz VM’ler de izin kapsamına girebilir", "Etiketler silinir"],
+    "choices": ["Mevcut VPC alt ağlarının IP aralıkları değişir", "İlgisiz VM’ler de izin kapsamına girebilir", "VM üzerindeki mevcut ağ etiketleri sıfırlanır"],
     "correct": 1,
     "explanation": "Ağ etiketleri aynı ağdaki farklı rolleri ayırır. Yalnızca onaylı edge makineleri kapsamda olmalı."
   }

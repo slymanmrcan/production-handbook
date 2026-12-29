@@ -50,7 +50,7 @@
   "verification": "aws ec2 describe-instances --instance-ids \"$INSTANCE_ID\" --query 'Reservations[0].Instances[0].BlockDeviceMappings' ile veri diskinde DeleteOnTermination=false ara. grep -F \"$SNAP\" restore.tsv ile izole testin başarı kaydını doğrula.",
   "quiz": {
     "question": "Snapshot completed durumunda hangi kontrol hâlâ gereklidir?",
-    "choices": ["İzole geri yüklemede uygulama verisini doğrulamak", "Üretim VM’sini hemen sonlandırmak", "Diskin aygıt adını değiştirmek"],
+    "choices": ["İzole geri yüklemede uygulama verisini doğrulamak", "Snapshot etiketini güncelleyip eski VM’yi kapatmak", "Aynı bölgedeki EBS diskin aygıt adını değiştirmek"],
     "correct": 0,
     "explanation": "Snapshot durumu kopyalama işlemi hakkında bilgi verir. Uygulama tutarlılığı için gerçek bir kurtarma testi gerekir."
   }

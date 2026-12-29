@@ -33,6 +33,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Dump adındaki başlangıç ile snapshot zamanı arasında kaç dakika var?",
       "acceptedCommands": ["15", "15 dakika", "15 dk"],
       "hint": "İki kayıt da UTC. Dosya adının sonundaki 030000, 03.00.00 anlamına gelir.",
@@ -40,7 +41,7 @@
     },
     {
       "question": "Restic depo kontrolüne veri paketlerinin %5'ini okuma testini ekle. Son satırı tail ile al.",
-      "acceptedCommands": ["restic check --read-data-subset=5% | tail -n 1", "restic check --read-data-subset 5% | tail -1"],
+      "acceptedCommands": ["restic check --read-data-subset=5% | tail -n 1", "restic check --read-data-subset 5% | tail -1", "restic check --read-data-subset=5% | tail -1", "restic check --read-data-subset 5% | tail -n 1"],
       "expectedOutput": "no errors were found",
       "hint": "restic check --read-data-subset=5% çıktısını tail -n 1 ile süz.",
       "explanation": "Örneklenen paketler testi geçti. Otomasyonda tüm çıktı ve çıkış kodunu koru. Örneklem kalan verinin okunabilirliğini kanıtlamaz.",

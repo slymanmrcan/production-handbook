@@ -18,7 +18,7 @@
       "question": "ops kullanıcısının kendi zamanlama tablosunu listele. Geçerli oturum ops hesabına ait.",
       "acceptedCommands": ["crontab -l", "sudo crontab -u ops -l", "sudo crontab -l -u ops"],
       "expectedOutput": "30 3 * * 1-5 /usr/local/bin/ledger >> /home/ops/ledger.log 2>&1",
-      "hint": "crontab -l geçerli kullanıcı kayıtlarını listeler. Yönetici hesabının tablosunu seçme.",
+      "hint": "crontab aracının listeleme seçeneği küçük L harfidir. Yönetici hesabının tablosunu seçme.",
       "explanation": "İlk iki alan dakika ve saattir. Son zaman alanındaki 1-5 pazartesiden cumaya kadar olan günleri seçer.",
       "verification": "Kullanıcı crontab satırını ve günlük hedefini okudun."
     },
@@ -49,7 +49,7 @@
   "verification": "test -s ~/ledger-20260512.csv && echo OK ile dosyanın boş olmadığını denetle. Günlükteki satır sayısını kaynak raporla karşılaştır.",
   "quiz": {
     "question": "Aynı satırı /etc/cron.d/ledger dosyasına taşırken komuttan önce hangi bilgi eklenmeli?",
-    "choices": ["Servis PID değeri", "Çalıştıracak kullanıcı adı", "Çıktı dosyası adı"],
+    "choices": ["Çalışma dizini (WORKDIR)", "Çalıştıracak kullanıcı adı", "Zaman dilimi tanımı (TZ)"],
     "correct": 1,
     "explanation": "Sistem crontab dosyalarında beş zaman alanından sonra işin kullanıcı adı gelir."
   }

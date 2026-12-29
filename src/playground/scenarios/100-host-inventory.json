@@ -18,7 +18,7 @@
       "question": "Makinenin adını tek satırda göster.",
       "acceptedCommands": ["hostname", "hostnamectl --static", "uname -n", "hostname -s"],
       "expectedOutput": "web-01",
-      "hint": "hostname komutunu tek başına kullanabilirsin.",
+      "hint": "uname komutunda ağ düğümünün adını gösteren kısa seçenek -n.",
       "explanation": "Ad, kurulum kaydındaki web-01 ile eşleşiyor. Aynı isim birden çok ortamda varsa sağlayıcıdaki makine kimliğini de karşılaştır.",
       "verification": "Kurulum hedefinin adını doğruladın."
     },
@@ -40,6 +40,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "İzleme ajanının x86_64 ve aarch64 derlemeleri var. Hangisini bu sunucu için seçersin?",
       "acceptedCommands": ["x86_64", "amd64", "x86-64"],
       "hint": "uname çıktısının son alanını oku.",

@@ -50,7 +50,7 @@
   "verification": "grep -F CHG-412 jobs.tsv ile bağımsız iş geçmişindeki aktör ve zamanı karşılaştır. Merkezi logda aynı host, kural ve konteyner görünmeli.",
   "quiz": {
     "question": "Aynı saatte web-api-1 için de bu alarm gelirse hangi adım uygundur?",
-    "choices": ["İki alarmı tek kayıtla kapatmak", "API konteynerinin olayını ayrı incelemek", "Kuralı tüm ortamlarda kapatmak"],
+    "choices": ["İki alarmı aynı bakım kaydıyla kapatmak", "API konteynerinin olayını ayrı incelemek", "Gürültüyü kesmek için kuralı tüm ortamda kapatmak"],
     "correct": 1,
     "explanation": "İzin yalnızca web-maint-1 için verildi. API konteyneri farklı bir hedef."
   }

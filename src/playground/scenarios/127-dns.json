@@ -32,6 +32,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Özyinelemeli çözümleyici eski kaydı döndürdüğü anda kalan TTL kaç dakikaydı?",
       "acceptedCommands": ["3", "3 dakika", "3 dk"],
       "hint": "İlk dig yanıtındaki 180 saniyeyi dakikaya çevir.",
@@ -49,7 +50,7 @@
   "verification": "TTL sonrasında dig @192.0.2.53 api.example.com A +short ve getent ahostsv4 api.example.com ile 192.0.2.45 yanıtını doğrula. curl -fsS https://api.example.com/healthz isteğinde edge-02 görünmeli.",
   "quiz": {
     "question": "Bir sonraki taşımada eski adresin önbellekte kalma süresini nasıl kısaltırsın?",
-    "choices": ["Geçişten önce TTL değerini düşürüp önceki TTL kadar beklersin", "Yalnızca yeni sunucunun hosts dosyasını düzenlersin", "Taşıma biter bitmez TTL değerini yükseltirsin"],
+    "choices": ["Geçişten önce TTL değerini düşürüp önceki TTL kadar beklersin", "Yalnızca yeni sunucunun /etc/hosts dosyasını düzenlersin", "A kaydını güncelledikten hemen sonra TTL değerini yükseltirsin"],
     "correct": 0,
     "explanation": "Daha önce önbelleğe alınmış yanıtlar eski TTL değerini taşır. Geçiş planı bu süreyi hesaba katmalıdır."
   }

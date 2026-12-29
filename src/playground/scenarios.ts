@@ -17,6 +17,8 @@ const scenario = z.object({
   difficulty: z.enum(['Başlangıç', 'Orta', 'İleri']),
   category: text,
   relatedGuide: z.union([text, z.array(text).min(1)]).transform((value) => [value].flat()),
+  host: text.optional(),
+  os: text.optional(),
   directory: text.default('~'),
   quiz: z.object({
     question: text,
@@ -34,7 +36,7 @@ const scenario = z.object({
     }).refine(({ acceptedCommands, outputByCommand }) =>
       Object.keys(outputByCommand ?? {}).every((key) => acceptedCommands.includes(key)),
       'Komuta özel çıktı için komut acceptedCommands içinde de bulunmalı.'),
-    step.extend({ type: z.literal('answer') }),
+    step.extend({ type: z.literal('answer'), ignoreCase: z.boolean().optional() }),
   ])).min(5).refine((steps) => steps[0]?.type !== 'answer' && steps.some((step) => step.type === 'answer'),
     'İlk adım bir komut olmalı ve en az bir çıktı sorusu bulunmalı.'),
   verification: text,

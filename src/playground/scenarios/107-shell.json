@@ -49,7 +49,7 @@
   "verification": "test -x /opt/reports/bin/reportctl && echo OK ile çalıştırma iznini kontrol et. Görevin kendi kullanıcısıyla ürettiği özeti ve çıkış durumunu incele.",
   "quiz": {
     "question": "Yeni bir .bashrc değişikliğini kabuğa yüklemeden önce sözdizimini nasıl denetlersin?",
-    "choices": ["bash -n ~/.bashrc", "source ~/.bashrc", "alias rapor"],
+    "choices": ["bash -n ~/.bashrc", "source ~/.bashrc", "bash -x ~/.bashrc"],
     "correct": 0,
     "explanation": "bash -n komutları çalıştırmadan dosyayı okur. source ise içeriği o anki kabukta çalıştırır."
   }

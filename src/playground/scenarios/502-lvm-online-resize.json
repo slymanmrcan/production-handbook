@@ -1,0 +1,89 @@
+{
+  "id": "lvm-online-resize",
+  "host": "app-02",
+  "title": "LVM büyütme sonrası dosya sistemi katmanını eşitle",
+  "description": "app-02 test ortamında yedek ve geri yükleme doğrulandı. /srv/data için mantıksal birim (LV) 40 GiB’den 60 GiB’ye çıkarıldı ancak df hâlâ 40G ve %94 doluluk gösteriyor. Katmanları karşılaştırıp ext4 dosya sistemini çevrimiçi genişlet.",
+  "category": "Disk yönetimi",
+  "difficulty": "Orta",
+  "relatedGuide": ["how-to/storage-lvm", "runbooks/disk-full", "reference/commands/disk"],
+  "steps": [
+    {
+      "question": "/srv/data bağlama noktasının dosya sistemi tipini ve boyutunu okunabilir biçimde kontrol et.",
+      "acceptedCommands": ["df -Th /srv/data", "df -hT /srv/data"],
+      "expectedOutput": "Filesystem                 Type  Size  Used Avail Use% Mounted on\n/dev/mapper/vg_data-lv_data ext4   40G   36G  2.4G  94% /srv/data",
+      "table": true,
+      "hint": "df komutunda dosya sistemi tipi ve insan okunur boyut bayraklarını /srv/data için birlikte kullan.",
+      "explanation": "ext4 dosya sistemi hâlâ 40G boyutunda görünüyor. Altındaki LVM katmanının boyutunu ayrıca kontrol etmelisin.",
+      "verification": "Dosya sisteminin 40G sınırında kaldığını doğruladın."
+    },
+    {
+      "question": "/dev/vdb diskinin ve altındaki LVM yapısının boyut, tip, dosya sistemi ve bağlama sütunlarını listele.",
+      "acceptedCommands": [
+        "lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT /dev/vdb",
+        "lsblk --output NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT /dev/vdb"
+      ],
+      "expectedOutput": "NAME               SIZE TYPE FSTYPE      MOUNTPOINT\nvdb                 80G disk LVM2_member \n└─vg_data-lv_data   60G lvm  ext4        /srv/data",
+      "table": true,
+      "hint": "lsblk komutunda -o ile NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT sütunlarını /dev/vdb için iste.",
+      "explanation": "Blok katmanında vg_data-lv_data 60G olarak görünüyor; ancak üstündeki ext4 henüz bu alanı kullanmıyor.",
+      "verification": "Blok aygıtı ile dosya sistemi arasındaki 20 GiB farkı gördün."
+    },
+    {
+      "question": "vg_data/lv_data mantıksal biriminin adını, grubunu ve mevcut boyutunu lvs ile doğrula.",
+      "acceptedCommands": [
+        "sudo lvs -o lv_name,vg_name,lv_size vg_data/lv_data",
+        "sudo lvs --options lv_name,vg_name,lv_size vg_data/lv_data"
+      ],
+      "expectedOutput": "  LV      VG      LSize \n  lv_data vg_data 60.00g",
+      "table": true,
+      "hint": "sudo lvs ile -o seçeneğinde lv_name,vg_name,lv_size sütunlarını iste. Hedef vg_data/lv_data.",
+      "explanation": "LVM katmanı gerçekten 60.00g. Blok aygıtı genişlemiş ama dosya sistemi süper bloğu eski boyutta kalmış.",
+      "verification": "LVM mantıksal biriminin 60 GiB olduğunu teyit ettin."
+    },
+    {
+      "type": "answer",
+      "ignoreCase": true,
+      "question": "Mantıksal birim 60 GiB olduğu halde hâlâ 40 GiB sınırında kalan katman hangisi?",
+      "acceptedCommands": ["dosya sistemi", "ext4", "ext4 dosya sistemi", "filesystem"],
+      "hint": "df çıktısının ölçtüğü üst katmanı yaz.",
+      "explanation": "lvextend -r bayrağı olmadan çalıştırıldığında yalnızca LV büyür; ext4 veya XFS dosya sistemi kendiliğinden genişlemez."
+    },
+    {
+      "question": "Bağlı ext4 dosya sistemini çevrimiçi olarak LV boyutuna genişlet.",
+      "acceptedCommands": [
+        "sudo resize2fs /dev/vg_data/lv_data",
+        "sudo resize2fs /dev/mapper/vg_data-lv_data"
+      ],
+      "expectedOutput": "resize2fs 1.47.0 (5-Feb-2023)\nFilesystem at /dev/vg_data/lv_data is mounted on /srv/data; on-line resizing required\nold_desc_blocks = 5, new_desc_blocks = 8\nThe filesystem on /dev/vg_data/lv_data is now 15728640 (4k) blocks long.",
+      "outputByCommand": {
+        "sudo resize2fs /dev/mapper/vg_data-lv_data": "resize2fs 1.47.0 (5-Feb-2023)\nFilesystem at /dev/mapper/vg_data-lv_data is mounted on /srv/data; on-line resizing required\nold_desc_blocks = 5, new_desc_blocks = 8\nThe filesystem on /dev/mapper/vg_data-lv_data is now 15728640 (4k) blocks long."
+      },
+      "hint": "ext4 dosya sistemini canlı büyütmek için sudo resize2fs komutunu LV aygıt yoluyla çalıştır.",
+      "explanation": "15.728.640 × 4 KiB = 60 GiB. ext4 çevrimiçi genişletme bağlantıyı kesmeden yeni alanı kullanıma açtı.",
+      "verification": "ext4 dosya sistemini canlı olarak 60 GiB sınırına büyüttün."
+    },
+    {
+      "question": "Genişletme sonrası /srv/data kullanım oranını df -h ile yeniden doğrula.",
+      "acceptedCommands": ["df -h /srv/data", "df -Th /srv/data"],
+      "expectedOutput": "Filesystem                 Size  Used Avail Use% Mounted on\n/dev/mapper/vg_data-lv_data   59G   36G   21G  64% /srv/data",
+      "outputByCommand": {
+        "df -Th /srv/data": "Filesystem                 Type  Size  Used Avail Use% Mounted on\n/dev/mapper/vg_data-lv_data ext4   59G   36G   21G  64% /srv/data"
+      },
+      "table": true,
+      "hint": "İlk adımda kullandığın bağlama noktasında okunabilir boyutları tekrar listele.",
+      "explanation": "Boş alan 2.4G’den 21G’ye çıktı ve doluluk %64’e düştü. ext4 üst verileri de yer kapladığından df, 60 GiB’lik LV için 59G gösterebilir.",
+      "verification": "Dosya sisteminin yeni kapasiteyi gördüğünü doğruladın."
+    }
+  ],
+  "verification": "sudo lvs -o lv_name,vg_name,lv_size vg_data/lv_data ile LV boyutunun 60 GiB olduğunu doğrula. df -Th /srv/data ile ext4 kapasitesinin arttığını ve doluluğun düştüğünü kontrol et. LV zaten genişletildiği için lvextend komutunu tekrarlama.",
+  "quiz": {
+    "question": "Bir sonraki LVM genişletmesinde LV ile dosya sistemi arasında fark oluşmaması için hangi seçenek kullanılır?",
+    "choices": [
+      "lvextend sonrası yalnızca systemctl daemon-reload çalıştırmak",
+      "Yeni boyutu uygulamak için /etc/fstab dosyasına defaults eklemek",
+      "lvextend komutunu -r (--resizefs) seçeneğiyle birlikte çalıştırmak"
+    ],
+    "correct": 2,
+    "explanation": "lvextend -r dosya sistemi tipini algılayıp ext4 için resize2fs, XFS için xfs_growfs aracını otomatik çalıştırır."
+  }
+}

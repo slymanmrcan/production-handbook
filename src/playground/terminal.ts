@@ -1,70 +1,7 @@
+import { matchAnswer, readProgress, type Progress, type Step } from './exercise';
 import type { CatalogItem, Scenario } from './scenarios';
 
 const lessons = import.meta.glob<Scenario>('./scenarios/*.json', { import: 'default' });
-
-type Step = Scenario['steps'][number];
-type Progress = { index: number; answers: number[]; choice?: number };
-
-function readProgress({ counts }: CatalogItem, raw: string | null): Progress {
-  if (raw) {
-    try {
-      const { index, answers, choice } = JSON.parse(raw);
-      // An extra answer means the learner solved the step but hasn't advanced yet.
-      if (Number.isInteger(index) && index >= 0 && index <= counts.length &&
-          Array.isArray(answers) && (answers.length === index || answers.length === index + 1) &&
-          answers.every((n, i) => Number.isInteger(n) && n >= 0 && n < counts[i])) {
-        const validChoice = index === counts.length && Number.isInteger(choice) && choice >= 0 && choice < 3;
-        return { index, answers, choice: validChoice ? choice : undefined };
-      }
-    } catch {
-      // An invalid or incomplete record must not prevent opening the playground.
-    }
-  }
-  return { index: 0, answers: [] };
-}
-
-// Only combine short options that take no argument and can be reordered for this tool.
-const unorderedFlags = new Map([
-  ['df', 'hiT'], ['du', 'xsh'], ['ls', 'ladAt1'], ['ss', 'Hlntup'],
-  ['grep', 'EinFowHc'], ['curl', 'fsSIG'], ['uname', 'rm'], ['id', 'unG'],
-  ['sort', 'nr'], ['gzip', 'dc'], ['mtr', 'rwn'], ['sar', 'dp'], ['jq', 'cr'],
-]);
-
-function commandKey(value: string) {
-  // Preserve quoted whitespace and pipes. Keep expansions, escapes and nested quotes literal.
-  const words = value.match(/(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s|'"\\])+|[|'"\\]/g) ?? [];
-  for (let i = 0; i < words.length; i++) {
-    const literal = words[i].match(/^(--[\w-]+=)?(['"])([^'"$!\\`]+)\2$/);
-    if (literal) {
-      const [, option = '', , text] = literal;
-      words[i] = option + (/^[\w./:%+-]+$/.test(text) ? text : `'${text}'`);
-    }
-  }
-  const start = words[0] === 'sudo' ? 1 : 0;
-  const allowed = unorderedFlags.get(words[start]);
-  if (allowed) {
-    const flags: string[] = [];
-    let end = start + 1;
-    for (; end < words.length; end++) {
-      const word = words[end];
-      if (!/^-[a-zA-Z1]+$/.test(word) || ![...word.slice(1)].every((flag) => allowed.includes(flag))) break;
-      flags.push(...word.slice(1));
-    }
-    if (flags.length) words.splice(start + 1, end - start - 1, '-' + flags.sort().join(''));
-  }
-  return words.join(' ');
-}
-
-function matchAnswer(step: Step, value: string) {
-  if (step.type === 'answer') {
-    const normalized = value.trim().replace(/\s+/g, ' ').toLowerCase();
-    return step.acceptedCommands.find((answer) => answer.toLowerCase() === normalized);
-  }
-  // Return a known command so outputByCommand and saved v1 answer indices stay valid.
-  if (step.acceptedCommands.includes(value)) return value;
-  const key = commandKey(value);
-  return step.acceptedCommands.find((command) => commandKey(command) === key);
-}
 
 export function setupPlayground(dialog: HTMLDialogElement) {
   const find = <T extends HTMLElement = HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!;
@@ -209,7 +146,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
 
   function setPrefix(task: Step) {
     const interpretation = task.type === 'answer';
-    prefix.textContent = interpretation ? 'Yanıt' : `ops@web-01:${scenario.directory ?? '~'}`;
+    prefix.textContent = interpretation ? 'Yanıt' : `ops@${scenario.host ?? 'web-01'}:${scenario.directory ?? '~'}`;
     prefix.classList.toggle('interpretation', interpretation);
   }
 
@@ -283,6 +220,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     find('#difficulty').textContent = scenario.difficulty;
     find('#scenario-title').textContent = scenario.title;
     find('#description').textContent = scenario.description;
+    find('#terminal-os').textContent = scenario.os ?? 'Ubuntu 24.04 LTS';
     const guide = [scenario.relatedGuide].flat()[0];
     find<HTMLAnchorElement>('#guide').href = `${import.meta.env.BASE_URL}${guide}/`;
     segments.replaceChildren(...scenario.steps.map(() => document.createElement('span')));
@@ -355,7 +293,11 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     input.value = '';
 
     if (!correct) {
-      const reason = step.type === 'answer' ? 'Çıktıya tekrar bak.' : 'Bu adımda farklı bir komut bekleniyor.';
+      let reason = 'Bu adımda farklı bir komut bekleniyor.';
+      if (step.type === 'answer') {
+        const caseMismatch = !step.ignoreCase && step.acceptedCommands.some((a) => a.toLowerCase() === value.toLowerCase());
+        reason = caseMismatch ? 'Büyük ve küçük harfleri çıktıdaki gibi yaz.' : 'Çıktıya tekrar bak.';
+      }
       message('error', `${reason} ${step.hint}`);
       feedback.scrollIntoView({ block: 'nearest' });
       focusInput();

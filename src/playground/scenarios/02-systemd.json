@@ -29,9 +29,9 @@
     },
     {
       "question": "journalctl ile yalnızca app servisine ait son 20 log satırını iste.",
-      "acceptedCommands": ["journalctl -u app -n 20 --no-pager", "journalctl -u app -n 20", "journalctl -u app.service -n 20", "journalctl -u app.service -n 20 --no-pager", "journalctl -n 20 -u app", "journalctl -u app -n20", "journalctl -u app --no-pager -n 20"],
+      "acceptedCommands": ["journalctl -u app -n 20 --no-pager", "journalctl -u app -n 20", "journalctl -u app.service -n 20", "journalctl -u app.service -n 20 --no-pager", "journalctl -n 20 -u app", "journalctl -u app -n20", "journalctl -u app --no-pager -n 20", "sudo journalctl -u app -n 20 --no-pager", "sudo journalctl -u app -n 20", "sudo journalctl -u app.service -n 20", "sudo journalctl -u app.service -n 20 --no-pager", "sudo journalctl -n 20 -u app", "sudo journalctl -u app -n20", "sudo journalctl -u app --no-pager -n 20"],
       "expectedOutput": "May 12 09:14:08 web-01 systemd[1]: Started app.service - App Service.\nMay 12 09:14:08 web-01 (start.sh)[1824]: app.service: Failed to execute /opt/app/start.sh: Permission denied\nMay 12 09:14:08 web-01 systemd[1]: app.service: Main process exited, code=exited, status=203/EXEC\nMay 12 09:14:08 web-01 systemd[1]: app.service: Failed with result 'exit-code'.",
-      "hint": "-u ile birimi, -n ile kayıt sayısını belirt. Burada birim app, üst sınır 20.",
+      "hint": "-u ile app birimini, -n ile 20 kayıt sınırını belirt. Sistem kayıtlarına erişimin yoksa yetkili oturumda sudo journalctl kullan.",
       "explanation": "Permission denied hatası /opt/app/start.sh dosyasına işaret ediyor. Bir sonraki kontrol dosyanın izinleri.",
       "verification": "journalctl -u ile hata mesajını doğru servis ve süreçle eşleştirdin."
     },
@@ -45,6 +45,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Servis deployer kullanıcısıyla çalışıyor. Betiği doğrudan başlatmak için hangi izin eksik?",
       "acceptedCommands": ["x", "+x", "çalıştırma", "çalıştırma izni", "calistirma", "yürütme", "yürütme izni", "execute"],
       "hint": "Sahibin rw- izinlerindeki üçüncü konum, bir betiğin doğrudan başlatılıp başlatılamayacağını belirler.",

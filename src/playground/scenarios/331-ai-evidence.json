@@ -25,6 +25,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "İki başarısız isteğin süresi saniye cinsinden yaklaşık hangi tam sayıda toplanıyor?",
       "acceptedCommands": ["30", "30 saniye", "30 s", "30s"],
       "hint": "Milisaniye değerlerini 1000’e böl.",
@@ -50,7 +51,7 @@
   "verification": "jq -r '.status' events.jsonl | sort | uniq -c ile örnek boyutunu doğrula. Özeti elle incele, müşteri verisi ve kimlik bilgisi bulunmadığını kontrol et. Sonraki adım için salt okunur bir doğrulama iste.",
   "quiz": {
     "question": "Kayıtlara yarın yeni bir kişisel veri alanı eklense hangi yaklaşım daha güvenlidir?",
-    "choices": ["Yalnızca authorization alanını çıkarmak", "İlk kaydı ham biçimde iletmek", "Gereken sayısal alanları açıkça seçip sonucu denetlemek"],
+    "choices": ["Yalnızca bilinen authorization başlığını kara listeyle çıkarmak", "Bağlam kaybolmasın diye ilk hata kaydını ham biçimde iletmek", "Gereken sayısal alanları açıkça seçip sonucu denetlemek"],
     "correct": 2,
     "explanation": "Açık alan seçimi yeni alanların istemeden özete eklenmesini önler. Seçilen değerleri ayrıca denetlemek gerekir."
   }

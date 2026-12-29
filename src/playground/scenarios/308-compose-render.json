@@ -9,7 +9,7 @@
   "steps": [
     {
       "question": "Ana dosyayı ve ardından prod.yaml dosyasını birlikte sessizce doğrula. Başarıda OK yazdır.",
-      "acceptedCommands": ["docker compose -f compose.yaml -f prod.yaml config --quiet && echo OK", "docker compose -f compose.yaml -f prod.yaml config -q && echo OK"],
+      "acceptedCommands": ["docker compose -f compose.yaml -f prod.yaml config --quiet && echo OK", "docker compose -f compose.yaml -f prod.yaml config -q && echo OK", "docker compose -f ./compose.yaml -f ./prod.yaml config --quiet && echo OK", "docker compose -f ./compose.yaml -f ./prod.yaml config -q && echo OK"],
       "expectedOutput": "OK",
       "hint": "İki ayrı -f seçeneğinden sonra config --quiet && echo OK ekle.",
       "explanation": "Compose dosyaları birleştirebildi. Ortaya çıkan ayarları ayrıca denetle.",

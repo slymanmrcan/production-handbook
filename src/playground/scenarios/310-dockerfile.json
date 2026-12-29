@@ -50,7 +50,7 @@
   "verification": "Yayın sonrası docker inspect -f '{{.Config.User}} {{json .HostConfig.PortBindings}}' store-ui ile etkin kullanıcıyı ve port kapsamını kontrol et.",
   "quiz": {
     "question": "Yalnızca bir React bileşeni değiştiğinde npm ci önbelleğini en iyi hangi sıra korur?",
-    "choices": ["Kaynağın tamamı, ardından npm ci", "Paket ve kilit dosyaları, npm ci, sonra kaynak", "Önce npm ci, sonra kilit dosyası"],
+    "choices": ["Tüm kaynak dosyaları kopyalanır, ardından npm ci", "Paket ve kilit dosyaları, npm ci, sonra kaynak", "Önce npm ci çalıştırılır, sonra kilit dosyası eklenir"],
     "correct": 1,
     "explanation": "Bağımlılık katmanının girdilerini sınırlamak gereksiz kurulumu önler."
   }

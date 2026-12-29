@@ -50,7 +50,7 @@
   "verification": "tar -tvzf portal.tar.gz ile tür, boyut, izin ve bağlantı hedeflerini kontrol et. Onaylı sürümle uyumlu paketi önce izole test dizininde dene.",
   "quiz": {
     "question": "gzip -t başarılı, SHA256SUMS kontrolü başarısız. Ne yaparsın?",
-    "choices": ["Paket sağlam sayılır", "Yayını durdurup referansı ve paketi doğrularım", "VERSION adını değiştiririm"],
+    "choices": ["gzip testi geçtiği için paketi sağlam sayarım", "Yayını durdurup referansı ve paketi doğrularım", "SHA256SUMS dosyasını yeni özetle güncellerim"],
     "correct": 1,
     "explanation": "Farklı bir geçerli gzip dosyası da sıkıştırma testini geçebilir. Özet uyuşmazlığı çözülmeden paketi kullanma."
   }

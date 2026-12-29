@@ -23,7 +23,7 @@
       "verification": "Yapılandırılmış sağlık komutunu çıkardın."
     },
     {
-      "question": "Gördüğün curl komutunu docker exec ile billing içinde aynen dene.",
+      "question": "billing içinde docker exec ile aynı sağlık yolunu ve aynı curl seçeneklerini dene.",
       "acceptedCommands": ["docker exec billing curl -fsS http://127.0.0.1:8080/health", "docker container exec billing curl -fsS http://127.0.0.1:8080/health"],
       "expectedOutput": "curl: (22) The requested URL returned error: 404",
       "hint": "docker exec billing sonrasında CMD hariç dizi elemanlarını boşlukla ayır.",
@@ -32,6 +32,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Sunucunun döndürdüğü HTTP kodu nedir?",
       "acceptedCommands": ["404", "HTTP 404"],
       "hint": "22 curl çıkış kodudur. Satırın sonuna bak.",
@@ -49,7 +50,7 @@
   "verification": "Güncel dağıtımda docker inspect -f '{{.State.Health.Status}}' billing ile healthy sonucunu ve dışarıdan uygulama akışını doğrula.",
   "quiz": {
     "question": "Konteynerdeki curl için 127.0.0.1 nereye gider?",
-    "choices": ["Docker sunucusuna", "Aynı ağ alanındaki yerel arayüze", "Varsayılan ağ geçidine"],
+    "choices": ["Host makinenin loopback ağına", "Aynı ağ alanındaki yerel arayüze", "Docker köprüsünün ağ geçidi IP’sine"],
     "correct": 1,
     "explanation": "Bu özel bridge ağında konteynerin kendi loopback arayüzü kullanılır."
   }

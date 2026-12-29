@@ -7,7 +7,7 @@
   "relatedGuide": ["runbooks/disk-full", "reference/commands/disk", "how-to/storage-lvm"],
   "quiz": {
     "question": "Başka bir sunucuda disk %45 dolu ama yeni dosya oluşturulamıyor. Inode kullanımını hangi komut gösterir?",
-    "choices": ["df -h", "df -i", "du -sh /var"],
+    "choices": ["df -h", "df -i", "ls -i"],
     "correct": 1,
     "explanation": "df -i, IUse% sütununda kullanılan inode oranını gösterir. Boş disk alanı varken de inode tükenebilir."
   },
@@ -46,10 +46,10 @@
     },
     {
       "question": "/var altındaki dizinlerin boyutlarını tek seviye derinlikte göster. Aynı dosya sisteminde kal.",
-      "acceptedCommands": ["sudo du -xhd1 /var", "du -xhd1 /var", "du -xhd1 /var | sort -h", "du -xh -d 1 /var", "du -xh --max-depth=1 /var", "du -hxd1 /var", "du -xhd 1 /var"],
+      "acceptedCommands": ["sudo du -xhd1 /var", "du -xhd1 /var", "du -xhd1 /var | sort -h", "du -xh -d 1 /var", "du -xh --max-depth=1 /var", "du -hxd1 /var", "du -xhd 1 /var", "sudo du -xhd1 /var | sort -h", "sudo du -hxd1 /var", "sudo du -xh -d 1 /var", "sudo du -xh --max-depth=1 /var", "sudo du -xhd 1 /var"],
       "expectedOutput": "4.0K    /var/local\n4.0K    /var/mail\n4.0K    /var/opt\n12K     /var/spool\n28K     /var/tmp\n6.0M    /var/backups\n470M    /var/cache\n5.5G    /var/lib\n32G     /var/log\n38G     /var",
       "hint": "sudo du ile ölç. -x bölüm sınırını korur, -h boyutları okunur kılar, -d1 yalnızca ilk seviyeyi gösterir.",
-      "explanation": "Son satır /var toplamını içerir. Alt dizinlerin boyutlarını kendi aralarında karşılaştır.",
+      "explanation": "Bu oturumda tüm alt dizinleri okuyabiliyorsun. Erişim hatası varsa toplam eksik kalır. /var satırı toplamı gösterir. Boyut sırasını garanti etmek için çıktıyı sort -h ile sırala.",
       "verification": "du -xhd1 ile alanı en çok tüketen alt dizini belirledin."
     },
     {

@@ -17,11 +17,15 @@
     },
     {
       "question": "swapon ile etkin alanların adını, türünü, boyutunu ve kullanımını göster. Öncelik sütununu gösterme.",
-      "acceptedCommands": ["swapon --show=NAME,TYPE,SIZE,USED", "swapon --show=NAME,TYPE,SIZE,USED --noheadings"],
+      "acceptedCommands": ["swapon --show=NAME,TYPE,SIZE,USED", "swapon --show=NAME,TYPE,SIZE,USED --noheadings", "/usr/sbin/swapon --show=NAME,TYPE,SIZE,USED", "sudo swapon --show=NAME,TYPE,SIZE,USED", "/usr/sbin/swapon --show=NAME,TYPE,SIZE,USED --noheadings", "sudo swapon --show=NAME,TYPE,SIZE,USED --noheadings"],
       "table": true,
       "expectedOutput": "NAME      TYPE SIZE USED\n/swapfile file   2G 128M",
-      "outputByCommand": {"swapon --show=NAME,TYPE,SIZE,USED --noheadings": "/swapfile file   2G 128M"},
-      "hint": "swapon --show= ardından NAME,TYPE,SIZE,USED alanlarını yaz.",
+      "outputByCommand": {
+        "swapon --show=NAME,TYPE,SIZE,USED --noheadings": "/swapfile file   2G 128M",
+        "/usr/sbin/swapon --show=NAME,TYPE,SIZE,USED --noheadings": "/swapfile file   2G 128M",
+        "sudo swapon --show=NAME,TYPE,SIZE,USED --noheadings": "/swapfile file   2G 128M"
+      },
+      "hint": "swapon --show= ardından NAME,TYPE,SIZE,USED alanlarını yaz. PATH içinde /usr/sbin yoksa /usr/sbin/swapon kullan.",
       "explanation": "Etkin alan /swapfile dosyası. Bir sonraki açılışta bu dosyanın kullanılması ayrıca yapılandırılmalı.",
       "verification": "Etkin swap alanının yolunu ve türünü belirledin."
     },
@@ -43,6 +47,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Bu fstab satırının yorum olarak okunmasına hangi karakter yol açıyor?",
       "acceptedCommands": ["#", "kare", "diyez"],
       "hint": "Dosya yolundan önceki ilk karakteri yaz.",
@@ -52,7 +57,7 @@
   "verification": "Onaylı düzenlemeden sonra sudo findmnt --verify ile yapılandırmayı denetle. Planlı açılışın ardından swapon --show ile /swapfile kaydını ve free -h ile kapasiteyi doğrula.",
   "quiz": {
     "question": "Şu anda yoğun takas olup olmadığını hangi ölçüm gösterir?",
-    "choices": ["vmstat 1 5 çıktısındaki ardışık si ve so değerleri", "Dosyanın sahibi", "fstab satırının sırası"],
+    "choices": ["vmstat 1 5 çıktısındaki ardışık si ve so değerleri", "/proc/swaps içindeki toplam swap dosyası boyutu", "/etc/fstab dosyasındaki swap satırının öncelik değeri"],
     "correct": 0,
     "explanation": "İlk rapordan sonraki si ve so sütunları örnekleme aralığındaki swap giriş ve çıkış hızlarını gösterir."
   }

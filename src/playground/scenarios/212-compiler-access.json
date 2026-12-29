@@ -49,7 +49,7 @@
   "verification": "Güncellemelerden sonra readlink -f /usr/bin/gcc ve sudo -u portal test -x /usr/bin/gcc ile yeni hedefi tekrar kontrol et.",
   "quiz": {
     "question": "Yalnızca ls -l /usr/bin/gcc neden yetersiz kalabilir?",
-    "choices": ["Bağlantının kendisini gösterebilir", "Gizli dosyaları siler", "Grup üyelerini değiştirir"],
+    "choices": ["Bağlantının kendisini gösterebilir", "Yalnız setuid bitini atlayarak gösterir", "Dosyanın son değişiklik saatini gizler"],
     "correct": 0,
     "explanation": "Sembolik bağlantının görünen izinleriyle hedef dosyanın izinleri farklıdır."
   }

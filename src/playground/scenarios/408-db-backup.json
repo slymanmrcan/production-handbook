@@ -4,7 +4,7 @@
   "description": "Saat 03.00 görevi kurulmadan önce boş yedek diziniyle bir deneme yap. İncelenmiş backup-db.sh, pg_stage içindeki myapp_db için yapılandırıldı. Şifre dosyası konteynerde hazır. Bu denemede başka yedek işi yok.",
   "category": "Yedekleme ve kurtarma",
   "difficulty": "Başlangıç",
-  "relatedGuide": ["scripts/library/backup", "how-to/backups", "scripts/automation"],
+  "relatedGuide": ["scripts/library/backup", "how-to/backups"],
   "directory": "/usr/local/bin",
   "steps": [
     {
@@ -33,6 +33,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Betik rotasyon için kaç günlük bir eşik bildiriyor?",
       "acceptedCommands": ["7", "7 gün", "yedi"],
       "hint": "rotating files satırını incele.",
@@ -50,7 +51,7 @@
   "verification": "sudo gzip -t /var/backups/db/db-2026-05-12_030000.sql.gz hata vermemeli. Şifreli uzak kopyayı alıp izole bir veritabanına geri yükle ve kritik kayıtları karşılaştır.",
   "quiz": {
     "question": "Geçici dosyayı aynı dizinde tutup kontrol sonrası yeniden adlandırmak ne sağlar?",
-    "choices": ["Her tablo için tutarlı saatlik geçmiş", "Son dosya adında yarım bir arşiv görünmesini önler", "Uzak depoya otomatik kopyalama"],
+    "choices": ["Her tablo için saatlik ayrı fark yedeği üretir", "Son dosya adında yarım bir arşiv görünmesini önler", "Arşivi doğrulamadan uzak depoya kopyalamayı sağlar"],
     "correct": 1,
     "explanation": "Aynı dosya sistemindeki yeniden adlandırma atomiktir. Tüketiciler yalnız son adla eşleşen dosyaları seçmelidir."
   }

@@ -31,7 +31,7 @@
     },
     {
       "question": "İşçinin son iki günlük satırını getir.",
-      "acceptedCommands": ["docker logs --tail 2 catalog-worker", "docker logs -n 2 catalog-worker", "docker container logs --tail=2 catalog-worker"],
+      "acceptedCommands": ["docker logs --tail 2 catalog-worker", "docker logs -n 2 catalog-worker", "docker container logs --tail=2 catalog-worker", "docker logs --tail=2 catalog-worker"],
       "expectedOutput": "02:10:00 INFO  opening job queue\n02:10:01 ERROR queue unavailable after 5 attempts",
       "hint": "docker logs --tail 2 sonrasında konteyner adını yaz.",
       "explanation": "İşçi kuyruğa ulaşamamış. Bağımlılığın durumu ve adresi kontrol edilmeli.",
@@ -49,7 +49,7 @@
   "verification": "Kuyruk erişimi düzeldikten sonra docker ps -a ile işçiyi ve docker logs --tail 5 catalog-worker ile yeni iş tüketimini doğrula.",
   "quiz": {
     "question": "Tek seferlik bir iş Exited (0) gösteriyor. İş sonucunu ne doğrular?",
-    "choices": ["Sürekli yeniden başlaması", "Adının docker ps içinde olması", "Hedefteki kayıtların beklenen sayıyla eşleşmesi"],
+    "choices": ["Konteynerin yeniden başlamaya devam etmesi", "Konteyner adının yalnızca docker ps içinde görünmesi", "Hedefteki kayıtların beklenen sayıyla eşleşmesi"],
     "correct": 2,
     "explanation": "Başarılı süreç çıkışı tek başına verinin eksiksiz işlendiğini kanıtlamaz."
   }

@@ -1,10 +1,10 @@
 {
   "id": "disk-io-wait",
   "title": "Yedekleme sırasında disk gecikmesini ölçme",
-  "description": "Her gece 02.00’de raporlar yavaşlıyor. Normalde /srv üzerinde ortalama I/O bekleme süresi 5 ms altında. sysstat kurulu, saatler UTC ve ölçüm dili İngilizce.",
+  "description": "Her gece 02.00’de raporlar yavaşlıyor. Normalde /srv üzerinde ortalama I/O bekleme süresi 5 ms altında. Bu izleme oturumunda servislerin süreç sayaçlarını okuma yetkin var. sysstat kurulu, saatler UTC ve ölçüm dili İngilizce.",
   "category": "Performans",
   "difficulty": "İleri",
-  "relatedGuide": ["runbooks/disk-io", "troubleshooting/performance", "reference/commands/disk", "how-to/backups"],
+  "relatedGuide": ["runbooks/disk-io", "troubleshooting/performance", "reference/commands/disk"],
   "steps": [
     {
       "question": "findmnt ile /srv/reports yolunu içeren dosya sisteminin kaynağını başlıksız göster.",
@@ -25,6 +25,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "İki örneğin ortalama I/O bekleme süresi kaç milisaniye?",
       "acceptedCommands": ["85", "85 ms", "85.00", "85,00"],
       "hint": "Average satırının await sütununa bak.",
@@ -32,11 +33,11 @@
     },
     {
       "question": "pidstat ile bir saniyelik tek disk örneği al. grep ile yalnızca Average satırlarını göster.",
-      "acceptedCommands": ["pidstat -d 1 1 | grep Average", "pidstat -d 1 1 | grep '^Average'", "pidstat -d 1 1 | grep 'Average:'"],
+      "acceptedCommands": ["pidstat -d 1 1 | grep Average", "pidstat -d 1 1 | grep '^Average'", "pidstat -d 1 1 | grep 'Average:'", "sudo pidstat -d 1 1 | grep Average", "sudo pidstat -d 1 1 | grep '^Average'", "sudo pidstat -d 1 1 | grep 'Average:'"],
       "table": true,
       "expectedOutput": "Average:  UID    PID   kB_rd/s   kB_wr/s kB_ccwr/s iodelay  Command\nAverage:  993   2172      0.00   1024.00      0.00       3  reports\nAverage:  996   4510      0.00  50176.00      0.00       0  archive",
-      "hint": "pidstat -d ile başla. Aralık ve adet için 1 1, süzmek için | grep Average kullan.",
-      "explanation": "archive en yoğun yazıcı. pidstat süreç başına toplamı verdiği için çıktının gerçekten vdb üzerinde olduğunu ayrıca araştır.",
+      "hint": "Diğer kullanıcıların I/O sayaçlarını okumak için gerekirse yetkili oturumda sudo pidstat -d kullan. Aralık ve adet için 1 1 yaz, Average satırlarını süz.",
+      "explanation": "archive en yoğun yazıcı. Sayaçlara erişim kısıtlıysa başka kullanıcılara ait süreçler eksik görünebilir. Süreç toplamının hangi diske ait olduğunu ayrıca araştır.",
       "verification": "Yüksek yazma hacmine sahip sürecin PID değerini buldun."
     },
     {
@@ -56,10 +57,10 @@
       "verification": "İki iş yükünün ortak diski kullandığını doğruladın."
     }
   ],
-  "verification": "Benzer rapor yükünde sar -d -p 1 5 ve pidstat -d 1 5 ile tekrar ölç. await değerinin 5 ms altına indiğini, raporların hızlandığını ve yedekleme hedefinin hâlâ sağlandığını kontrol et.",
+  "verification": "Benzer rapor yükünde sar -d -p 1 5 ve yetkili oturumda sudo pidstat -d 1 5 ile tekrar ölç. await değerinin 5 ms altına indiğini, raporların hızlandığını ve yedekleme hedefinin hâlâ sağlandığını kontrol et.",
   "quiz": {
     "question": "Yedekleme bitince de gecikme yüksek ve çekirdek günlüğünde I/O hataları var. Sonraki adım nedir?",
-    "choices": ["Hataları zaman damgalarıyla depolama ekibine iletmek", "Paralel arşiv sayısını artırmak", "Raporların CPU sınırını artırmak"],
+    "choices": ["Hataları zaman damgalarıyla depolama ekibine iletmek", "Gecikmeyi azaltmak için dosya önbelleğini temizlemek", "Rapor servisinin CPU ve bellek sınırlarını artırmak"],
     "correct": 0,
     "explanation": "Süren gecikmeyle birlikte aygıt hataları varsa depolama katmanını ayrıca incelemek gerekir."
   }

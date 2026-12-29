@@ -41,6 +41,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "COPY satırına göre kaç sipariş aktarıldı?",
       "acceptedCommands": ["3240", "3240 sipariş"],
       "hint": "COPY sonrasındaki sayıyı oku.",
@@ -58,7 +59,7 @@
   "verification": "psql -XAt -d restore_test -c 'SELECT count(*) FROM public.orders;' sonucu 3240 olmalı. İzole uygulamada örnek bir siparişi okuyarak testi tamamla.",
   "quiz": {
     "question": "Bash pipefail bu akışta neden açık?",
-    "choices": ["SQL izinlerini otomatik verdiği için", "Veritabanını otomatik yedeklediği için", "psql başarılı görünse bile gzip hatasının işlem sonucuna yansıması için"],
+    "choices": ["psql oturumunda eksik tablo izinlerinin otomatik tanımlanması için", "Geri yükleme öncesinde hedef veritabanının anlık yedeğinin alınması için", "psql başarılı görünse bile gzip hatasının işlem sonucuna yansıması için"],
     "correct": 2,
     "explanation": "Boru hattında bir komut başarısız olduğunda pipefail hatayı çağıran sürece iletir. SQL hataları ayrıca ON_ERROR_STOP ile ele alınır."
   }

@@ -41,6 +41,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Yönlendirme hangi HTTP durum kodunu kullanıyor?",
       "acceptedCommands": ["308", "308 Permanent Redirect"],
       "hint": "İlk satırdaki üç basamaklı sayıyı oku.",
@@ -58,7 +59,7 @@
   "verification": "sudo journalctl -u nginx -n 5 ile yükleme kaydına bak. curl -fsS https://status.example.com/healthz sonucunu bir dış istemciden de doğrula.",
   "quiz": {
     "question": "Yeni site bağlandıktan sonra nginx -t hata verirse ne yaparsın?",
-    "choices": ["Çalışan servisi durdururum", "Hatalı dosyayı düzeltip yüklemeden önce tekrar test ederim", "Doğrudan reload gönderirim"],
+    "choices": ["Yeni yapılandırma için çalışan Nginx’i durdururum", "Hatalı dosyayı düzeltip yüklemeden önce tekrar test ederim", "Mevcut siteler etkilenmesin diye doğrudan reload gönderirim"],
     "correct": 1,
     "explanation": "Geçersiz yapılandırmayla değişikliği ilerletmek yerine mevcut çalışan sürümü koru."
   }

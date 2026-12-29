@@ -3,7 +3,7 @@
   "title": "Nginx Proxy Manager panelini ve özel ağı doğrula",
   "description": "web-01 üzerinde npm_app, mağaza trafiğini shop-web konteynerine iletecek. Yönetim paneli yalnızca host üzerinden erişilebilir olmalı. İlk yayından önce bağlantı yolunu kontrol et.",
   "category": "Nginx",
-  "difficulty": "Başlangıç",
+  "difficulty": "Orta",
   "relatedGuide": ["file-templates/nginx-proxy-manager", "security/docker-gateway", "architecture/overview"],
   "steps": [
     {
@@ -25,7 +25,7 @@
     {
       "question": "npm_public ağına bağlı konteyner adlarını docker network inspect ile satır satır listele ve sırala.",
       "acceptedCommands": ["docker network inspect -f '{{range .Containers}}{{println .Name}}{{end}}' npm_public | sort", "docker network inspect npm_public --format '{{range .Containers}}{{println .Name}}{{end}}' | sort"],
-      "expectedOutput": "npm_app\nshop-web",
+      "expectedOutput": "\nnpm_app\nshop-web",
       "hint": "Şablonda range .Containers içinde println .Name kullan, end ile bitir. Sonuna | sort ekle.",
       "explanation": "İki konteyner aynı Docker ağında. Proxy uygulamaya bu ağ üzerinden konteyner adıyla ulaşabilir.",
       "verification": "Proxy ve hedefin ortak ağ üyeliğini kontrol ettin."
@@ -49,7 +49,7 @@
   "verification": "docker port npm_app 81 ile loopback eşlemesini doğrula. Yetkili dış test noktasından curl --connect-timeout 3 -I http://shop.example.com:81/ ile panelin erişilemediğini de kontrol et.",
   "quiz": {
     "question": "Proxy hedefini sabit bir konteyner IP’si yerine shop-web olarak tanımlamanın yararı nedir?",
-    "choices": ["TLS sertifikasını yeniler", "Konteyner yeniden oluşturulunca yeni adres aynı adla çözümlenebilir", "Panel parolasını kaldırır"],
+    "choices": ["Proxy hedefi için Let’s Encrypt TLS sertifikasını otomatik yeniler", "Konteyner yeniden oluşturulunca yeni adres aynı adla çözümlenebilir", "Yönetim paneli trafiğini dış ağdan tamamen izole edip şifreler"],
     "correct": 1,
     "explanation": "Docker ağındaki isim çözümlemesi servisi geçici IP adresinden ayırır."
   }

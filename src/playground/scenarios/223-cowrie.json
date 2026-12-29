@@ -5,7 +5,7 @@
   "category": "Güvenlik",
   "difficulty": "Orta",
   "directory": "/mnt/block/cowrie",
-  "relatedGuide": ["security/cowrie-analysis", "security/tarpit", "how-to/logrotate"],
+  "relatedGuide": ["security/cowrie-analysis", "security/tarpit"],
   "steps": [
     {
       "question": "Compose içinde cowrie servisinin 2222/tcp portunun host karşılığını göster.",

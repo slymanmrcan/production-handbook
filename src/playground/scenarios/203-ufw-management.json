@@ -1,7 +1,7 @@
 {
   "id": "ufw-management",
   "title": "UFW ile yönetim erişimini geri getirme",
-  "description": "Ofis çıkışı 203.0.113.10 oldu. Bulut kuralı güncel ama SSH zaman aşımına uğruyor. Sağlayıcı konsolunda yalnızca onaylı yeni IPv4 adresi için izin ekle.",
+  "description": "Ofis çıkışı 203.0.113.10 oldu. Bulut kuralı güncel ama SSH zaman aşımına uğruyor. Bu makinede sshd portu doğrudan dinliyor. Sağlayıcı konsolunda yalnızca onaylı yeni IPv4 adresi için izin ekle.",
   "category": "UFW",
   "difficulty": "Orta",
   "relatedGuide": ["security/firewall", "runbooks/ssh-lockout", "how-to/port-checks"],
@@ -15,6 +15,7 @@
       "verification": "Çalışan SSH sürecinin portunu belirledin."
     },
     {
+      "table": true,
       "question": "UFW’nin varsayılan politikasını ve kurallarını ayrıntılı görüntüle.",
       "acceptedCommands": ["sudo ufw status verbose"],
       "expectedOutput": "Status: active\nLogging: on (low)\nDefault: deny (incoming), allow (outgoing), deny (routed)\nNew profiles: skip\n\nTo                         Action      From\n--                         ------      ----\n2222/tcp                   ALLOW IN    203.0.113.9",
@@ -38,6 +39,7 @@
       "verification": "Yalnızca onaylı adres için giriş izni ekledin."
     },
     {
+      "table": true,
       "question": "Kuralların son halini sıra numaralarıyla doğrula.",
       "acceptedCommands": ["sudo ufw status numbered"],
       "expectedOutput": "Status: active\n\n     To                         Action      From\n     --                         ------      ----\n[ 1] 2222/tcp                   ALLOW IN    203.0.113.9\n[ 2] 2222/tcp                   ALLOW IN    203.0.113.10",
@@ -49,7 +51,7 @@
   "verification": "Konsolu kapatmadan yeni ofisten anahtarlı erişimi sına. sudo journalctl -u ssh -n 10 ile kaynak adresini doğrula. Yetkisi biten eski izni onayla kaldırıp sudo ufw status numbered ile tekrar kontrol et.",
   "quiz": {
     "question": "Yeni adresi kapsayan bir DENY kuralı ilk sırada olsaydı neden sona izin eklemek yetmezdi?",
-    "choices": ["İlk eşleşen engel önce uygulanır", "Her izin için yeniden başlatma gerekir", "UFW tek kaynağı destekler"],
+    "choices": ["İlk eşleşen engel önce uygulanır", "Her izin için yeniden başlatma gerekir", "UFW aynı port için ek kuralı yok sayar"],
     "correct": 0,
     "explanation": "Kural sırasını inceleyip yalnızca onaylı dar istisnayı ilgili engelden önce yerleştirmek gerekir."
   }

@@ -32,6 +32,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Ölçümde kendi sınırına en çok yaklaşan kaynak hangisi?",
       "acceptedCommands": ["CPU", "işlemci", "islemci"],
       "hint": "49,82 değerini yarım CPU’nun %50 karşılığıyla kıyasla.",
@@ -49,7 +50,7 @@
   "verification": "Aynı yükte docker exec report-worker cat /sys/fs/cgroup/cpu.stat ölçümünü yinele. Sayaç farkını kuyruk süresi ve iş hacmiyle karşılaştır.",
   "quiz": {
     "question": "Kapasite kararı için hangi gözlem daha güçlüdür?",
-    "choices": ["Bir anlık %49 değeri", "Konteynerin yaşı", "Kuyrukla birlikte yükselen kısıtlama oranı"],
+    "choices": ["Tek bir saniyedeki anlık %49 CPU ölçümü", "Konteynerin son yeniden başlama zamanı", "Kuyrukla birlikte yükselen kısıtlama oranı"],
     "correct": 2,
     "explanation": "Birden çok aralıktaki ölçüm, kısa bir artışı kalıcı kapasite sorunundan ayırmaya yardım eder."
   }

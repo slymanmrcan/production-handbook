@@ -40,6 +40,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Son bir dakikada kaç anahtar bellek için çıkarıldı?",
       "acceptedCommands": ["300", "300 anahtar"],
       "hint": "8420 değerinden ilk evicted_keys değerini çıkar.",
@@ -49,7 +50,7 @@
   "verification": "redis-cli INFO stats | grep -E 'keyspace_hits|keyspace_misses|evicted_keys' ile eşit aralıkta iki örnek al. Bellek veya TTL değişikliği sonrasında farkları karşılaştır.",
   "quiz": {
     "question": "Aynı sunucuda kaybolmaması gereken kuyruk kayıtları da tutulacak. Hangi tasarım uygundur?",
-    "choices": ["Tüm anahtarlara kısa TTL vermek", "Tahliye sayacını sıfırlamak", "Kuyruğu ayrı kapasite ve kalıcılık politikasıyla izole etmek"],
+    "choices": ["Bellek dolmasın diye kuyruk anahtarlarına kısa TTL vermek", "Tahliye sayacını düzenli sıfırlayıp aynı politika ile sürmek", "Kuyruğu ayrı kapasite ve kalıcılık politikasıyla izole etmek"],
     "correct": 2,
     "explanation": "allkeys-lru kuyruk anahtarını da çıkarabilir. Kuyruk için dayanıklılık ve doluluk davranışını ayrıca tasarla."
   }

@@ -50,7 +50,7 @@
   "verification": "sudo -u reports test ! -w /etc/reports/app.conf && echo OK ile yazma yetkisinin bulunmadığını doğrula.",
   "quiz": {
     "question": "Dosya 640 ve grup doğru ama üst dizinden geçiş engelli. Dizin üzerinde hangi izin eksik olabilir?",
-    "choices": ["x", "w", "Yalnız r"],
+    "choices": ["x", "w", "r"],
     "correct": 0,
     "explanation": "Dizin üzerindeki x, bilinen bir alt yola erişebilmek için gereken geçiş yetkisidir."
   }

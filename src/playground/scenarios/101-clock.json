@@ -10,12 +10,13 @@
       "question": "timedatectl ile saat dilimini, yerel ve evrensel zamanı birlikte görüntüle.",
       "acceptedCommands": ["timedatectl", "timedatectl status"],
       "expectedOutput": "               Local time: Tue 2026-05-12 12:18:00 +03\n           Universal time: Tue 2026-05-12 09:18:00 UTC\n                 RTC time: Tue 2026-05-12 09:18:00\n                Time zone: Europe/Istanbul (+03, +0300)\nSystem clock synchronized: yes\n              NTP service: active\n          RTC in local TZ: no",
-      "hint": "timedatectl tek başına durum raporu verir.",
+      "hint": "systemd’nin saat ve tarih yönetimi aracını parametresiz çalıştır.",
       "explanation": "Local time ve Universal time aynı anı iki farklı saat diliminde gösteriyor.",
       "verification": "Yerel saat ile UTC farkını buldun."
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Sistem saatinin eşitlenmiş olduğunu gösteren satırın değeri ne? yes veya no yaz.",
       "acceptedCommands": ["yes", "evet"],
       "hint": "System clock synchronized alanına bak.",
@@ -31,7 +32,7 @@
     },
     {
       "question": "timedatectl show ile yalnızca NTPSynchronized değerini sorgula.",
-      "acceptedCommands": ["timedatectl show --property=NTPSynchronized --value", "timedatectl show -p NTPSynchronized --value", "timedatectl show --value -p NTPSynchronized"],
+      "acceptedCommands": ["timedatectl show --property=NTPSynchronized --value", "timedatectl show -p NTPSynchronized --value", "timedatectl show --value -p NTPSynchronized", "timedatectl show --value --property=NTPSynchronized"],
       "expectedOutput": "yes",
       "hint": "--property=NTPSynchronized alanı seçer, --value alan adını gizler.",
       "explanation": "NTP hizmetinin açık olması ile saatin eşitlenmiş olması ayrı durumlardır.",
@@ -49,7 +50,7 @@
   "verification": "timedatectl show -p Timezone --value ile UTC sonucunu al. Mevcut sunucularda böyle bir değişiklikten önce yerel saatle çalışan cron görevlerini incele.",
   "quiz": {
     "question": "Hangi gözlem NTP eşitlemesini tek başına gösterir?",
-    "choices": ["Saat dilimi UTC", "NTP service active", "NTPSynchronized=yes"],
+    "choices": ["Timezone=UTC ayarı", "NTP=yes yapılandırması", "NTPSynchronized=yes"],
     "correct": 2,
     "explanation": "Bir zaman hizmeti çalışıyor olsa bile henüz kaynağıyla eşitlenmemiş olabilir."
   }

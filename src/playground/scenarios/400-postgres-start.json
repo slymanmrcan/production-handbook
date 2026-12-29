@@ -41,7 +41,7 @@
     },
     {
       "question": "db içinde app_user olarak app_production veritabanına bağlan. psql ile yalnızca etkin config_file yolunu yazdır.",
-      "acceptedCommands": ["docker compose exec db psql -U app_user -d app_production -Atc 'SHOW config_file;'", "docker exec production_db psql -U app_user -d app_production -Atc 'SHOW config_file;'", "docker compose exec db psql -U app_user -d app_production -Atc \"SHOW config_file;\"", "docker compose exec db psql -U app_user -d app_production -Atc 'SHOW config_file'", "docker compose exec db psql -U app_user -d app_production -tAc 'SHOW config_file;'", "docker compose exec db psql -Atc 'SHOW config_file;' app_production app_user"],
+      "acceptedCommands": ["docker compose exec db psql -U app_user -d app_production -Atc 'SHOW config_file;'", "docker exec production_db psql -U app_user -d app_production -Atc 'SHOW config_file;'", "docker compose exec db psql -U app_user -d app_production -Atc \"SHOW config_file;\"", "docker compose exec db psql -U app_user -d app_production -Atc 'SHOW config_file'", "docker compose exec db psql -U app_user -d app_production -tAc 'SHOW config_file;'", "docker compose exec db psql -Atc 'SHOW config_file;' app_production app_user", "docker compose exec db psql -U app_user -d app_production -A -t -c 'SHOW config_file;'"],
       "expectedOutput": "/etc/postgresql/postgresql.conf",
       "hint": "docker compose exec db psql ile başla. -Atc 'SHOW config_file;' sonrasında önce veritabanı adını, ardından kullanıcıyı yazabilirsin.",
       "explanation": "SQL oturumu çalışıyor ve sunucu bağlanan özel dosyayı okuyor. Her ayarın etkin değerini SHOW ile ayrıca sorgulayabilirsin.",

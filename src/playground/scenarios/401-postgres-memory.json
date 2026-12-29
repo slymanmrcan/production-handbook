@@ -49,7 +49,7 @@
   "verification": "Staging üzerinde işçi sayısını düşürüp docker stats --no-stream production_db ile tepe kullanıma yakın örnekler topla. Aynı rapor aralığında temp_bytes artışını ve süreyi karşılaştır.",
   "quiz": {
     "question": "work_mem azaltılırsa hangi ek maliyeti izlemen gerekir?",
-    "choices": ["Geçici dosya I/O artışını", "Sunucunun DNS TTL değerini", "Bağlantı portunun değişmesini"],
+    "choices": ["Geçici dosya I/O artışını", "Paylaşılan tampon boyutunu", "İstemci oturum üst sınırını"],
     "correct": 0,
     "explanation": "Belleğe sığmayan sıralamalar diske taşabilir. Bellek kazanımını sorgu gecikmesiyle birlikte ölç."
   }

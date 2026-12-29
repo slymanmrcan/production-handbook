@@ -58,7 +58,7 @@
   "verification": "İzole denemede bilinen üç satırlık 'mayıs raporu.csv' ile bash count-fixed.sh 'mayıs raporu.csv' komutunun 3 döndürdüğünü, eksik girdiyle sıfırdan farklı kod verdiğini kontrol et.",
   "quiz": {
     "question": "set -Eeuo pipefail içindeki hangi seçenek tanımsız değişkeni hata sayar?",
-    "choices": ["-E", "-u", "pipefail"],
+    "choices": ["-E", "-u", "-e"],
     "correct": 1,
     "explanation": "-u tanımsız değişken kullanımını yakalar. pipefail boru hattındaki başarısız komutların sonuç durumuna yansımasını sağlar."
   }

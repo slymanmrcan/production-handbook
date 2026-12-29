@@ -1,5 +1,6 @@
 {
   "id": "openscap-evidence",
+  "os": "Ubuntu 22.04 LTS",
   "title": "OpenSCAP raporunda başarısız kontrolleri sayma",
   "description": "Ubuntu 22.04 deneme sunucusunun CIS Level 1 Server denetimi tamamlandı. Özel dizinde tek değerlendirme içeren results.xml ve report.html var. Otomatik düzeltme yapmadan kanıt paketini kontrol et.",
   "category": "Güvenlik denetimi",
@@ -41,6 +42,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Her başarısız kontrol ayrı incelenecek. Kaç inceleme kaydı açmalısın?",
       "acceptedCommands": ["3", "üç", "uc"],
       "hint": "Sadece fail sonuçlarını say.",
@@ -50,7 +52,7 @@
   "verification": "Aynı XPath sorgusunu onaylı değişikliklerden sonraki raporda tekrarla. Beklenmeyen fail sonuçlarını ve ayrıca error veya notchecked durumlarını incele.",
   "quiz": {
     "question": "Profil değiştiğinde iki rapordaki fail sayısını karşılaştırmadan önce neye bakarsın?",
-    "choices": ["HTML dosya boyutuna", "Ortak kuralların kimliklerine ve kapsamına", "Dosyaların alfabetik sırasına"],
+    "choices": ["Yalnızca toplam fail sayısının farkına", "Ortak kuralların kimliklerine ve kapsamına", "Raporların oluşturulduğu saat dilimine"],
     "correct": 1,
     "explanation": "Bir kontrol yeni profilden çıkarılmışsa sayı düşebilir. İyileşmeyi aynı kapsamda doğrula."
   }

@@ -3,7 +3,7 @@
   "title": "Yeni imajı çalışan sürümü değiştirmeden hazırla",
   "description": "Stok API’sinin 3.2.1 sürümü onaylandı. İmajı yerel önbelleğe al, kayıt deposunun özetini karşılaştır ve çalışan sürümü kontrol et.",
   "category": "Docker",
-  "difficulty": "Başlangıç",
+  "difficulty": "Orta",
   "relatedGuide": ["reference/commands/docker", "how-to/docker", "how-to/cicd-deploy"],
   "steps": [
     {
@@ -32,6 +32,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Onaylı özet sha256:3ba95c1bb463d4ddce9c61ffac0a9357250e1a331dd204a9fb3242bc4d158ef7 ile yerel kayıt aynı mı?",
       "acceptedCommands": ["evet", "aynı", "aynı özet"],
       "hint": "@ işaretinden sonraki dizinin tamamını karşılaştır.",
@@ -49,7 +50,7 @@
   "verification": "Yayın penceresinde dağıtımdan sonra docker inspect -f '{{.Config.Image}}' stock-api ile yeni referansı ve uygulama sağlık yanıtını doğrula.",
   "quiz": {
     "question": "İçeriği kesin olarak sabitlemek için hangi değer kullanılır?",
-    "choices": ["Konteyner adı", "Doğrulanmış tam imaj digest’i", "İmaj boyutu"],
+    "choices": ["Yalnız anlamsal sürüm etiketi", "Doğrulanmış tam imaj digest’i", "Konteynerin oluşturulduğu tarih"],
     "correct": 1,
     "explanation": "Digest, kayıt deposundaki belirli içeriği adresler."
   }

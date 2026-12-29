@@ -49,7 +49,7 @@
   "verification": "Yetkili ekip devam kararı verdikten sonra psql -Atc 'SELECT pg_get_wal_replay_pause_state();' ile durumu ve önceki fark sorgusuyla eğilimi izle. Trafik öncesi kaynakla son siparişi karşılaştır.",
   "quiz": {
     "question": "Uygulama farkı sıfırsa replikanın tamamen güncel olduğunu nasıl sınarsın?",
-    "choices": ["Hemen primary yaparım", "Yalnızca disk boyutuna bakarım", "Primary WAL konumunu ve aktarım durumunu da karşılaştırırım"],
+    "choices": ["Fark sıfır göründüğü için replikayı hemen primary yaparım", "Yalnızca replikadaki veri dizininin disk boyutuna bakarım", "Primary WAL konumunu ve aktarım durumunu da karşılaştırırım"],
     "correct": 2,
     "explanation": "Alıcı bağlantısı durmuşsa alınan tüm kayıtlar uygulansa bile kaynakta yeni kayıtlar olabilir."
   }

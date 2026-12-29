@@ -57,7 +57,7 @@
   "verification": "Onaylı geçişte sudo sshd -t başarılı olmalı. Soket ayarları uygulandıktan sonra sudo ss -lntp 'sport = :2222' ile dinleyiciyi kontrol et. Yeni bir anahtarlı oturum açılana kadar önceki erişimi koru.",
   "quiz": {
     "question": "Soket etkinleştirmesinde port neden dosyadan farklı olabilir?",
-    "choices": ["UFW port numarasını değiştirmiştir", "systemd eski soket tanımını kullanıyordur", "Kullanıcının grubu değişmiştir"],
+    "choices": ["UFW kuralı trafiği eski porta yönlendirir", "systemd eski soket tanımını kullanıyordur", "İstemcinin known_hosts kaydı eski portu zorlar"],
     "correct": 1,
     "explanation": "Çalışan soket, diskte güncellenen sshd ayarından bağımsız olarak eski portu tutabilir."
   }

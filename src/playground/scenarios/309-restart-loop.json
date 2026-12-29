@@ -49,7 +49,7 @@
   "verification": "Düzeltilen tanımı docker compose config --quiet ile doğrula. Onaylı dağıtım sonrası docker inspect -f '{{.RestartCount}}' pdf-worker değerinin artmadığını ve örnek PDF işinin bittiğini kontrol et.",
   "quiz": {
     "question": "Bu durumda hangi değişiklik kök nedeni giderir?",
-    "choices": ["RAM sınırını artırmak", "Bağlama hedefini işçinin beklediği yolla eşleştirmek", "Yeniden denemeyi sıklaştırmak"],
+    "choices": ["Konteynerin bellek ve işlemci sınırını iki katına çıkarmak", "Bağlama hedefini işçinin beklediği yolla eşleştirmek", "Compose yeniden başlatma politikasını always yapmak"],
     "correct": 1,
     "explanation": "İşçi beklediği yolda yapılandırmayı bulamadan kapanıyor."
   }

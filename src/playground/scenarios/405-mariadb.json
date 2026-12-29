@@ -50,7 +50,7 @@
   "verification": "Yedek ve staging geçişi sonrasında SHOW FULL COLUMNS FROM products LIKE 'name' sonucunda utf8mb4 ailesini doğrula. Uygulama üzerinden örnek bir emojiyi yazıp geri oku.",
   "quiz": {
     "question": "Canlı tabloda dönüşümden önce hangi riski sınarsın?",
-    "choices": ["SSH anahtarının değişmesi", "İndeks boyutu ve tablo kilidi", "Host portunun otomatik değişmesi"],
+    "choices": ["Oturum zaman aşımı ayarları", "İndeks boyutu ve tablo kilidi", "Yedek dosyasının sıkıştırma oranı"],
     "correct": 1,
     "explanation": "Karakter başına bayt sayısı artabilir. Dönüşümün tabloyu nasıl etkilediğini gerçekçi büyüklükte bir kopyada ölç."
   }

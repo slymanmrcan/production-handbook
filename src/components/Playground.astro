@@ -115,7 +115,7 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
       <p id="question" aria-live="polite"></p>
       <div class="terminal" role="region" aria-label="Simülasyon terminali">
         <div class="terminal-bar">
-          <Icon name="linux" size="1.15rem" /> Ubuntu 24.04 LTS
+          <Icon name="linux" size="1.15rem" /> <span id="terminal-os"></span>
           <span title="Komutlar yalnızca tarayıcıda simüle edilir.">Simülasyon</span>
         </div>
         <div id="screen">
@@ -496,7 +496,7 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
     font-weight: 540;
     border-bottom: 1px solid #303848;
   }
-  .terminal-bar span {
+  .terminal-bar span:last-child {
     margin-left: auto;
     display: inline-flex;
     align-items: center;
@@ -504,7 +504,7 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
     color: #b9c6db;
     font-weight: 480;
   }
-  .terminal-bar span::before {
+  .terminal-bar span:last-child::before {
     content: '';
     width: 0.42rem;
     height: 0.42rem;

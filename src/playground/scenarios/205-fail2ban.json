@@ -1,7 +1,7 @@
 {
   "id": "fail2ban-jail",
   "title": "Fail2ban SSH engelini doğrulama",
-  "description": "SSH artık 2222 portunda. Mevcut bir engelin doğru porta uygulandığını kontrol et. Yeni oturum denemesi üretmeden çalışan jail ve iptables kayıtlarını kullan.",
+  "description": "SSH artık 2222 portunda. Bu sunucuda sshd jail için banaction = iptables-multiport ayarlanmış. Yeni bağlantı denemesi yapmadan mevcut engelin doğru porta uygulandığını kontrol et.",
   "category": "Güvenlik",
   "difficulty": "Orta",
   "relatedGuide": ["security/fail2ban", "security/ssh", "security"],
@@ -40,6 +40,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Şu anda kaç IP engelli?",
       "acceptedCommands": ["1", "bir", "1 IP"],
       "hint": "Currently banned satırına bak.",
@@ -50,7 +51,7 @@
       "acceptedCommands": ["sudo iptables -S | grep f2b-sshd", "sudo iptables -S | grep -F f2b-sshd"],
       "expectedOutput": "-N f2b-sshd\n-A INPUT -p tcp -m multiport --dports 2222 -j f2b-sshd\n-A f2b-sshd -s 198.51.100.23/32 -j REJECT --reject-with icmp-port-unreachable\n-A f2b-sshd -j RETURN",
       "hint": "sudo iptables -S çıktısını zincir adına göre grep ile süz.",
-      "explanation": "INPUT kuralı TCP 2222 trafiğini zincire gönderiyor. REJECT satırı jail kaydındaki IP ile eşleşiyor.",
+      "explanation": "INPUT kuralı TCP 2222 trafiğini zincire gönderiyor. REJECT satırı jail kaydındaki IP ile eşleşiyor. Başka bir sistemde önce sudo fail2ban-client get sshd actions ile etkin eylemleri öğren. nftables kullanılıyorsa kuralları nft ile incele.",
       "verification": "Engellenen kaynak ve SSH portunu güvenlik duvarıyla eşleştirdin."
     }
   ],

@@ -4,7 +4,7 @@
   "description": "Yeni bir runner için deployer hesabı hazırlandı. SSH oturumu açmadan sunucudaki grup üyeliklerini, deploy betiğini ve izin tanımını kontrol et.",
   "category": "CI/CD",
   "difficulty": "İleri",
-  "relatedGuide": ["how-to/cicd-deploy", "security/ssh", "how-to/user-management", "scripts/automation"],
+  "relatedGuide": ["how-to/cicd-deploy", "how-to/user-management", "scripts/automation"],
   "steps": [
     {
       "question": "id ile deployer kullanıcısının grup adlarını tek satırda göster.",
@@ -57,7 +57,7 @@
   "verification": "Onaylı düzeltmeden ve mevcut oturumların yenilenmesinden sonra id -nG deployer, sudo -l -U deployer ve sudo sshd -t ile hesap sınırlarını ve SSH ayarlarını doğrula. Zorunlu komut kısıtını ayrıca denetle.",
   "quiz": {
     "question": "visudo -cf tek başına neden yeterli değil?",
-    "choices": ["Yalnızca SSH anahtarını test eder", "Hesabın ek gruplarını kaldırır", "Sözdizimini kontrol eder, hesabın bütün yetkilerini göstermez"],
+    "choices": ["Yalnızca deployer hesabının SSH anahtar izinlerini denetler", "Hatalı satır varsa hesabın ek gruplarını otomatik siler", "Sözdizimini kontrol eder, hesabın bütün yetkilerini göstermez"],
     "correct": 2,
     "explanation": "Hesap farklı gruplar ve başka sudoers kuralları üzerinden de yetki alabilir."
   }

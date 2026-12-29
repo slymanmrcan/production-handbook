@@ -31,7 +31,7 @@
       "verification": "Yönetici hedefini diğer yapılandırma alanlarını açmadan kontrol ettin."
     },
     {
-      "question": "getent hosts ile yönetici adını çöz. Geçiş kaydında yeni adres 10.40.0.12.",
+      "question": "getent hosts ile yönetici adını çöz. Geçiş sırasında eski DNS kaydı hâlâ önbellekte.",
       "acceptedCommands": ["getent hosts manager.lab.internal", "getent hosts 'manager.lab.internal'"],
       "expectedOutput": "10.40.0.8       manager.lab.internal",
       "hint": "getent hosts komutuna yapılandırmadaki tam adı ekle.",
@@ -40,16 +40,16 @@
     },
     {
       "type": "answer",
-      "question": "Geçişten sonra yönetici adının çözülmesi gereken IPv4 adresi hangisi?",
+      "question": "Geçiş kaydında 10.40.0.8 ve 10.40.0.12 var. getent eski adresi döndürdüğüne göre yeni hedef hangisi?",
       "acceptedCommands": ["10.40.0.12"],
-      "hint": "Geçiş kaydındaki yeni IP'yi kullan.",
+      "hint": "Son çıktının ilk sütunundaki eski adresi ele. Kalan adres yeni hedeftir.",
       "explanation": "Yeni hedef 10.40.0.12. İsim düzelse bile veri iletiminin geri geldiğini merkezden doğrula."
     }
   ],
   "verification": "getent hosts manager.lab.internal ile yeni IP'yi, sudo grep ^status /var/ossec/var/run/wazuh-agentd.state ile connected durumunu doğrula. Merkezde web-01 için yeni test olayını ve kesinti aralığındaki eksikleri kontrol et.",
   "quiz": {
     "question": "Ajanın active görünmesi neyi doğrular?",
-    "choices": ["Bütün alarmların ulaştığını", "Yerel systemd biriminin etkin olduğunu", "DNS kayıtlarının güncel olduğunu"],
+    "choices": ["Bütün güvenlik alarmlarının yöneticiye ulaştığını", "Yerel systemd biriminin etkin olduğunu", "Yönetici sunucuyla TLS bağlantısının kurulduğunu"],
     "correct": 1,
     "explanation": "Uçtan uca teslim için yönetici bağlantısını ve merkezi olay akışını ayrıca gözlemle."
   }

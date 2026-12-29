@@ -17,7 +17,7 @@
     {
       "question": "proxy ağına bağlı konteyner adlarını şablonla çıkar ve alfabetik sırala.",
       "acceptedCommands": ["docker network inspect proxy -f '{{range .Containers}}{{println .Name}}{{end}}' | sort", "docker network inspect -f '{{range .Containers}}{{println .Name}}{{end}}' proxy | sort"],
-      "expectedOutput": "edge\nstock-api",
+      "expectedOutput": "\nedge\nstock-api",
       "hint": "docker network inspect -f ile range .Containers içinde println .Name kullan. Sonuna | sort ekle.",
       "explanation": "Ağ üyeliği doğru. Hangi alan adının bu servise bağlandığını etiketler belirliyor.",
       "verification": "Yönlendiricinin uygulama ağına katıldığını doğruladın."

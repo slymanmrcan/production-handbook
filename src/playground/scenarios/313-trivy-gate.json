@@ -33,6 +33,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Bu politikaya göre eski sürümde toplam kaç engelleyici bulgu var?",
       "acceptedCommands": ["3", "üç"],
       "hint": "HIGH ve CRITICAL satırlarını birlikte say.",
@@ -58,7 +59,7 @@
   "verification": "jq -r '.ArtifactName' new.json ile CI imaj kaydını eşleştir. Yayına girecek digest’in denetlenen imaja ait olduğunu doğrula.",
   "quiz": {
     "question": "--ignore-unfixed nedeniyle hangi kayıtlar bu rapora girmeyebilir?",
-    "choices": ["Düzeltme sürümü bulunmayan bulgular", "Tüm kritik bulgular", "Yalnızca düzeltilmiş paketler"],
+    "choices": ["Düzeltme sürümü bulunmayan bulgular", "Tüm kritik ve yüksek bulgular", "Yalnız düzeltme sürümü çıkmış paketler"],
     "correct": 0,
     "explanation": "Düzeltme bekleyen açıklar ayrı bir risk takibi gerektirir."
   }

@@ -41,6 +41,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Yayın kararı için Go veya No-Go yaz.",
       "acceptedCommands": ["No-Go", "no go", "nogo"],
       "hint": "UFW bu sunucuda zorunlu.",
@@ -50,7 +51,7 @@
   "verification": "Onaylı düzeltme sonrası sudo ufw status verbose çıktısında active ve deny (incoming) ara. sudo lynis audit system -Q ile aynı denetimi yinele ve yönetim erişimini ikinci oturumda doğrula.",
   "quiz": {
     "question": "Lynis endeksi hangi karşılaştırma için uygundur?",
-    "choices": ["Aynı profille zaman içindeki değişim", "Bir mevzuata kesin uyum", "Anlık bağlantı sayısı"],
+    "choices": ["Aynı profille zaman içindeki değişim", "Resmi bir mevzuata kesin uyum", "Farklı dağıtımların mutlak güvenlik sırası"],
     "correct": 0,
     "explanation": "Endeks değişimi incelemeye yön verir. Yayın kararında gerekli kontrolleri tek tek doğrula."
   }

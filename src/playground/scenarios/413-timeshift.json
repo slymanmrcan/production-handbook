@@ -16,7 +16,8 @@
     },
     {
       "type": "answer",
-      "question": "Bu sistemde hangi Timeshift modunu beklersin?",
+      "ignoreCase": true,
+      "question": "Kök dosya sistemine göre hangi Timeshift modu kullanılabilir? BTRFS veya RSYNC yaz.",
       "acceptedCommands": ["RSYNC", "rsync modu"],
       "hint": "Dosya kopyalamaya dayanan modu seç.",
       "explanation": "RSYNC modu ext4 üzerinde kullanılabilir. Hedef diskin yazılabilir alanını kontrol et."
@@ -50,7 +51,7 @@
   "verification": "sudo timeshift --list çıktısında hedef aygıtı, modu ve görüntü tarihini karşılaştır. Bakım öncesinde bağımsız kurtarma ortamına erişimi ve gerektiğinde sağlayıcı görüntüsünü de doğrula.",
   "quiz": {
     "question": "Görüntü listede göründüğü halde hangi kontrol eksik kalabilir?",
-    "choices": ["Sunucunun ext4 kullanması", "Görüntüden izole bir sistemin gerçekten açılabilmesi", "Görüntünün yorum alanı"],
+    "choices": ["Hedef sunucunun kök dosya sisteminin ext4 olması", "Görüntüden izole bir sistemin gerçekten açılabilmesi", "Anlık görüntünün açıklama etiketinin doğru yazılması"],
     "correct": 1,
     "explanation": "Listeleme yalnızca görüntünün bulunduğunu gösterir. Çalışabilirliği kontrollü geri yükleme provasıyla ölç."
   }

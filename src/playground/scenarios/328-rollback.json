@@ -58,7 +58,7 @@
   "verification": "docker logs --tail 30 payments-api ile yeni hata olmadığını kontrol et. Trafiği kademeli açarken /readyz yanıtını, kullanıcı akışını ve hata oranını izle. Başarısız v2.8.1 dağıtımını olay kaydında tut.",
   "quiz": {
     "question": "Yeni sürüm eski uygulamanın beklediği bir sütunu kaldırmış olsaydı nasıl ilerlerdin?",
-    "choices": ["Yalnız imajı geri alırdım", "Uyumluluk ve veri kurtarma planı doğrulanana kadar geri dönüşü bekletirdim", "Sağlık kontrolünü kapatırdım"],
+    "choices": ["Kesintiyi bitirmek için yalnızca önceki uygulama imajını geri alırdım", "Uyumluluk ve veri kurtarma planı doğrulanana kadar geri dönüşü bekletirdim", "Eski imaj açılabilsin diye sağlık kontrolünü geçici olarak devre dışı bırakırdım"],
     "correct": 1,
     "explanation": "Şemayla uyumsuz uygulamayı geri getirmek kesintiyi uzatabilir. Veri değişikliği ayrı bir karar gerektirir."
   }

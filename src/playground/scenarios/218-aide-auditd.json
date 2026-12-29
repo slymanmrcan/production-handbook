@@ -49,7 +49,7 @@
   "verification": "sudo sshd -t ile yapılandırmayı doğrula. sudo ausearch -k ssh_config -ts today -i çıktısındaki olay zamanını değişiklik kaydıyla karşılaştır. Onay tamamlanana kadar AIDE referansını koru.",
   "quiz": {
     "question": "Açıklanamayan bir değişiklik bulunduğunda ilk yaklaşım hangisi?",
-    "choices": ["Referansı hemen yenilemek", "İzlemeyi kapatmak", "Mevcut referansı koruyup dış kayıtlarla incelemek"],
+    "choices": ["Uyarıyı kapatmak için AIDE veritabanını yenilemek", "Yanlış alarm varsayıp auditd kuralını geçici kapatmak", "Mevcut referansı koruyup dış kayıtlarla incelemek"],
     "correct": 2,
     "explanation": "Erken referans yenilemesi beklenmeyen değişikliği normal kabul edebilir."
   }

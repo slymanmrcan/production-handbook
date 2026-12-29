@@ -1,0 +1,86 @@
+{
+  "id": "nginx-proxy-headers",
+  "host": "edge-01",
+  "title": "Nginx proxy başlıkları, yönlendirme döngüsü ve WebSocket teşhisi",
+  "description": "edge-01 üzerinde TLS’i Nginx 1.24 sonlandırıyor. Uygulama yalnızca bu proxy’den gelen yönlendirme başlıklarına güveniyor. HTTPS isteklerinde 301 döngüsünü ve /ws WebSocket bağlantısının neden kurulamadığını araştır.",
+  "category": "Nginx",
+  "difficulty": "Orta",
+  "relatedGuide": ["how-to/reverse-proxy", "recipes/nginx", "file-templates/nginx"],
+  "steps": [
+    {
+      "question": "https://app.example.com/dashboard adresinin HTTP durumunu ve Location başlığını incele.",
+      "acceptedCommands": [
+        "curl -sI https://app.example.com/dashboard | grep -Ei '^HTTP|^Location:'",
+        "curl -sI https://app.example.com/dashboard | grep -iE '^HTTP|^Location:'"
+      ],
+      "expectedOutput": "HTTP/2 301\nlocation: https://app.example.com/dashboard",
+      "hint": "curl -sI ile yalnızca başlıkları çekip grep -Ei ile HTTP ve Location satırlarını süz.",
+      "explanation": "Uygulama zaten HTTPS üzerinden gelen isteği tekrar aynı HTTPS adresine 301 ile yönlendiriyor. Büyük olasılıkla gelen protokol başlığını görmüyor.",
+      "verification": "HTTPS adresinin kendisine sonsuz 301 döngüsü ürettiğini doğruladın."
+    },
+    {
+      "question": "/etc/nginx/sites-enabled/app.conf içindeki proxy_set_header satırlarını satır numaralarıyla listele.",
+      "acceptedCommands": [
+        "grep -n 'proxy_set_header' /etc/nginx/sites-enabled/app.conf",
+        "sudo grep -n 'proxy_set_header' /etc/nginx/sites-enabled/app.conf"
+      ],
+      "expectedOutput": "14:        proxy_set_header Host $host;\n15:        proxy_set_header X-Real-IP $remote_addr;\n23:        proxy_set_header Host $host;",
+      "hint": "app.conf dosyasında proxy_set_header satırlarını satır numarasıyla grep -n kullanarak bul.",
+      "explanation": "Uygulamanın ilk bağlantı protokolünü öğrenmesi için gereken X-Forwarded-Proto $scheme eksik. X-Forwarded-For ise istemci adres bilgisi taşır.",
+      "verification": "Yönlendirme döngüsüne yol açan eksik proxy başlıklarını tespit ettin."
+    },
+    {
+      "question": "Aynı yapılandırmada location /ws bloğunu ve takip eden 4 satırı satır numaralarıyla göster.",
+      "acceptedCommands": [
+        "grep -n -A 4 'location /ws' /etc/nginx/sites-enabled/app.conf",
+        "grep -nA 4 'location /ws' /etc/nginx/sites-enabled/app.conf",
+        "sudo grep -n -A 4 'location /ws' /etc/nginx/sites-enabled/app.conf",
+        "sudo grep -nA 4 'location /ws' /etc/nginx/sites-enabled/app.conf"
+      ],
+      "expectedOutput": "21:    location /ws {\n22-        proxy_pass http://127.0.0.1:8080;\n23-        proxy_set_header Host $host;\n24-    }\n25-}",
+      "hint": "grep -n -A 4 ile location /ws satırını ve devamındaki dört satırı yazdır.",
+      "explanation": "Nginx 1.24 burada arka uca varsayılan olarak HTTP/1.0 ile bağlanıyor. /ws için proxy_http_version 1.1 ayarla ve Upgrade ile Connection başlıklarını açıkça ilet.",
+      "verification": "/ws bloğunda HTTP/1.1 ve Upgrade başlıklarının eksik olduğunu buldun."
+    },
+    {
+      "type": "answer",
+      "question": "Bu uygulamanın istemci bağlantısının HTTPS olduğunu anlaması için $scheme değerini hangi X-Forwarded başlığıyla iletmelisin?",
+      "ignoreCase": true,
+      "acceptedCommands": ["X-Forwarded-Proto"],
+      "hint": "Nginx’te $scheme değeriyle gönderilen X-Forwarded-... başlığını tam yaz.",
+      "explanation": "X-Forwarded-Proto $scheme başlığı olmadan TLS sonlandırması arkasındaki uygulama isteği HTTP görür ve yönlendirme döngüsü oluşturur."
+    },
+    {
+      "question": "/etc/nginx/conf.d/realip.conf dosyasındaki set_real_ip_from ve real_ip_header yönergelerini satır numaralarıyla oku.",
+      "acceptedCommands": [
+        "grep -En 'set_real_ip_from|real_ip_header' /etc/nginx/conf.d/realip.conf",
+        "sudo grep -En 'set_real_ip_from|real_ip_header' /etc/nginx/conf.d/realip.conf",
+        "grep -nE 'set_real_ip_from|real_ip_header' /etc/nginx/conf.d/realip.conf",
+        "sudo grep -nE 'set_real_ip_from|real_ip_header' /etc/nginx/conf.d/realip.conf"
+      ],
+      "expectedOutput": "1:set_real_ip_from 10.10.0.0/24;\n2:real_ip_header X-Forwarded-For;",
+      "hint": "realip.conf dosyasında iki yönergeyi birden satır numarasıyla görmek için grep -En kullan.",
+      "explanation": "Yalnızca güvenilen iç yük dengeleyici ağı (10.10.0.0/24) X-Forwarded-For kaynağı sayılıyor. Bu sınır olmadan sahte IP başlığıyla rate limit atlatılabilir.",
+      "verification": "Gerçek istemci IP güven sınırının yalnızca yetkili proxy ağıyla kısıtlandığını doğruladın."
+    },
+    {
+      "question": "Başlık düzeltmelerinden sonra reload öncesi Nginx yapılandırmasını doğrula.",
+      "acceptedCommands": ["sudo nginx -t"],
+      "expectedOutput": "nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\nnginx: configuration file /etc/nginx/nginx.conf test is successful",
+      "hint": "Nginx sözdizimini ve yapılandırmasını test eden komutu çalıştır.",
+      "explanation": "Yapılandırma geçerli. Reload sonrası hem 301 döngüsünün bittiği hem de WebSocket 101 Switching Protocols yanıtı doğrulanmalıdır.",
+      "verification": "Nginx yapılandırma testinin hatasız geçtiğini teyit ettin."
+    }
+  ],
+  "verification": "Onaylı değişiklikte sudo nginx -t && sudo systemctl reload nginx kullan. curl -fsSI https://app.example.com/dashboard çıktısında 200 yanıtını kontrol et. Yetkili WebSocket istemcisiyle /ws bağlantısında HTTP/1.1 101 Switching Protocols yanıtını ayrıca doğrula.",
+  "quiz": {
+    "question": "Nginx’te set_real_ip_from 0.0.0.0/0 tanımlamak neden kritik bir güvenlik açığı doğurur?",
+    "choices": [
+      "Upstream sunucusu gelen tüm HTTPS isteklerini güvenlik gereği otomatik HTTP/1.0’a düşürür",
+      "İstemciler sahte X-Forwarded-For başlığı göndererek rate limit ve logları yanıltabilir",
+      "WebSocket bağlantıları her 30 saniyede bir 502 hatasıyla sıfırlanır"
+    ],
+    "correct": 1,
+    "explanation": "Her kaynaktan gelen X-Forwarded-For başlığına güvenilirse saldırganlar sahte IP yazarak hız sınırlamasını ve erişim denetimlerini aşabilir."
+  }
+}

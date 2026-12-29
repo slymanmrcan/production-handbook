@@ -33,6 +33,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Günlüğü açık tutan sürecin PID değeri nedir?",
       "acceptedCommands": ["2431", "PID 2431"],
       "hint": "Komut adından sonraki sayıyı oku. 7w dosya tanıtıcısını gösterir.",
@@ -50,7 +51,7 @@
   "verification": "Onaylı günlük yeniden açma işleminden sonra sudo lsof +L1 ve df -h /var/log ile eski tanıtıcının kapandığını ve alanın geri geldiğini kontrol et. Yeni events.log dosyasına kayıt geldiğini doğrula.",
   "quiz": {
     "question": "Rotasyon kuralında hangi eksik bu olayın tekrarlanmasına yol açabilir?",
-    "choices": ["Sıkıştırma oranının düşük olması", "Uygulamaya yeni dosyayı açması için gerekli bildirimin yapılmaması", "Arşiv adında tarih olmaması"],
+    "choices": ["Eski günlük dosyalarının gzip ile yeterince sıkıştırılmamış olması", "Uygulamaya yeni dosyayı açması için gerekli bildirimin yapılmaması", "Arşivlenen günlük dosyalarının adında tarih damgasının bulunmaması"],
     "correct": 1,
     "explanation": "Bazı uygulamalar rotasyon bildirimi alana kadar önceki dosyaya yazmayı sürdürür."
   }

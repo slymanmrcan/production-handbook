@@ -25,6 +25,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Arama isteklerinin yüzde kaçı 429 aldı?",
       "acceptedCommands": ["25", "%25", "25%", "yüzde 25"],
       "hint": "210’u 840’a böl ve 100 ile çarp.",
@@ -50,7 +51,7 @@
   "verification": "Sonraki aynı uzunluktaki örnekte awk '$7 == \"/search\" {print $9}' access.log | sort | uniq -c ile oranı yeniden ölç. curl -fsS https://shop.example.com/healthz ve normal arama akışıyla hizmeti doğrula.",
   "quiz": {
     "question": "Ortak bir ofis IP’sinden çok sayıda 429 geliyorsa neden hemen adresi engellemezsin?",
-    "choices": ["Aynı IP birden çok meşru kullanıcıya ait olabilir", "429 her zaman DNS hatasıdır", "Nginx sınırlamayı yalnız alan adına göre uygular"],
+    "choices": ["Aynı IP birden çok meşru kullanıcıya ait olabilir", "429 kodu yalnızca upstream DNS hatasında üretilir", "Nginx sınırlamayı yalnız alan adına göre uygular"],
     "correct": 0,
     "explanation": "Adres başına çalışan kural NAT arkasındaki kullanıcıların isteklerini birlikte sayar."
   }

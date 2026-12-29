@@ -40,6 +40,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Bastion 10.0.0.2 ise aynı ağdaki 10.0.0.3 de istisna kapsamına girer mi?",
       "acceptedCommands": ["hayır", "hayir", "girmez"],
       "hint": "Dosyada tüm alt ağı kapsayan bir ön ek var mı?",
@@ -49,7 +50,7 @@
   "verification": "Devreye alındığında sudo journalctl -u sshguard -b -n 20 ve sudo nft list ruleset ile kayıt akışını ve etkin kuralları birlikte denetle.",
   "quiz": {
     "question": "SSHGuard istisnasına eklenen bir adres hangi kontrolden hâlâ geçmelidir?",
-    "choices": ["Hiçbir kontrolden", "Yalnızca DNS sorgusundan", "SSH kimlik doğrulamasından"],
+    "choices": ["Yalnız ters DNS kaydından", "Yalnızca UFW hız sınırından", "SSH kimlik doğrulamasından"],
     "correct": 2,
     "explanation": "Geçici engel istisnası SSH oturumu açma yetkisi vermez."
   }

@@ -49,7 +49,7 @@
   "verification": "getent group releases ile ops ve publisher üyeliklerini, sudo -l -U publisher ile yönetici yetkisi verilmediğini kontrol et.",
   "quiz": {
     "question": "Bir hesabı ek gruba alırken usermod -G tek başına kullanılırsa hangi risk doğar?",
-    "choices": ["UID değişir", "Diğer ek grup üyelikleri kaybolabilir", "Kabuk otomatik değişir"],
+    "choices": ["Kullanıcının birincil grubu değişir", "Diğer ek grup üyelikleri kaybolabilir", "Oturum açma kabuğu varsayılana dönebilir"],
     "correct": 1,
     "explanation": "-G ek grup listesini belirler. Var olan üyelikleri korumak için -aG kullanılır."
   }

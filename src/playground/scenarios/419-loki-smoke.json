@@ -24,7 +24,7 @@
     },
     {
       "question": "journalctl ile bu etikete ait son kaydın yalnız mesajını cat çıktı biçiminde göster.",
-      "acceptedCommands": ["journalctl -t handbook-log-test -n 1 -o cat --no-pager", "journalctl -t handbook-log-test -n 1 -o cat", "journalctl -o cat -n 1 -t handbook-log-test"],
+      "acceptedCommands": ["journalctl -t handbook-log-test -n 1 -o cat --no-pager", "journalctl -t handbook-log-test -n 1 -o cat", "journalctl -o cat -n 1 -t handbook-log-test", "sudo journalctl -t handbook-log-test -n 1 -o cat --no-pager", "sudo journalctl -t handbook-log-test -n 1 -o cat", "sudo journalctl -o cat -n 1 -t handbook-log-test"],
       "expectedOutput": "prova-052",
       "hint": "-t etiketi, -n 1 son kaydı, -o cat mesaj biçimini seçer.",
       "explanation": "Kaynakta kayıt var. Artık Loki'ye doğru ilerleyebilirsin.",

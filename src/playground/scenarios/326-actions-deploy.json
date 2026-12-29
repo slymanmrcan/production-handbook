@@ -50,7 +50,7 @@
   "verification": "Düzeltmeden sonra grep -A 2 '^concurrency:' deploy.yml ile politikayı kontrol et. İzole ortamda başarısız taramanın deploy işini engellediğini doğrula.",
   "quiz": {
     "question": "Tam commit SHA kullanmak hangi riski azaltır?",
-    "choices": ["Uygulamanın belleğinin dolması", "Action etiketinin sonradan başka bir sürüme taşınması", "Konteyner sağlık kontrolünün gecikmesi"],
+    "choices": ["Çalışan konteynerin bellek sınırının dolması", "Action etiketinin sonradan başka bir sürüme taşınması", "GitHub Actions iş akışının eşzamanlı iki kez çalışması"],
     "correct": 1,
     "explanation": "SHA belirli bir commit’i seçer. Kaynağın güvenilirliği ve güncelleme takibi ayrı kontrollerdir."
   }

@@ -49,7 +49,7 @@
   "verification": "docker inspect -f '{{.State.Health.Status}}' orders-api ile konteynerin healthy olduğunu ve curl -fsS https://orders.example.com/healthz ile proxy üzerinden Healthy döndüğünü doğrula.",
   "quiz": {
     "question": "Kabuk içermeyen bu imajda hangi Docker sağlık kontrolü uygulanabilir?",
-    "choices": ["CMD-SHELL ile bir kabuk komutu", "CMD ile imaja dahil edilmiş bağımsız bir kontrol programı", "Her kontrolde paket yöneticisiyle curl kurmak"],
+    "choices": ["CMD-SHELL içinde curl çağıran standart bir kabuk komutu", "CMD ile imaja dahil edilmiş bağımsız bir kontrol programı", "Her kontrolde paket yöneticisiyle geçici olarak curl kurmak"],
     "correct": 1,
     "explanation": "Doğrudan çalıştırılabilen bir kontrol programı, kabuk veya paket yöneticisi gerektirmez."
   }

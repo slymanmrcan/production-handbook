@@ -25,6 +25,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "deniz kaydının okuma yetkisini kısıtlayan ACL satırının alan adı nedir?",
       "acceptedCommands": ["mask", "mask::---", "maske"],
       "hint": "Adlandırılmış kullanıcı ve grup girdileri için üst sınırı belirleyen satırı bul.",
@@ -50,7 +51,7 @@
   "verification": "sudo -u deniz test -r /srv/reports/week.csv && echo OK ile gerçek erişimi ve sudo -u deniz test ! -w /srv/reports/week.csv && echo OK ile yazma engelini doğrula.",
   "quiz": {
     "question": "Aynı dosyada başka adlandırılmış kullanıcılar olsaydı neye dikkat ederdin?",
-    "choices": ["Maske yalnız dosya sahibini etkiler", "Maske yalnız son değişen girdiye aittir", "Yeni maske onların etkin izinlerini de artırabilir"],
+    "choices": ["Maske yalnız dosya sahibinin izinlerini etkiler", "Maske yalnız son eklenen kullanıcı girdisine uygulanır", "Yeni maske onların etkin izinlerini de artırabilir"],
     "correct": 2,
     "explanation": "ACL maskesi adlandırılmış kullanıcıların ve grup sınıfının ortak üst sınırıdır."
   }

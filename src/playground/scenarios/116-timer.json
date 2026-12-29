@@ -31,7 +31,7 @@
     },
     {
       "question": "Bu açılışta inventory.service tarafından üretilen son üç günlük kaydını göster.",
-      "acceptedCommands": ["sudo journalctl -b -u inventory.service -n 3 --no-pager", "journalctl -u inventory.service -b -n 3", "journalctl -b -u inventory -n 3"],
+      "acceptedCommands": ["sudo journalctl -b -u inventory.service -n 3 --no-pager", "journalctl -u inventory.service -b -n 3", "journalctl -b -u inventory -n 3", "sudo journalctl -u inventory.service -b -n 3", "sudo journalctl -b -u inventory -n 3"],
       "expectedOutput": "May 12 04:10:14 web-01 inventory[1322]: saved count=218\nMay 12 04:10:14 web-01 systemd[1]: inventory.service: Deactivated successfully.\nMay 12 04:10:14 web-01 systemd[1]: Finished inventory.service - Inventory snapshot.",
       "hint": "journalctl -b ile bu açılışı seç. -u ile birimi ve -n 3 ile sınırı belirt.",
       "explanation": "Açılıştan hemen sonra 218 öğe kaydedilmiş. Tek seferlik iş tamamlandığında inactive durumuna dönebilir.",
@@ -49,7 +49,7 @@
   "verification": "systemctl list-timers --all inventory.timer ile LAST ve NEXT zamanlarını doğrula. journalctl -u inventory.service -b ile aynı açılışta ikinci kayıt üretilmediğini kontrol et.",
   "quiz": {
     "question": "Zamanlayıcı çalışıyor ama sayım oluşmadı. İlk olarak hangi günlükte iş hatası ararsın?",
-    "choices": ["inventory.service", "cron.service", "systemd-timesyncd.service"],
+    "choices": ["inventory.service", "inventory.timer", "systemd-journald.service"],
     "correct": 0,
     "explanation": "Timer zamanlamayı, service ise programın çalıştırılmasını ve sonuçlarını yönetir."
   }

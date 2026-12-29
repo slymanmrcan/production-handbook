@@ -49,7 +49,7 @@
   "verification": "Planlı açılış sonrası systemctl --failed ve test ! -e /run/reboot-required && echo OK ile başarısız birimleri ve bekleyen talebi kontrol et.",
   "quiz": {
     "question": "Timer active iken son kurulumun başarısını hangi kanıt gösterir?",
-    "choices": ["Timer adı", "Planlanan saat", "Kurulumun tamamlandığını bildiren günlük satırı"],
+    "choices": ["Zamanlayıcının bir sonraki planlanan çalışma saati", "apt-daily-upgrade biriminin enabled olması", "Kurulumun tamamlandığını bildiren günlük satırı"],
     "correct": 2,
     "explanation": "Zamanlayıcı yalnızca işi tetikler. Tamamlanma sonucunu günlükte izleyebilirsin."
   }

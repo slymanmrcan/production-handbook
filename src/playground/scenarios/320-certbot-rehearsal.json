@@ -10,7 +10,7 @@
       "question": "certbot.timer biriminin etkin çalışma durumunu tek kelimeyle göster.",
       "acceptedCommands": ["systemctl is-active certbot.timer", "systemctl is-active --system certbot.timer"],
       "expectedOutput": "active",
-      "hint": "systemctl is-active ile zamanlayıcının tam adını kullan.",
+      "hint": "Bu kurulumda APT paketinin certbot.timer birimini systemctl is-active ile sorgula. Snap kurulumunda birim adı farklı olabilir.",
       "explanation": "Zamanlayıcı çalışıyor. Yenileme işleminin başarılı olacağını henüz bilmiyoruz.",
       "verification": "Zamanlayıcının çalışma durumunu okudun."
     },
@@ -24,6 +24,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Bu yanıtta docs.example.com için normal sertifika düzenleyebilen otoritenin alan adı nedir?",
       "acceptedCommands": ["letsencrypt.org", "letsencrypt.org."],
       "hint": "issue satırındaki çift tırnakların içine bak.",
@@ -39,7 +40,7 @@
     },
     {
       "question": "Certbot ile yalnız docs.example.com yenilemesini deneme kipinde ve sessiz çalıştır. Başarıda PROVA_OK yazdır.",
-      "acceptedCommands": ["sudo certbot renew --cert-name docs.example.com --dry-run --quiet && echo PROVA_OK", "sudo certbot renew --dry-run --cert-name docs.example.com -q && echo PROVA_OK", "sudo certbot renew --cert-name docs.example.com --dry-run -q && echo PROVA_OK"],
+      "acceptedCommands": ["sudo certbot renew --cert-name docs.example.com --dry-run --quiet && echo PROVA_OK", "sudo certbot renew --dry-run --cert-name docs.example.com -q && echo PROVA_OK", "sudo certbot renew --cert-name docs.example.com --dry-run -q && echo PROVA_OK", "sudo certbot renew --dry-run --cert-name docs.example.com --quiet && echo PROVA_OK"],
       "expectedOutput": "PROVA_OK",
       "hint": "sudo certbot renew --cert-name docs.example.com sonuna --dry-run --quiet ve && echo PROVA_OK ekle.",
       "explanation": "Certbot test sunucusunda doğrulamayı geçti. Üretim sertifikası yerinde kaldı.",
@@ -49,7 +50,7 @@
   "verification": "systemctl list-timers certbot.timer ile sonraki çalışmayı kontrol et. Gerçek yenilemeden sonra sudo certbot certificates ve curl -I https://docs.example.com ile sertifikayı ve istemci erişimini doğrula.",
   "quiz": {
     "question": "Başarılı bir --dry-run sonrasında hangi kontrol hâlâ gerekli?",
-    "choices": ["CAA kaydını silmek", "Her saat gerçek sertifika istemek", "Gerçek yenilemeden sonra kullanıcıya sunulan sertifikayı kontrol etmek"],
+    "choices": ["Otomatik yenileme çakışmasın diye alan adının CAA kaydını kaldırmak", "Önbellek güncellensin diye her saat üretim sertifikası talep etmek", "Gerçek yenilemeden sonra kullanıcıya sunulan sertifikayı kontrol etmek"],
     "correct": 2,
     "explanation": "Prova doğrulama akışını sınar. Üretimde yeni sertifikanın sunulması ayrıca izlenmelidir."
   }

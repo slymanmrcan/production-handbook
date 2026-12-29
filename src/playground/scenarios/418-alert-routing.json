@@ -50,7 +50,7 @@
   "verification": "Tatbikat sonrasında curl -fsS http://127.0.0.1:9090/api/v1/alerts ile HostDown kaydının düştüğünü ve grep HostDown receiver.log ile beklenen çözülme bildirimini kontrol et.",
   "quiz": {
     "question": "Kuraldaki for: 2m neyi belirler?",
-    "choices": ["Bildirim tekrar aralığını", "Alarmın firing olması için koşulun kesintisiz sağlanacağı süreyi", "Metriklerin saklama süresini"],
+    "choices": ["Aynı alarm için bildirimlerin hangi aralıkla tekrarlanacağını", "Alarmın firing olması için koşulun kesintisiz sağlanacağı süreyi", "Prometheus üzerinde ilgili metriklerin ne kadar saklanacağını"],
     "correct": 1,
     "explanation": "Kural, ilgili etiket kümesi için koşul değerlendirmelerde devam ederse bekleme süresi sonunda etkinleşir."
   }

@@ -22,7 +22,7 @@
     },
     {
       "question": "Nginx hata günlüğünün son iki satırını tail ile getir.",
-      "acceptedCommands": ["sudo tail -n 2 /var/log/nginx/error.log", "tail -n 2 /var/log/nginx/error.log", "tail -n2 /var/log/nginx/error.log", "tail -2 /var/log/nginx/error.log"],
+      "acceptedCommands": ["sudo tail -n 2 /var/log/nginx/error.log", "tail -n 2 /var/log/nginx/error.log", "tail -n2 /var/log/nginx/error.log", "tail -2 /var/log/nginx/error.log", "sudo tail -n2 /var/log/nginx/error.log", "sudo tail -2 /var/log/nginx/error.log"],
       "expectedOutput": "2026/05/12 10:11:02 [error] 1128#1128: *61 connect() failed (111: Connection refused) while connecting to upstream, client: 203.0.113.45, server: portal.example.com, request: \"GET / HTTP/1.1\", upstream: \"http://127.0.0.1:3000/\", host: \"portal.example.com\"\n2026/05/12 10:11:09 [error] 1128#1128: *62 connect() failed (111: Connection refused) while connecting to upstream, client: 203.0.113.45, server: portal.example.com, request: \"GET /healthz HTTP/1.1\", upstream: \"http://127.0.0.1:3000/healthz\", host: \"portal.example.com\"",
       "hint": "sudo tail komutuna -n 2 ve /var/log/nginx/error.log yolunu ekle.",
       "explanation": "İstekler Nginx’e ulaşmış. Hem ana sayfa hem de sağlık kontrolü için uygulamaya bağlantı kurulurken Connection refused hatası alınmış.",

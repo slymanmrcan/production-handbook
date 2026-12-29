@@ -1,0 +1,87 @@
+{
+  "id": "docker-ufw-bypass",
+  "host": "db-01",
+  "title": "Docker port yayınının UFW’yi atlamasını tespit et",
+  "description": "db-01 üzerinde UFW gelen trafiği varsayılan olarak reddediyor. Buna rağmen yetkili dış erişim kontrolünde TCP 5432 bağlantısı başarılı oldu. Bu IPv4 ortamında Docker, iptables ve docker-proxy kullanıyor. Yayının kaynağını bul.",
+  "category": "Docker",
+  "difficulty": "Orta",
+  "relatedGuide": ["security/docker-gateway", "security/firewall", "security/docker", "architecture/port-strategy"],
+  "steps": [
+    {
+      "question": "UFW kurallarını ve varsayılan gelen trafik politikasını ayrıntılı listele.",
+      "acceptedCommands": ["sudo ufw status verbose"],
+      "expectedOutput": "Status: active\nLogging: on (low)\nDefault: deny (incoming), allow (outgoing), deny (routed)\nNew profiles: skip\n\nTo                         Action      From\n--                         ------      ----\n2222/tcp                   ALLOW IN    203.0.113.10\n443/tcp                    ALLOW IN    Anywhere",
+      "table": true,
+      "hint": "UFW durumunu varsayılan politikalarla görmek için verbose seçeneğini kullan.",
+      "explanation": "UFW yalnızca 2222 ve 443 portlarına izin veriyor. 5432 için açık bir izin kuralı yok.",
+      "verification": "UFW tarafında 5432 portuna izin verilmediğini doğruladın."
+    },
+    {
+      "question": "TCP 5432 portunu dinleyen soketi ve sürecini ss ile listele.",
+      "acceptedCommands": [
+        "sudo ss -lntp 'sport = :5432'",
+        "sudo ss -lntp | grep 5432",
+        "sudo ss -lntp | grep :5432"
+      ],
+      "expectedOutput": "State  Recv-Q Send-Q Local Address:Port Peer Address:Port Process\nLISTEN 0      4096         0.0.0.0:5432      0.0.0.0:*    users:((\"docker-proxy\",pid=2410,fd=4))",
+      "outputByCommand": {
+        "sudo ss -lntp | grep 5432": "LISTEN 0      4096         0.0.0.0:5432      0.0.0.0:*    users:((\"docker-proxy\",pid=2410,fd=4))",
+        "sudo ss -lntp | grep :5432": "LISTEN 0      4096         0.0.0.0:5432      0.0.0.0:*    users:((\"docker-proxy\",pid=2410,fd=4))"
+      },
+      "table": true,
+      "hint": "Dinleyen TCP soketlerini süreç bilgisiyle görmek için ss -lntp ile 5432 portunu süz.",
+      "explanation": "docker-proxy tüm arayüzlerde (0.0.0.0:5432) dinliyor. Bu durum konteyner portunun 127.0.0.1 ile sınırlandırılmadığını gösterir.",
+      "verification": "5432 dinleyicisinin 0.0.0.0 adresine bağlı docker-proxy olduğunu buldun."
+    },
+    {
+      "question": "billing-db konteynerinin 5432/tcp port eşlemesini Docker ile sorgula.",
+      "acceptedCommands": [
+        "docker port billing-db 5432/tcp",
+        "docker port billing-db 5432",
+        "sudo docker port billing-db 5432/tcp",
+        "sudo docker port billing-db 5432"
+      ],
+      "expectedOutput": "0.0.0.0:5432",
+      "hint": "Bir konteynerin host port bağlamasını görmek için docker port komutunu kullan.",
+      "explanation": "Docker veritabanı portunu tüm IPv4 arayüzlerinde yayımlıyor. Uygulama veritabanına özel ağdan erişiyorsa host üzerinde bu yayına gerek yok.",
+      "verification": "Konteynerin host üzerindeki 0.0.0.0 port eşlemesini doğruladın."
+    },
+    {
+      "question": "Docker’ın nat tablosundaki DOCKER zincirinde 5432 için eklenen DNAT kuralını göster.",
+      "acceptedCommands": [
+        "sudo iptables -t nat -S DOCKER | grep 5432",
+        "sudo iptables -t nat -S DOCKER | grep :5432"
+      ],
+      "expectedOutput": "-A DOCKER ! -i br-4a1f8c -p tcp -m tcp --dport 5432 -j DNAT --to-destination 172.20.0.3:5432",
+      "hint": "iptables ile nat tablosundaki DOCKER zincirini -S ile döküp 5432 için süz.",
+      "explanation": "PREROUTING üzerinden DOCKER zincirine gelen trafik, DNAT ile konteynere yöneliyor. Bu paketler hostun INPUT zincirinden geçmiyor.",
+      "verification": "UFW bypass davranışının nat tablosundaki DNAT kuralından kaynaklandığını kanıtladın."
+    },
+    {
+      "type": "answer",
+      "question": "docker port ve ss çıktısında veritabanının dış arayüzlere açıldığını gösteren host bağlama adresi hangisi?",
+      "acceptedCommands": ["0.0.0.0", "0.0.0.0:5432"],
+      "hint": "Tüm ağ arayüzlerini temsil eden IPv4 adresini yaz.",
+      "explanation": "0.0.0.0 bağlaması dış arayüzden gelen trafiği kabul eder. İç servislerde çıplak ports tanımı yerine dahili ağ veya 127.0.0.1 bağlaması gerekir."
+    },
+    {
+      "question": "Yönlendirilen Docker trafiğini süzmek için kullanılan DOCKER-USER zincirinin mevcut kurallarını listele.",
+      "acceptedCommands": ["sudo iptables -S DOCKER-USER"],
+      "expectedOutput": "-N DOCKER-USER\n-A DOCKER-USER -j RETURN",
+      "hint": "Varsayılan filter tablosundaki DOCKER-USER zincirini iptables -S ile görüntüle.",
+      "explanation": "RETURN işlemi denetimi çağıran zincire geri verir. Burada ek bir kısıtlama yok. Veritabanının host port yayınını kaldırıp servisi özel ağda tut.",
+      "verification": "DOCKER-USER zincirinde koruyucu kural olmadığını gördün."
+    }
+  ],
+  "verification": "Onaylı değişiklikle host port yayını kaldırıldıktan sonra docker port billing-db ve sudo ss -Hlntp 'sport = :5432' çıktılarının boş olduğunu doğrula. Yetkili dış kontrolde TCP 5432 bağlantısı başarısız olmalı. Uygulamanın özel ağdaki veritabanına erişimini ayrıca sına.",
+  "quiz": {
+    "question": "Docker’daki bir PostgreSQL konteynerinin UFW’yi atlayarak internete açılmasını nasıl önlersin?",
+    "choices": [
+      "UFW içinde 5432 portu için en üste ek bir DENY IN kuralı ekleyip etkinleştirerek",
+      "Çıplak port yayınını kaldırıp servisi dahili ağda expose ile tutarak",
+      "Konteynerin restart politikasını always yerine on-failure yaparak"
+    ],
+    "correct": 1,
+    "explanation": "UFW INPUT kuralları Docker’ın PREROUTING DNAT yönlendirmesini durdurmaz. İç servisleri hiç yayımlamamak veya 127.0.0.1’e bağlamak kalıcı çözümdür."
+  }
+}

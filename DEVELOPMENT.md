@@ -15,6 +15,7 @@ CI Node.js 24 kullanır. Kurulum için Node.js en az `22.23.4` olmalıdır. Astr
 ```bash
 npm ci
 npm run dev
+npm test
 npm run build
 npm run preview
 ```
@@ -71,13 +72,15 @@ Dokümanlarda, reçetelerde ve şablonlarda tutarlılık için aşağıdaki hede
 ### Linux Command Playground
 
 1. [`src/playground/scenarios/`](src/playground/scenarios/) içinde mevcut bir JSON dosyasını kopyalayın. Benzersiz bir `id` verin. Dosya adı sıralaması senaryo menüsünü ve ana sayfadaki başlangıç senaryosunu belirler.
-2. `relatedGuide` alanına [navigasyondaki](src/navigation.mjs) rehber slug’ını veya bir slug listesi yazın. **Pratik yap** birden fazla senaryo varsa rehbere göre süzülmüş listeyi açar. Filtre menüsü [scenarios.ts](src/playground/scenarios.ts) içindeki grupları kullanır. Arama ve ders başlığı özgün kategoriyi korur. İsteğe bağlı `directory` alanı terminaldeki çalışma dizinini belirler.
+2. `relatedGuide` alanına [navigasyondaki](src/navigation.mjs) rehber slug’ını veya bir slug listesi yazın. **Pratik yap** birden fazla senaryo varsa rehbere göre süzülmüş listeyi açar. Filtre menüsü [scenarios.ts](src/playground/scenarios.ts) içindeki grupları kullanır. Arama ve ders başlığı özgün kategoriyi korur. Terminal varsayılan olarak `web-01` üzerinde Ubuntu 24.04 LTS ve `~` dizinini gösterir. Gerektiğinde `host`, `os` ve `directory` alanlarını belirtin.
 3. En az beş adım yazın ve bir komutla başlayın. Her adım için `question`, `acceptedCommands`, `hint` ve `explanation` girin. **Cevabı göster** ilk yanıtı kullanır. **Komut satırına aktar** bu örneği göndermeden giriş alanına yerleştirir. Komut adımlarında `expectedOutput` terminal çıktısını, `verification` özetteki kazanımı verir. Gerektiğinde `outputByCommand` ile bir komuta özgü çıktı, `table: true` ile sütunlu görünüm tanımlayın.
-4. En az bir adımda `"type": "answer"` ile çıktı yorumlatın. Kabul edilen kısa yanıtları `acceptedCommands` içine yazın. Senaryonun en üstündeki `verification` alanına gerçek ortamda sonucun nasıl doğrulanacağını ekleyin.
+4. En az bir adımda `"type": "answer"` ile çıktı yorumlatın. Teknik adlar, yollar ve değişkenler varsayılan olarak birebir eşleşir. Yalnızca harf büyüklüğünün anlamı değiştirmediği sözel yanıtlarda `"ignoreCase": true` ekleyin. Böylece `İşlemci` ile `işlemci` aynı kabul edilir. Senaryonun en üstündeki `verification` alanına gerçek ortamda sonucun nasıl doğrulanacağını ekleyin.
 5. **Öğren** ilk rehbere gider. **Dene** ilk komutu, **Senaryo çöz** kalan adımları kapsar. Özette **Kendini test et** için zorunlu `quiz` nesnesine `question`, üç seçenekli `choices`, doğru seçeneğin sıfırdan başlayan `correct` indeksi ve `explanation` ekleyin.
 6. `npm run build` şemayı, navigasyondaki her rehberin en az bir senaryosu olduğunu ve ilgili senaryoların o sayfada seçilebildiğini kontrol eder. Ana sayfa ve Android bölümü bu kapsamın dışındadır. `npm run preview` ile doğru ve yanlış yanıtları, ↑/↓ geçmişini ve özeti kontrol edin. Bir çıktı sorusunda sayfayı yenileyip modalı tekrar açın. Çıktının korunduğunu ve **İlerlemeyi sıfırla** işleminin yalnızca seçili senaryoyu başa aldığını doğrulayın.
 
-Eşleştirici, basit sabit metinlerde tek ve çift tırnakları eşdeğer kabul eder. Komutun başındaki bağımsız kısa seçenekler yalnızca [terminal.ts](src/playground/terminal.ts) içindeki `unorderedFlags` listesine göre birleştirilir veya sıralanır. Örneğin `df -Th` ve `df -h -T` aynı çıktıyı verir. Değişkenler, `sudo` ve değer alan seçeneklerde anlamı korumak için geçerli alternatifleri `acceptedCommands` sonuna ekleyin.
+[Eşleştirici](src/playground/exercise.ts), basit sabit metinlerde tek ve çift tırnakları eşdeğer kabul eder. `unorderedFlags` listesindeki bağımsız kısa seçenekleri komut başında, boru sonrasında ve basit `docker exec` çağrılarında karşılaştırır. Örneğin `df -Th` ve `df -h -T` aynı çıktıyı verir. `sudo` önekini yalnızca aynı hedefi ve aynı çıktıyı veren yetkili oturumlarda açıkça tanımlayın. Yeni alternatifleri `acceptedCommands` sonuna ekleyerek kayıtlı yanıt indekslerini koruyun.
+
+`npm test`, [Playground testlerini](tests/playground.test.mjs) Node ile çalıştırır. Her senaryonun kayıtlı yanıtlarını, eşdeğer komutların çıktı tutarlılığını, hatalı girdileri ve eski ilerleme kayıtlarını denetler. Bu testler gerçek sunucu komutlarını çalıştırmaz.
 
 Ana sayfadaki ilerleme yüzdesi doğru yanıtlanan adımların tüm senaryolardaki adımlara oranıdır. Son adım doğru yanıtlanınca senaryo tamamlanır. İsteğe bağlı mini test yüzdeyi etkilemez. **Kaldığın yerden devam et** yarım kalan bir senaryoyu, yoksa sıradaki senaryoyu açar.
 
@@ -87,7 +90,7 @@ Simülasyon komutları çalıştırmaz ve girdileri sunucuya göndermez. `localS
 
 ## 7. CI/CD ve yayın
 
-[GitHub Actions akışı](.github/workflows/build.yml), pull request’lerde ve `main` dalında kilitli bağımlılıkları kurup üretim derlemesini çalıştırır. `main` derlemesinin doğrulanmış `dist/` çıktısı GitHub Pages’e yayınlanır.
+[GitHub Actions akışı](.github/workflows/build.yml), pull request’lerde ve `main` dalında kilitli bağımlılıkları kurar. `npm test` geçerse üretim derlemesini çalıştırır. `main` derlemesinin doğrulanmış `dist/` çıktısı GitHub Pages’e yayınlanır.
 
 İlk Starlight yayınından önce repoda **Settings → Pages → Build and deployment → Source → GitHub Actions** seçili olmalıdır. Yayın yolu [`astro.config.mjs`](astro.config.mjs) içindeki `/production-handbook` taban adresini kullanır.
 
@@ -99,4 +102,4 @@ Simülasyon komutları çalıştırmaz ve girdileri sunucuya göndermez. `localS
 - [ ] [`src/navigation.mjs`](src/navigation.mjs) içinde doğru bölüme eklendi mi?
 - [ ] Güvenlik standartlarına (Docker Gateway, non-root, pinlenmiş imaj, secret izole) uyuyor mu?
 - [ ] Altyapı/port/güvenlik kuralı değiştiyse `docs/ai-dev/` güncellendi mi?
-- [ ] `npm run build` hatasız geçti mi?
+- [ ] `npm test` ve `npm run build` hatasız geçti mi?

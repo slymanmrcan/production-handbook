@@ -49,7 +49,7 @@
   "verification": "Onaylı değişiklik sonrası aws ec2 describe-security-groups --group-ids \"$SG_ID\" ile 443 kuralını incele. sudo ufw status verbose ve yetkili test istemcisinden curl -I https://edge.example.com ile erişimi doğrula.",
   "quiz": {
     "question": "Nginx dinlerken yalnızca UFW kuralını değiştirmek neden yetmez?",
-    "choices": ["Nginx TCP kullanmaz", "Güvenlik grubu yalnızca DNS’e bakar", "Bulut katmanı trafiği hosta ulaşmadan engelleyebilir"],
+    "choices": ["UFW yalnızca yerel loopback trafiğini denetleyebilir", "AWS güvenlik grubu yalnızca DNS sorgularını denetler", "Bulut katmanı trafiği hosta ulaşmadan engelleyebilir"],
     "correct": 2,
     "explanation": "Trafik yolundaki her filtre gerekli bağlantıya izin vermeli."
   }

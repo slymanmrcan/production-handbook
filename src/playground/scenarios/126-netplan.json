@@ -49,7 +49,7 @@
   "verification": "ip -br -4 addr show ens18 ve ip route get 198.51.100.20 sonuçlarını teslim kaydıyla karşılaştır. resolvectl dns ens18 ile 192.0.2.53 adresini doğrula. Yetkili test hizmetine uygulama düzeyinde erişimi sına.",
   "quiz": {
     "question": "Statik IP yeniden açılıştan sonra değişiyorsa ilk olarak neyi incelersin?",
-    "choices": ["Disk doluluk oranını", "Nginx erişim günlüğünü", "Cloud-init tarafından oluşturulan dosyaları ve diğer Netplan tanımlarını"],
+    "choices": ["Sunucudaki UFW güvenlik duvarı kurallarını ve varsayılan politikasını", "/etc/hosts dosyasındaki yerel ad eşlemelerini ve DNS arama alanlarını", "Cloud-init tarafından oluşturulan dosyaları ve diğer Netplan tanımlarını"],
     "correct": 2,
     "explanation": "Birden çok kaynak aynı arayüzü tanımlayabilir. Önce yapılandırmayı hangi bileşenin yönettiğini belirle."
   }

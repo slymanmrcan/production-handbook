@@ -1,7 +1,7 @@
 {
   "id": "docker-engine",
   "title": "Docker kurulumunu teslim al",
-  "description": "web-01 için kurulum bitti. İlk yayına geçmeden önce yerel motoru, Compose eklentisini ve veri dizininin doğru diskte olduğunu kontrol et.",
+  "description": "web-01 için kurulum bitti. Bu örnekte ops ve yönetici aynı yerel Docker motorunu kullanıyor. İlk yayından önce motoru, Compose eklentisini ve veri dizininin doğru diskte olduğunu kontrol et.",
   "category": "Docker",
   "difficulty": "Başlangıç",
   "relatedGuide": ["how-to/docker", "getting-started/roadmap", "how-to/storage-lvm"],
@@ -16,7 +16,7 @@
     },
     {
       "question": "docker version ile yalnızca sunucudaki motor sürümünü yazdır.",
-      "acceptedCommands": ["docker version --format '{{.Server.Version}}'", "docker version -f '{{.Server.Version}}'"],
+      "acceptedCommands": ["docker version --format '{{.Server.Version}}'", "docker version -f '{{.Server.Version}}'", "sudo docker version --format '{{.Server.Version}}'", "sudo docker version -f '{{.Server.Version}}'"],
       "expectedOutput": "28.5.1",
       "hint": "--format şablonunda çift süslü parantez içinde .Server.Version kullan.",
       "explanation": "Server alanı Docker daemon yanıtından gelir. İstemci sürümü farklı olabilir.",
@@ -33,7 +33,7 @@
     },
     {
       "question": "docker info çıktısından sadece Docker Root Dir satırını süz.",
-      "acceptedCommands": ["docker info | grep 'Docker Root Dir'", "docker info | grep \"Docker Root Dir\""],
+      "acceptedCommands": ["docker info | grep 'Docker Root Dir'", "docker info | grep \"Docker Root Dir\"", "sudo docker info | grep 'Docker Root Dir'"],
       "expectedOutput": " Docker Root Dir: /mnt/blockvolume/docker-data",
       "hint": "grep kalıbındaki boşlukları tırnakla koru.",
       "explanation": "Yol ayarlanmış. Disk bağlı değilse aynı dizin kök dosya sisteminde kalabilir.",
@@ -58,7 +58,7 @@
   "verification": "Yeniden açılışta findmnt -T /mnt/blockvolume/docker-data ve docker info ile diski ve etkin yolu birlikte doğrula.",
   "quiz": {
     "question": "Docker Root Dir doğru ama findmnt hedefi / gösteriyor. İlk neyi araştırırsın?",
-    "choices": ["Compose proje adını", "Ek diskin bağlanıp bağlanmadığını", "İmaj etiketini"],
+    "choices": ["Konteyner log sürücüsü ayarını", "Ek diskin bağlanıp bağlanmadığını", "Docker ağ köprüsü IP aralığı ayarını"],
     "correct": 1,
     "explanation": "Ek disk bağlanmadan o yola yazılırsa kök bölümde yer tüketilir."
   }

@@ -50,7 +50,7 @@
   "verification": "Onaylı düzeltmeden sonra grep 'url:' grafana/provisioning/datasources/prometheus.yml çıktısını doğrula. Grafana Explore içinde up sorgusuyla serilerin geri geldiğini kontrol et.",
   "quiz": {
     "question": "Grafana /api/health içindeki database=ok hangi denetimin sonucudur?",
-    "choices": ["Prometheus'un tüm hedefleri sağlıklı", "Alarm e-postası gönderildi", "Grafana kendi veritabanıyla iletişim kurabiliyor"],
+    "choices": ["Prometheus üzerindeki tüm hedefler sağlıklı", "Alertmanager bildirim kanalı testten başarıyla geçti", "Grafana kendi veritabanıyla iletişim kurabiliyor"],
     "correct": 2,
     "explanation": "Her harici veri kaynağını ilgili bağlantı testi ve örnek bir sorguyla ayrıca kontrol et."
   }

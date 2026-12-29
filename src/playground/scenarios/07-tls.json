@@ -7,7 +7,7 @@
   "relatedGuide": ["how-to/tls", "runbooks/tls-renewal", "runbooks/cert-expired"],
   "quiz": {
     "question": "Sertifika yenilendikten sonra istemcilere yeni sertifikanın sunulduğunu hangi kontrol doğrular?",
-    "choices": ["certbot.timer etkinliğine bakmak", "Yalnızca nginx -t çalıştırmak", "Alan adıyla yeni bir TLS bağlantısı kurup sunulan sertifikayı incelemek"],
+    "choices": ["certbot.timer zamanlayıcısının bir sonraki çalışma saatini izlemek", "nginx -t çıktısını doğrulayıp diskteki PEM dosyasını tekrar okumak", "Alan adıyla yeni bir TLS bağlantısı kurup sunulan sertifikayı incelemek"],
     "correct": 2,
     "explanation": "Yeni bir TLS bağlantısı, o uç noktanın gerçekten sunduğu sertifikayı gösterir. Diskteki dosya ve zamanlayıcı durumu bunu tek başına doğrulamaz."
   },
@@ -30,6 +30,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "Certbot’a göre diskteki sertifikanın kaç tam gün geçerliliği kalmış?",
       "acceptedCommands": ["88", "88 gün", "88 gun", "88 days"],
       "hint": "Expiry Date satırında VALID ifadesinden sonraki sayıya bak.",
@@ -45,6 +46,7 @@
     },
     {
       "type": "answer",
+      "ignoreCase": true,
       "question": "12 Mayıs 10.30 UTC itibarıyla Nginx’in sunduğu sertifikanın süresinin dolmasına kaç gün kaldı?",
       "acceptedCommands": ["2", "2 gün", "2 gun", "2 days", "iki", "iki gün"],
       "hint": "Nginx’in sunduğu sertifikanın notAfter değerini ilk adımdaki saatle karşılaştır. Her ikisi de aynı saat diliminde.",

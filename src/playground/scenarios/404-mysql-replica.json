@@ -25,7 +25,7 @@
     {
       "type": "answer",
       "question": "Hangi iş parçacığı durmuş? IO veya SQL yaz.",
-      "acceptedCommands": ["SQL", "Replica_SQL_Running", "SQL thread"],
+      "acceptedCommands": ["SQL", "Replica_SQL_Running", "SQL thread", "sql", "sql thread"],
       "hint": "No görünen satır uygulayıcıyı gösterir.",
       "explanation": "SQL iş parçacığı durmuş. Olaylar alınırken uygulama ilerlemeyebilir. Tutarlılık gerektiren okumaları bu düğüme gönderme."
     },
@@ -49,7 +49,7 @@
   "verification": "Düzeltmeden sonra mysql -e 'SHOW REPLICA STATUS\\G' çıktısında iki iş parçacığı da Yes olmalı. Son işlemin iki düğümde aynı sonucu verdiğini doğrula.",
   "quiz": {
     "question": "Alıcı Yes, uygulayıcı No kalırsa hangi kaynak büyüyebilir?",
-    "choices": ["Relay log alanı", "DNS önbelleği", "TLS sertifika sayısı"],
+    "choices": ["Relay log alanı", "Slow query logu", "Buffer pool boyutu"],
     "correct": 0,
     "explanation": "Alıcı yeni olayları yazarken uygulayıcı ilerleyemediği için relay log birikebilir."
   }

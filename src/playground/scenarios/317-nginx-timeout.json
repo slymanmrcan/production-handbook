@@ -39,7 +39,7 @@
     },
     {
       "question": "reports biriminin bugün tuttuğu journal kayıtlarından rp71 kimliğini süz.",
-      "acceptedCommands": ["journalctl -u reports --since today --no-pager | grep rp71", "journalctl -u reports.service --since today | grep rp71", "journalctl -u reports --since today | grep rp71"],
+      "acceptedCommands": ["journalctl -u reports --since today --no-pager | grep rp71", "journalctl -u reports.service --since today | grep rp71", "journalctl -u reports --since today | grep rp71", "sudo journalctl -u reports --since today --no-pager | grep rp71", "sudo journalctl -u reports.service --since today | grep rp71", "sudo journalctl -u reports --since today | grep rp71"],
       "expectedOutput": "May 12 14:15:00 web-01 reports[4820]: req=rp71 query started\nMay 12 14:15:43 web-01 reports[4820]: req=rp71 query finished duration_ms=43000",
       "hint": "journalctl -u reports --since today çıktısını grep rp71 ile filtrele.",
       "explanation": "Sorgu 43 saniye sürmüş ve 504 sonrasında da çalışmış. Sorgu maliyetini ve arka plan işi seçeneğini değerlendir.",
@@ -49,7 +49,7 @@
   "verification": "İyileştirme sonrası sudo tail -n 10 /var/log/nginx/reports.log ile benzer isteklerde sürelerin ve 504 sayısının düştüğünü doğrula.",
   "quiz": {
     "question": "proxy_read_timeout 30s olan bir akış her 10 saniyede bir veri gönderiyor. Toplam 40 saniye sürmesi tek başına bu sınırı aşar mı?",
-    "choices": ["Evet, toplam süre 30 saniyedir", "Hayır, ardışık okumalar arasındaki süre önemlidir", "Evet, bağlantı 5 saniyede kapanır"],
+    "choices": ["Evet, toplam yanıt süresi 30 saniye sınırlıdır", "Hayır, ardışık okumalar arasındaki süre önemlidir", "Evet, keepalive zaman aşımı bağlantıyı hemen keser"],
     "correct": 1,
     "explanation": "Bu süre toplam yanıt süresine uygulanmaz. Bekleme ardışık okumalar arasında ölçülür."
   }
