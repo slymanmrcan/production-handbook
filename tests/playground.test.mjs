@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { commandKey, matchAnswer, readProgress } from '../src/playground/exercise.ts';
+import { checkFields, commandKey, matchAnswer, readProgress, solution } from '../src/playground/exercise.ts';
 
 const directory = new URL('../src/playground/scenarios/', import.meta.url);
 const lessons = readdirSync(directory).filter((name) => name.endsWith('.json'))
@@ -14,6 +14,7 @@ function step(id, number) {
 test('each listed answer resolves to itself and equivalent commands give the same output', () => {
   for (const { id, steps } of lessons) {
     for (const [i, task] of steps.entries()) {
+      if (!task.acceptedCommands) continue;
       const outputs = new Map();
       for (const answer of task.acceptedCommands) {
         const label = [id, i + 1, answer].join(' ');
@@ -35,7 +36,7 @@ test('each listed answer resolves to itself and equivalent commands give the sam
 test('recommended commands avoid legacy tools, floating image tags and piping downloads to a shell', () => {
   for (const { id, steps } of lessons) {
     for (const task of steps) {
-      if (task.type === 'answer') continue;
+      if (!task.acceptedCommands || task.type === 'answer') continue;
       for (const command of task.acceptedCommands) {
         assert.doesNotMatch(command, /(?:^|\s)(?:docker-compose|apt-key|ifconfig)(?:\s|$)/, id);
         assert.doesNotMatch(command, /:latest\b|\bcurl\b[^|]*\|\s*(?:sudo\s+)?(?:ba)?sh\b/, id);
@@ -115,9 +116,49 @@ test('privilege changes require an explicit scenario alternative', () => {
   assert.ok(matchAnswer(step('sysctl-forwarding', 2), '/usr/sbin/sysctl net.ipv4.conf.all.forwarding'));
   for (const { id, steps } of lessons) {
     for (const task of steps) {
-      if (!task.acceptedCommands[0].startsWith('journalctl -u ')) continue;
+      if (!task.acceptedCommands?.[0].startsWith('journalctl -u ')) continue;
       assert.ok(matchAnswer(task, 'sudo ' + task.acceptedCommands[0]), id);
     }
+  }
+});
+
+test('every configuration exercise is solvable and rejects empty or unchanged fields', () => {
+  for (const task of lessons.flatMap((s) => s.steps).filter((s) => s.fields)) {
+    const expected = task.fields.map((f) => f.answers[0]);
+    assert.ok(checkFields(task, expected).every(Boolean));
+    assert.ok(checkFields(task, []).every((valid) => !valid));
+    assert.ok(checkFields(task, task.fields.map((f) => f.initial ?? '')).every((valid) => !valid));
+    assert.doesNotMatch(solution(task), /\{\{\}\}/);
+    for (const [i, field] of task.fields.entries()) {
+      for (const value of field.answers) {
+        assert.ok(checkFields(task, expected.with(i, ' ' + value + ' ')).every(Boolean));
+      }
+      assert.equal(checkFields(task, expected.with(i, expected[i] + ' extra'))[i], false);
+    }
+  }
+});
+
+test('configuration matching preserves syntax and identifies the incorrect field', () => {
+  const network = step('compose-private-backend', 1);
+  assert.deepEqual(checkFields(network, ['backend', '"true"']), [true, false]);
+  assert.deepEqual(checkFields(network, ['Backend', 'true']), [false, true]);
+  assert.deepEqual(checkFields(network, ['frontend', 'false']), [false, false]);
+  const proxy = step('nginx-upstream-config', 2);
+  assert.match(solution(proxy), /Host \$host;/);
+  assert.deepEqual(checkFields(proxy, ['http://127.0.0.1:3000', '$HOST']), [true, false]);
+  assert.equal(solution(step('nginx-upstream-config', 1)), 'http://127.0.0.1:3000');
+  assert.equal(solution(step('dockerfile-runtime', 4)), step('dockerfile-runtime', 4).acceptedCommands[0]);
+});
+
+test('structured steps restore one known solution without storing field values or failed choices', () => {
+  const item = { counts: [1, 1, 1, 2, 2, 1] };
+  const progress = { index: 2, answers: [0, 0, 0] };
+  const saved = readProgress(item, JSON.stringify(progress));
+  assert.deepEqual(saved.answers, progress.answers);
+  assert.equal(saved.index, 2);
+  for (const invalid of [1, 'backend', ['backend', 'true']]) {
+    const record = { ...progress, answers: [0, 0, invalid] };
+    assert.deepEqual(readProgress(item, JSON.stringify(record)), { index: 0, answers: [] });
   }
 });
 

@@ -1,0 +1,79 @@
+{
+  "id": "nginx-upstream-config",
+  "title": "Nginx ile HTTPS isteğini uygulamaya ilet",
+  "description": "Nginx doğrudan host üzerinde TLS bağlantısını sonlandırıyor. Uygulama aynı sunucuda yalnızca 127.0.0.1:3000 üzerinden HTTP dinliyor. /ready yolu sağlıklıysa 200 dönüyor.",
+  "category": "Nginx",
+  "difficulty": "Orta",
+  "host": "edge-01",
+  "relatedGuide": ["how-to/reverse-proxy", "file-templates/nginx", "architecture/port-strategy"],
+  "steps": [
+    {
+      "type": "decision",
+      "question": "İstemciden gelen /ready yolunu değiştirmeden uygulamaya hangi hedef üzerinden iletirsin?",
+      "choices": [
+        { "text": "http://127.0.0.1:3000" },
+        { "text": "https://127.0.0.1:3000", "feedback": "TLS, Nginx’te sonlanıyor. Uygulama 3000 portunda düz HTTP beklediği için bu bağlantıda TLS el sıkışması başarısız olur." },
+        { "text": "http://127.0.0.1:80", "feedback": "80 uygulamanın dinlediği port değil. İsteği yeniden web girişine iletmek yönlendirme döngüsüne yol açabilir." }
+      ],
+      "correct": 0,
+      "hint": "İstemci ile Nginx arasındaki bağlantı ve Nginx ile uygulama arasındaki bağlantı ayrı protokoller kullanabilir.",
+      "explanation": "Nginx HTTPS isteğini alıp yerel uygulamaya HTTP üzerinden iletir. Uygulamanın portu yalnızca loopback üzerinde kalır.",
+      "verification": "Uygulamanın dinlediği protokolü ve bağlantı hedefini seçtin."
+    },
+    {
+      "type": "config",
+      "file": "shop.conf",
+      "question": "proxy_pass hedefini URI eki olmadan yaz. Host başlığını Nginx’in çözdüğü sunucu adıyla ilet.",
+      "template": "location / {\n    proxy_pass {{}};\n    proxy_set_header Host {{}};\n}",
+      "fields": [
+        { "label": "Upstream hedefi", "answers": ["http://127.0.0.1:3000"], "hint": "HTTP şemasını, IPv4 loopback adresini ve uygulama portunu birlikte yaz. Sona yol ekleme." },
+        { "label": "Host başlığı", "answers": ["$host"], "hint": "Gelen isteğin alan adını temsil eden Nginx değişkenini kullan. $proxy_host arka uç adresini taşır." }
+      ],
+      "hint": "İlk alanda seçtiğin yerel adresi, ikincisinde $ ile başlayan bir Nginx değişkenini kullan.",
+      "explanation": "proxy_pass bağlantının nereye gideceğini belirler. Host başlığı ise uygulamanın isteğin hangi alan adına geldiğini anlamasına yardım eder.",
+      "verification": "Proxy hedefini ve Host başlığını tanımladın."
+    },
+    {
+      "type": "fix",
+      "file": "shop.conf",
+      "question": "Aynı location bloğunda protokol sabit yazıldığı için uygulama HTTPS isteklerini tekrar yönlendiriyor. İstemcinin bu proxy’ye bağlandığı protokolü dinamik olarak ilet.",
+      "template": "proxy_set_header X-Forwarded-Proto {{}};",
+      "fields": [
+        { "label": "Bağlantı protokolü", "initial": "http", "answers": ["$scheme"], "hint": "Sabit http veya https kullanma. İstemcinin bağlantı şemasını veren Nginx değişkeni gerekli." }
+      ],
+      "hint": "Bu sunucuda TLS sonlandığı için Nginx’in istekte gördüğü şema doğru kaynaktır.",
+      "explanation": "$scheme burada https değerini taşır. Uygulama bu başlığı yalnızca güvendiği proxy’den kabul etmelidir.",
+      "verification": "İstemci protokolünün yanlış bildirilmesini düzelttin."
+    },
+    {
+      "question": "Yapılandırmayı yeniden yüklemeden önce Nginx’in yapılandırma testini çalıştır.",
+      "acceptedCommands": ["sudo nginx -t"],
+      "expectedOutput": "nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\nnginx: configuration file /etc/nginx/nginx.conf test is successful",
+      "hint": "Yapılandırma testi için nginx’in kısa test seçeneğini sudo ile kullan.",
+      "explanation": "Sözdizimi denetimi başarılı. İstemcinin beklediği yanıtı alıp almadığını gerçek istekle sınamak gerekir.",
+      "verification": "Nginx yapılandırmasını yeniden yüklemeden önce doğruladın."
+    },
+    {
+      "question": "Ekip doğrulanan ayarları uyguladı. curl ile https://shop.example.com/ready adresine yönlendirmeleri takip etmeden sessiz bir HEAD isteği gönder.",
+      "acceptedCommands": ["curl -sI https://shop.example.com/ready", "curl -Is https://shop.example.com/ready"],
+      "expectedOutput": "HTTP/2 200\ndate: Tue, 12 May 2026 10:00:00 GMT\ncontent-type: text/plain\ncontent-length: 2",
+      "hint": "Sessiz mod için -s, sadece yanıt başlıkları için büyük -I kullan.",
+      "explanation": "İlk yanıt 200. Kontrol isteği aynı adrese tekrar yönlendirilmedi.",
+      "verification": "HTTPS üzerinden hazır olma kontrolünü tamamladın."
+    },
+    {
+      "type": "answer",
+      "question": "İlk yanıtta yönlendirme yerine başarılı bir HTTP isteği gördüğünü hangi durum kodu gösteriyor?",
+      "acceptedCommands": ["200"],
+      "hint": "İlk satırdaki HTTP sürümünün yanındaki üç basamaklı kodu yaz.",
+      "explanation": "Bu uç noktanın beklenen yanıtı 200. Bir yönlendirmeyi takip ederek alınan son yanıt ilk isteğin sonucunu gizleyebilirdi."
+    }
+  ],
+  "verification": "sudo nginx -t ile yapılandırmayı denetle. curl -sI http://127.0.0.1:3000/ready ve curl -sI https://shop.example.com/ready ile yerel ve dış yanıtları karşılaştır. Her ikisi de 200 dönmeli.",
+  "quiz": {
+    "question": "Yerel /ready 200, dış istek 502 dönüyor. İlk olarak hangi kanıtı incelersin?",
+    "choices": ["Uygulamanın paket kilidi dosyasını", "Nginx hata günlüğündeki upstream adresini ve bağlantı hatasını", "Alan adının kayıt yenileme tarihini ve fatura geçmişini"],
+    "correct": 1,
+    "explanation": "Hata günlüğü Nginx’in bağlanmaya çalıştığı hedefi ve bağlantı sırasında aldığı hatayı gösterir."
+  }
+}

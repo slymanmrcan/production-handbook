@@ -1,0 +1,80 @@
+{
+  "id": "dockerfile-runtime",
+  "title": "Dockerfile’da derleme ve çalışma aşamalarını ayır",
+  "description": "CI, build aşamasında /app/dist/server.js adlı bağımsız bir Node.js paketi üretiyor. runtime aşamasında node hesabı hazır. Sadece bu dosyayı taşı ve son imajın ayarlarını doğrula.",
+  "directory": "/srv/orders",
+  "category": "Docker",
+  "difficulty": "Orta",
+  "relatedGuide": ["how-to/dockerfile-doc", "security/docker", "ai-dev/app-contracts"],
+  "steps": [
+    {
+      "type": "decision",
+      "question": "Kaynak kodu ve derleme araçlarını çalışma imajının dışında tutmak için hangi yöntemi seçersin?",
+      "choices": [
+        { "text": "Tüm kaynak dizinini son aşamaya kopyalayıp bir sonraki katmanda silmek", "feedback": "Sonraki katmanda silinen dosyalar önceki katmanda kalabilir. Son aşamaya ne kopyaladığını sınırla." },
+        { "text": "Derleme aşamasından sadece bağımsız çıktıyı son aşamaya kopyalamak" },
+        { "text": "Derleme aşamasını olduğu gibi etiketleyip başlangıç komutunu değiştirmek", "feedback": "Başlangıç komutu hangi sürecin çalışacağını belirler. İmajın içerdiği dosyaları ve araçları değiştirmez." }
+      ],
+      "correct": 1,
+      "hint": "Son imaja hangi dosyaların gireceğine derleme sırasında karar ver.",
+      "explanation": "Çok aşamalı derlemede son aşamanın girdilerini tek tek seçebilirsin. Bu projede çalışma zamanı için gereken bağımlılıklar tek pakette toplandı.",
+      "verification": "Kaynak ağaçlarını taşımadan derleme çıktısını seçtin."
+    },
+    {
+      "type": "config",
+      "file": "Dockerfile",
+      "question": "Çalışma aşamasındaki COPY satırına derleme aşamasının adını ve kaynak dosyanın mutlak yolunu yaz.",
+      "template": "WORKDIR /app\nCOPY --from={{}} {{}} ./server.js",
+      "fields": [
+        { "label": "Kaynak aşama", "answers": ["build"], "hint": "İlk aşama AS build ile adlandırıldı. --from için bu aşamanın adını kullan." },
+        { "label": "Kaynak dosya", "answers": ["/app/dist/server.js"], "hint": "build aşamasındaki dist dizininde bulunan tek dosyanın tam yolunu yaz." }
+      ],
+      "hint": "COPY --from ile aşamayı seç. Kaynak yolunu o aşamanın kökünden itibaren yaz.",
+      "explanation": "Kaynak /app/dist/server.js dosyası, son aşamanın çalışma dizininde /app/server.js olur. Taşınan dosyayı uygulama kullanıcısı okuyabilmeli.",
+      "verification": "COPY ile doğru aşamadan tek dosya taşıdın."
+    },
+    {
+      "type": "fix",
+      "file": "Dockerfile",
+      "question": "Son aşamadaki kullanıcı adı derleme ortamından kalmış. Çalışma imajında hazır olan uygulama hesabıyla değiştir.",
+      "template": "USER {{}}\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]",
+      "fields": [
+        { "label": "Çalışma kullanıcısı", "initial": "builder", "answers": ["node"], "hint": "Bu imajda builder hesabı bulunmuyor. Node.js çalışma imajında hazır olan hesabın adını küçük harflerle yaz." }
+      ],
+      "hint": "USER yönergesi çalıştırılacak programı değil, sürecin hangi kullanıcıya ait olacağını belirler.",
+      "explanation": "Son aşamada bulunan node hesabı seçildi. EXPOSE uygulama portunu belgeler. Portun host üzerinde yayımlanması ayrı bir ayardır.",
+      "verification": "Son imaj için mevcut bir root dışı kullanıcı seçtin."
+    },
+    {
+      "question": "CI’ın oluşturduğu orders:1.4.2 imajında varsayılan kullanıcıyı docker image inspect ile tek değer olarak göster.",
+      "acceptedCommands": ["docker image inspect -f '{{.Config.User}}' orders:1.4.2", "docker image inspect --format '{{.Config.User}}' orders:1.4.2"],
+      "expectedOutput": "node",
+      "hint": "Biçim şablonu için -f ve {{.Config.User}} alanını kullan.",
+      "explanation": "İmajın varsayılan kullanıcısı node. Dağıtım ayarları bu değeri değiştirebileceği için çalışan konteyneri de denetle.",
+      "verification": "Üretilen imajın varsayılan kullanıcısını kontrol ettin."
+    },
+    {
+      "question": "Test ortamındaki orders-api konteynerinde id komutuyla etkin kullanıcının yalnızca sayısal UID değerini göster.",
+      "acceptedCommands": ["docker exec orders-api id -u", "docker container exec orders-api id -u"],
+      "expectedOutput": "1000",
+      "hint": "docker exec ile konteyner içinde id çalıştır. Kullanıcı kimliği için -u seçeneğini kullan.",
+      "explanation": "Bu imajda node hesabının UID değeri 1000. Denetim komutunu konteynerin varsayılan kullanıcısıyla çalıştırdın.",
+      "verification": "Konteyner içindeki etkin kullanıcı kimliğini okudun."
+    },
+    {
+      "type": "answer",
+      "question": "Son çıktıya göre denetim komutu konteyner içinde root olarak mı çalıştı?",
+      "acceptedCommands": ["hayır", "hayir", "no"],
+      "ignoreCase": true,
+      "hint": "Konteyner içindeki root hesabının sayısal kimliği 0’dır. Son değeri bununla karşılaştır.",
+      "explanation": "1000 sıfırdan farklı olduğu için denetim komutu root olarak çalışmadı. Uygulamanın kendi süreçlerini ve sağlık durumunu dağıtım sonrası ayrıca incele."
+    }
+  ],
+  "verification": "docker inspect -f '{{.Config.User}} {{.State.Health.Status}} {{json .HostConfig.PortBindings}}' orders-api ile node, healthy ve boş port eşlemesini doğrula. Bu ortamda sağlık kontrolü Compose dosyasında tanımlı.",
+  "quiz": {
+    "question": "Bu imajda EXPOSE 3000 yazması ne anlama gelir?",
+    "choices": ["Host üzerinde otomatik olarak bir port ayırır", "Sadece proxy için bir erişim kuralı ekler", "Uygulama portunu imajda belgeler"],
+    "correct": 2,
+    "explanation": "EXPOSE host portu yayımlamaz. Erişimi ağ üyelikleri ve çalışma zamanı ayarları belirler."
+  }
+}

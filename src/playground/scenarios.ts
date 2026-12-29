@@ -5,11 +5,39 @@ const text = z.string().trim().min(1);
 const output = z.string().regex(/\S/);
 const step = z.object({
   question: text,
-  acceptedCommands: z.array(z.string().max(512).regex(/^\S+( \S+)*$/)).min(1)
-    .refine((values) => new Set(values).size === values.length, 'Aynı yanıt iki kez tanımlanmış.'),
   hint: text,
   explanation: text,
 });
+const terminalStep = step.extend({
+  acceptedCommands: z.array(z.string().max(512).regex(/^\S+( \S+)*$/)).min(1)
+    .refine((values) => new Set(values).size === values.length, 'Aynı yanıt iki kez tanımlanmış.'),
+});
+const fieldValue = z.string().min(1).max(160).regex(/^\S(?:[^\r\n]*\S)?$/);
+const configStep = step.extend({
+  type: z.enum(['config', 'fix']),
+  file: text,
+  template: output,
+  fields: z.array(z.object({
+    label: text,
+    answers: z.array(fieldValue).min(1),
+    initial: fieldValue.optional(),
+    hint: text,
+  })).min(1),
+  verification: text,
+}).strict().refine(({ template, fields }) => template.split('{{}}').length === fields.length + 1,
+  'Her alan için şablonda bir {{}} bulunmalı.')
+  .refine(({ type, fields }) => fields.every(({ initial, answers }) =>
+    type === 'fix' ? initial !== undefined && !answers.includes(initial) : initial === undefined),
+  'Yalnız düzeltme adımlarında her alan hatalı bir başlangıç değeri içermeli.');
+const decisionStep = step.extend({
+  type: z.literal('decision'),
+  choices: z.array(z.object({ text, feedback: text.optional() })).length(3),
+  correct: z.int().min(0).max(2),
+  verification: text,
+}).strict().refine(({ choices, correct }) => new Set(choices.map((c) => c.text)).size === choices.length &&
+  choices.every((c, i) => i === correct || c.feedback),
+  'Seçenekler farklı olmalı ve yanlış kararların gerekçesi bulunmalı.');
+
 const scenario = z.object({
   id: text,
   title: text,
@@ -27,7 +55,7 @@ const scenario = z.object({
     explanation: text,
   }),
   steps: z.array(z.discriminatedUnion('type', [
-    step.extend({
+    terminalStep.extend({
       type: z.literal('command').optional(),
       expectedOutput: output,
       outputByCommand: z.record(text, output).optional(),
@@ -36,9 +64,13 @@ const scenario = z.object({
     }).refine(({ acceptedCommands, outputByCommand }) =>
       Object.keys(outputByCommand ?? {}).every((key) => acceptedCommands.includes(key)),
       'Komuta özel çıktı için komut acceptedCommands içinde de bulunmalı.'),
-    step.extend({ type: z.literal('answer'), ignoreCase: z.boolean().optional() }),
-  ])).min(5).refine((steps) => steps[0]?.type !== 'answer' && steps.some((step) => step.type === 'answer'),
-    'İlk adım bir komut olmalı ve en az bir çıktı sorusu bulunmalı.'),
+    terminalStep.extend({ type: z.literal('answer'), ignoreCase: z.boolean().optional() }),
+    configStep,
+    decisionStep,
+  ])).min(5).refine((steps) => {
+    const firstCommand = steps.findIndex((s) => !s.type || s.type === 'command');
+    return firstCommand >= 0 && steps.findIndex((s) => s.type === 'answer') > firstCommand;
+  }, 'En az bir komut ve komuttan sonra bir çıktı sorusu bulunmalı.'),
   verification: text,
 });
 
@@ -70,6 +102,8 @@ const groups: [string, string[]][] = [
 export const catalog = scenarios.map(({ id, path, title, category, difficulty, steps }) => ({
   id, path, title, category, difficulty,
   group: groups.find(([, members]) => members.includes(category))?.[0] ?? category,
-  counts: steps.map((step) => step.acceptedCommands.length),
+  // Structured tasks restore their canonical solution from the lesson, never the user's input.
+  counts: steps.map((step) => 'acceptedCommands' in step ? step.acceptedCommands.length : 1),
+  ...(steps.some((step) => 'fields' in step) && { interactive: true }),
 }));
 export type CatalogItem = (typeof catalog)[number];

@@ -1,0 +1,79 @@
+{
+  "id": "systemd-service-config",
+  "title": "systemd servisinin çalışma sınırlarını belirle",
+  "description": "Raporlama servisi için reports hesabı ve grubu hazır. Servis yalnızca /var/lib/reports dizinine veri yazacak. Normal çıkışta durmalı, hata sonrası yeniden başlamalı.",
+  "category": "systemd",
+  "difficulty": "Orta",
+  "relatedGuide": ["how-to/systemd-service", "file-templates/systemd"],
+  "steps": [
+    {
+      "type": "fix",
+      "file": "reports.service",
+      "question": "Dosya sistemi koruması etkin ama yazma izni fazla geniş. İstisnayı raporların tutulduğu dizinle sınırla.",
+      "template": "[Service]\nUser=reports\nGroup=reports\nProtectSystem=strict\nReadWritePaths={{}}",
+      "fields": [
+        { "label": "Yazılabilir dizin", "initial": "/var/lib", "answers": ["/var/lib/reports", "/var/lib/reports/"], "hint": "Üst dizin diğer servislerin verilerini de kapsar. Yalnız reports alt dizininin tam yolunu yaz." }
+      ],
+      "hint": "ReadWritePaths satırına sadece uygulamanın kendi veri dizinini ekle.",
+      "explanation": "ProtectSystem=strict ile dosya sistemi büyük ölçüde salt okunur olur. İstisna daraltıldı. reports kullanıcısının dizinde normal dosya izinlerine de sahip olması gerekir.",
+      "verification": "Yazma istisnasını uygulamanın veri diziniyle sınırladın."
+    },
+    {
+      "type": "config",
+      "file": "reports.service",
+      "question": "Aynı servis bölümünde yeni ayrıcalık kazanımını engelle ve hata sonrasında beş saniye bekleyerek yeniden başlatmayı ayarla.",
+      "template": "[Service]\nNoNewPrivileges={{}}\nPrivateTmp=yes\nRestart={{}}\nRestartSec=5s",
+      "fields": [
+        { "label": "Ayrıcalık kısıtı", "answers": ["yes", "true", "on", "1"], "hint": "NoNewPrivileges bir korumadır. Etkinleştirmek için olumlu bir systemd mantıksal değeri yaz." },
+        { "label": "Yeniden başlatma politikası", "answers": ["on-failure"], "hint": "always normal çıkışta da yeniden başlatır. Sadece başarısız çıkışları kapsayan on- seçeneğini bul." }
+      ],
+      "hint": "İlk alan mantıksal bir değer, ikinci alan bir Restart politikası bekliyor. Bekleme süresi hazır.",
+      "explanation": "NoNewPrivileges çalıştırılan programların exec yoluyla yeni ayrıcalık kazanmasını sınırlar. Restart=on-failure normal bir çıkıştan sonra servisi başlatmaz.",
+      "verification": "Ayrıcalık kısıtını ve hata sonrası yeniden başlatmayı yapılandırdın."
+    },
+    {
+      "type": "decision",
+      "question": "Dosya hazır, çalışan servis henüz değiştirilmedi. İlk kontrol hangisi olmalı?",
+      "choices": [
+        { "text": "Çalışan servisin son günlük kayıtlarını yeni dosyanın doğrulaması saymak", "feedback": "Günlükler mevcut süreci anlatır. Henüz yüklenmemiş dosyadaki hataları göstermez." },
+        { "text": "Sadece reports kullanıcısının dizine yazabildiğini sınamak", "feedback": "Bu kontrol gereklidir ama unit içindeki geçersiz yönergeleri yakalamaz." },
+        { "text": "Unit dosyasını systemd-analyze verify ile denetlemek" }
+      ],
+      "correct": 2,
+      "hint": "Doğrudan diskteki aday dosyayı okuyan aracı seç.",
+      "explanation": "verify, birim dosyasındaki hataları çalışan servisi değiştirmeden incelemeye yardımcı olur.",
+      "verification": "Değişiklik öncesi birim dosyası denetimini seçtin."
+    },
+    {
+      "question": "/etc/systemd/system/reports.service dosyasını systemd-analyze ile denetle. Yalnızca başarı durumunda OK yazdır.",
+      "acceptedCommands": ["sudo systemd-analyze verify /etc/systemd/system/reports.service && echo OK", "systemd-analyze verify /etc/systemd/system/reports.service && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "verify alt komutuna tam yolu ver. echo OK yalnızca ilk komut başarılı olursa çalışmalı.",
+      "explanation": "Bu örnekte dosya denetimi hata bildirmedi. Servisin çalışırken kullandığı etkin değerler değişiklikten sonra ayrıca okunmalı.",
+      "verification": "Unit dosyasını uygulamadan önce doğruladın."
+    },
+    {
+      "question": "Ekip değişikliği test ortamında uyguladı. systemctl show ile reports.service için yalnızca Restart özelliğini adıyla birlikte göster.",
+      "acceptedCommands": ["systemctl show -p Restart reports.service", "systemctl show reports.service -p Restart", "systemctl show -p Restart reports", "systemctl show reports -p Restart"],
+      "expectedOutput": "Restart=on-failure",
+      "hint": "Tek özelliği seçmek için -p ile büyük harfle başlayan özellik adını kullan.",
+      "explanation": "systemctl show, systemd yöneticisinin yüklediği değeri verir. Böylece dosyadaki ayarla etkin politikayı karşılaştırabilirsin.",
+      "verification": "systemd yöneticisinin etkin Restart değerini okudun."
+    },
+    {
+      "type": "answer",
+      "question": "Çıktıdaki politikaya göre süreç 0 koduyla kendi kendine kapanırsa otomatik olarak yeniden başlar mı?",
+      "acceptedCommands": ["hayır", "hayir", "başlamaz", "yeniden başlamaz"],
+      "ignoreCase": true,
+      "hint": "Çıkış kodu 0 normal başarı anlamına gelir. Restart değerinin hangi durumda devreye girdiğini düşün.",
+      "explanation": "Sıfır koduyla çıkış normal kabul edilir. on-failure bu durumda yeni bir süreç başlatmaz."
+    }
+  ],
+  "verification": "systemctl show reports.service -p User -p NoNewPrivileges -p ReadWritePaths -p Restart ile etkin sınırları incele. systemctl is-active reports.service ve journalctl -u reports.service -n 20 --no-pager ile servis durumunu ve olası yazma hatalarını kontrol et.",
+  "quiz": {
+    "question": "ReadWritePaths doğru göründüğü halde servis veri dosyasını açamıyor. Neyi kontrol edersin?",
+    "choices": ["reports hesabının dizindeki sahiplik ve erişim izinlerini", "Yeniden başlatma öncesi geçen bekleme süresinin uzunluğunu", "Boot sırasında kullanılan hedefin servis listesini"],
+    "correct": 0,
+    "explanation": "ReadWritePaths yazma kısıtlamasına istisna tanır. Normal dosya izinlerini kendiliğinden değiştirmez."
+  }
+}

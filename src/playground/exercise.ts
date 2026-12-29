@@ -1,6 +1,8 @@
 import type { CatalogItem, Scenario } from './scenarios';
 
 export type Step = Scenario['steps'][number];
+export type TerminalStep = Extract<Step, { acceptedCommands: string[] }>;
+export type ConfigStep = Extract<Step, { type: 'config' | 'fix' }>;
 export type Progress = { index: number; answers: number[]; choice?: number };
 
 export function readProgress({ counts }: CatalogItem, raw: string | null): Progress {
@@ -76,7 +78,7 @@ function foldText(value: string) {
   return value.normalize('NFC').replace(/\s+/g, ' ').toLocaleLowerCase('tr').replaceAll('ı', 'i');
 }
 
-export function matchAnswer(step: Step, value: string) {
+export function matchAnswer(step: TerminalStep, value: string) {
   // Always return the original entry for outputByCommand and v1 answer indices.
   const input = value.trim();
   if (step.acceptedCommands.includes(input)) return input;
@@ -88,4 +90,16 @@ export function matchAnswer(step: Step, value: string) {
   if (/[\r\n]/.test(input)) return;
   const key = commandKey(input);
   return step.acceptedCommands.find((command) => commandKey(command) === key);
+}
+
+// Each blank is a literal fragment, not a shell command. Keep case, quotes and inner spaces.
+export function checkFields(step: ConfigStep, values: string[]) {
+  return step.fields.map((field, i) => field.answers.includes(values[i]?.trim()));
+}
+
+export function solution(step: Step) {
+  if ('acceptedCommands' in step) return step.acceptedCommands[0];
+  if (step.type === 'decision') return step.choices[step.correct].text;
+  let i = 0;
+  return step.template.replaceAll('{{}}', () => step.fields[i++].answers[0]);
 }

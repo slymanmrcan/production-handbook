@@ -47,7 +47,7 @@ const covered = new Set();
 const errors = [];
 let checked = 0;
 
-for (const id of ['playground', 'overall', 'resume']) {
+for (const id of ['playground', 'overall', 'resume', 'workshops', 'config-fields', 'check-config', 'options']) {
   if (!pages.get('index.html').ids.has(id)) errors.push(`Missing #${id} on the home page`);
 }
 for (const file of await listFiles('src/playground/scenarios')) {

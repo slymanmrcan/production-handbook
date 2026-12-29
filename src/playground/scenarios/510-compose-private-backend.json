@@ -1,0 +1,79 @@
+{
+  "id": "compose-private-backend",
+  "title": "Compose ile veritabanını özel ağa al",
+  "description": "Mağazanın proxy, API ve PostgreSQL servisleri aynı Compose projesinde. Proxy yalnızca API’ye ulaşmalı. Veritabanına sadece API bağlanabilmeli. Ağ ayarlarını tamamla ve çalışan sistemi denetle.",
+  "category": "Docker Compose",
+  "difficulty": "Orta",
+  "directory": "/srv/shop",
+  "relatedGuide": ["security/docker-gateway", "file-templates/docker-compose", "architecture/overview", "how-to/docker-compose"],
+  "steps": [
+    {
+      "type": "config",
+      "file": "compose.yaml",
+      "question": "PostgreSQL’i yalnızca backend ağına bağla ve bu ağı dış bağlantılara kapat. İki boşluğu doldur.",
+      "template": "services:\n  postgres:\n    networks:\n      - {{}}\nnetworks:\n  frontend: {}\n  backend:\n    internal: {{}}",
+      "fields": [
+        { "label": "PostgreSQL ağı", "answers": ["backend", "'backend'", "\"backend\""], "hint": "Veritabanı, proxy’nin kullandığı frontend ağından ayrı olmalı." },
+        { "label": "Ağ izolasyonu", "answers": ["true", "True", "TRUE"], "hint": "internal özelliğini tırnaksız bir YAML mantıksal değeriyle etkinleştir." }
+      ],
+      "hint": "Servisin networks listesi hangi ağa katılacağını belirler. Ağın internal ayarı dış bağlantıları sınırlar.",
+      "explanation": "PostgreSQL sadece backend ağına katılır. internal ayarı dış bağlantıları sınırlar. Aynı ağdaki diğer servisler hâlâ veritabanına erişebilir.",
+      "verification": "PostgreSQL’i dış bağlantılara kapalı backend ağına aldın."
+    },
+    {
+      "type": "decision",
+      "question": "Proxy istekleri API’ye iletecek, API de PostgreSQL’e bağlanacak. İki ağa birden hangi servis katılmalı?",
+      "choices": [
+        { "text": "Yalnızca proxy", "feedback": "Proxy backend ağına da katılırsa PostgreSQL’e doğrudan ulaşabilir. Bu, istenen erişim sınırını bozar." },
+        { "text": "Yalnızca API" },
+        { "text": "API ve PostgreSQL", "feedback": "PostgreSQL frontend ağına da katılırsa proxy ile ortak bir ağı olur. Veri katmanını ayrı tut." }
+      ],
+      "correct": 1,
+      "hint": "Hem proxy’den istek alan hem de veritabanına sorgu gönderen servisi düşün.",
+      "explanation": "API iki ağa katıldığı için her iki servisle de konuşabilir. Proxy ile PostgreSQL’in ortak ağı kalmaz.",
+      "verification": "İki ağa da erişmesi gereken servisi belirledin."
+    },
+    {
+      "type": "fix",
+      "file": "compose.yaml",
+      "question": "Proxy yanlışlıkla veritabanıyla aynı ağa bağlanmış. API’nin iki bağlantısını koruyup proxy’nin ağ adını düzelt.",
+      "template": "services:\n  proxy:\n    networks: [{{}}]\n  api:\n    networks: [frontend, backend]",
+      "fields": [
+        { "label": "Proxy ağı", "initial": "backend", "answers": ["frontend", "'frontend'", "\"frontend\""], "hint": "Proxy, API’nin istemci trafiği aldığı ağda olmalı. Backend ağı veri katmanına ayrıldı." }
+      ],
+      "hint": "Proxy’yi API ile ortak, PostgreSQL’den ayrı olan ağa bağla.",
+      "explanation": "Proxy artık frontend ağı üzerinden API’ye servis adıyla ulaşır. Bu akış için API ve PostgreSQL portlarının host üzerinde yayımlanması gerekmez.",
+      "verification": "Proxy’nin veri ağına doğrudan erişimini kaldırdın."
+    },
+    {
+      "question": "Tam Compose dosyasını yapılandırma içeriğini yazdırmadan denetle. Yalnız başarılıysa OK yazdır.",
+      "acceptedCommands": ["docker compose config -q && echo OK", "docker compose config --quiet && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "config alt komutunun sessiz seçeneğini kullan. Başarı koşulunu && ile kur.",
+      "explanation": "Compose yapılandırmayı okuyabildi. Çalışan konteynerlerin ağ üyelerini ayrıca sınamak gerekir.",
+      "verification": "Compose dosyasının doğrulamadan geçtiğini gördün."
+    },
+    {
+      "question": "Ekip değişikliği test ortamına uyguladı. shop_backend ağına bağlı konteynerlerin adlarını docker network inspect ile satır satır listele ve sırala.",
+      "acceptedCommands": ["docker network inspect -f '{{range .Containers}}{{println .Name}}{{end}}' shop_backend | sort", "docker network inspect --format '{{range .Containers}}{{println .Name}}{{end}}' shop_backend | sort"],
+      "expectedOutput": "\nshop-api-1\nshop-postgres-1",
+      "hint": "Go şablonunda {{range .Containers}}{{println .Name}}{{end}} ile adları yazdır. Sonucu sort ile sırala.",
+      "explanation": "Backend üyeleri API ve PostgreSQL. Proxy listede yok. Şablonun ve Docker’ın eklediği satır sonları sıralamada başta boş bir satır bırakır.",
+      "verification": "Backend ağının çalışan üyelerini kontrol ettin."
+    },
+    {
+      "type": "answer",
+      "question": "Çıktıdaki hangi konteyner proxy’den gelen isteği veritabanına erişerek işleyebilir? Tam adını yaz.",
+      "acceptedCommands": ["shop-api-1"],
+      "hint": "İki ağa birden bağladığın servisin çalışan konteynerini bul.",
+      "explanation": "shop-api-1 her iki ağda yer alır. Veritabanının host üzerinde ayrıca yayımlanmadığını da doğrulamalısın."
+    }
+  ],
+  "verification": "docker inspect -f '{{json .HostConfig.PortBindings}}' shop-postgres-1 ile yayımlanmış port olmadığını ve docker network inspect -f '{{.Internal}}' shop_backend ile true döndüğünü doğrula. curl -fsS https://shop.example.com/ready ile uygulamanın hazır olduğunu kontrol et.",
+  "quiz": {
+    "question": "Backend ağına bir raporlama servisi eklendi. Bu servisin PostgreSQL’e ulaşmasını hangi ayar doğrudan etkiler?",
+    "choices": ["Proxy’nin yayımladığı HTTPS portu", "PostgreSQL’in expose listesinin uzunluğu", "Raporlama servisinin ağ üyelikleri"],
+    "correct": 2,
+    "explanation": "Ağ üyeliği bağlantı yolunu belirler. PostgreSQL’de kimlik doğrulama ve yetkilendirme de ayrıca uygulanır."
+  }
+}

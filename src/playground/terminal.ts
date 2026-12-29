@@ -1,4 +1,4 @@
-import { matchAnswer, readProgress, type Progress, type Step } from './exercise';
+import { checkFields, matchAnswer, readProgress, solution, type ConfigStep, type Progress, type Step, type TerminalStep } from './exercise';
 import type { CatalogItem, Scenario } from './scenarios';
 
 const lessons = import.meta.glob<Scenario>('./scenarios/*.json', { import: 'default' });
@@ -17,12 +17,19 @@ export function setupPlayground(dialog: HTMLDialogElement) {
   const category = find<HTMLSelectElement>('#category-filter');
   const level = find<HTMLSelectElement>('#level-filter');
   const related = dialog.querySelector<HTMLInputElement>('#related');
+  const interactive = find<HTMLInputElement>('#interactive');
   const scenarios: CatalogItem[] = JSON.parse(dialog.dataset.catalog!);
   const guideIds: string[] = JSON.parse(dialog.dataset.related!);
   const guideItems = scenarios.filter((item) => guideIds.includes(item.id));
   const loadStatus = find('#load-status');
   const segments = find('#segments');
   const summary = find('#summary');
+  const config = find<HTMLFormElement>('#config');
+  const fields = find('#config-fields');
+  const checkConfig = find<HTMLButtonElement>('#check-config');
+  const decision = find('#decision');
+  const options = find('#options');
+  const terminal = find('.terminal');
   const screen = find('#screen');
   const transcript = find('#transcript');
   const prompt = find('#prompt');
@@ -131,6 +138,9 @@ export function setupPlayground(dialog: HTMLDialogElement) {
   new ResizeObserver(updateTables).observe(screen);
 
   function focusInput() {
+    if (!next.disabled) return next.focus();
+    if (!config.hidden) return find('#config-fields input').focus();
+    if (!decision.hidden) return find('#options button').focus();
     input.focus({ preventScroll: true });
     screen.scrollTop = screen.scrollHeight;
     input.scrollIntoView({ block: 'nearest' });
@@ -139,18 +149,18 @@ export function setupPlayground(dialog: HTMLDialogElement) {
   function message(kind = '', text = '') {
     feedback.dataset.kind = kind;
     feedback.textContent = text;
-    insert.hidden = kind !== 'answer' || step.type === 'answer';
+    insert.hidden = kind !== 'answer' || !('acceptedCommands' in step) || step.type === 'answer';
     hint.setAttribute('aria-expanded', String(kind === 'hint'));
     answer.setAttribute('aria-expanded', String(kind === 'answer'));
   }
 
-  function setPrefix(task: Step) {
+  function setPrefix(task: TerminalStep) {
     const interpretation = task.type === 'answer';
     prefix.textContent = interpretation ? 'Yanıt' : `ops@${scenario.host ?? 'web-01'}:${scenario.directory ?? '~'}`;
     prefix.classList.toggle('interpretation', interpretation);
   }
 
-  function appendEntry(task: Step, value: string, correct?: string) {
+  function appendEntry(task: TerminalStep, value: string, correct?: string) {
     const log = transcript.lastElementChild!;
     const line = document.createElement('div');
     line.className = correct ? 'accepted' : 'rejected';
@@ -168,12 +178,71 @@ export function setupPlayground(dialog: HTMLDialogElement) {
   }
 
   function showSuccess() {
-    prompt.hidden = true;
+    prompt.hidden = checkConfig.hidden = true;
     hint.disabled = answer.disabled = true;
-    next.disabled = false;
+    next.hidden = next.disabled = false;
     message('success', `Doğru! ${step.explanation}`);
-    updateTables();
-    screen.scrollTop = screen.scrollHeight;
+    if (!terminal.hidden) {
+      updateTables();
+      screen.scrollTop = screen.scrollHeight;
+    }
+  }
+
+  function complete(answerIndex: number) {
+    progress.answers[progress.index] = answerIndex;
+    save();
+    showSuccess();
+    feedback.scrollIntoView({ block: 'nearest' });
+    next.focus();
+  }
+
+  function renderConfig(task: ConfigStep, solved: boolean) {
+    find('#filename').textContent = task.file;
+    find('#config-mode').textContent = task.type === 'fix' ? 'Hatalı ayarı düzelt' : 'Boşlukları tamamla';
+    checkConfig.hidden = solved;
+    next.hidden = !solved;
+    let fieldIndex = 0;
+    for (const line of task.template.split('\n')) {
+      const row = document.createElement('div');
+      const [start, ...parts] = line.split('{{}}');
+      row.append(start);
+      for (const part of parts) {
+        const field = task.fields[fieldIndex++];
+        const entry = document.createElement('input');
+        entry.value = solved ? field.answers[0] : field.initial ?? '';
+        entry.size = Math.max(9, field.answers[0].length, entry.value.length);
+        entry.maxLength = 160;
+        entry.spellcheck = false;
+        entry.autocapitalize = 'off';
+        entry.setAttribute('autocorrect', 'off');
+        entry.setAttribute('aria-label', field.label);
+        entry.setAttribute('aria-describedby', 'question feedback');
+        entry.readOnly = solved;
+        if (solved) entry.setAttribute('aria-invalid', 'false');
+        row.append(entry, part);
+      }
+      fields.append(row);
+    }
+  }
+
+  function renderDecision(task: Extract<Step, { type: 'decision' }>, solved: boolean) {
+    task.choices.forEach((choice, i) => {
+      const button = document.createElement('button');
+      button.dataset.letter = 'ABC'[i];
+      button.textContent = choice.text;
+      button.disabled = solved;
+      button.setAttribute('aria-pressed', String(solved && i === task.correct));
+      button.addEventListener('click', () => {
+        for (const option of options.querySelectorAll('button')) {
+          option.setAttribute('aria-pressed', String(option === button));
+          option.disabled = i === task.correct;
+        }
+        if (i === task.correct) return complete(0);
+        message('error', choice.feedback);
+        feedback.scrollIntoView({ block: 'nearest' });
+      });
+      options.append(button);
+    });
   }
 
   function showStep() {
@@ -187,26 +256,39 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     Array.from(segments.children).forEach((bar, position) => {
       bar.classList.toggle('active', position <= index);
     });
+    checkConfig.hidden = true;
+    next.hidden = false;
     if (finished) return finish();
     step = scenario.steps[index];
-    const interpretation = step.type === 'answer';
     find('#question').textContent = step.question;
-    setPrefix(step);
-    input.placeholder = interpretation ? 'Yanıtını yaz…' : 'Komutunu yaz…';
-    input.setAttribute('aria-label', interpretation ? 'Yanıt' : 'Komut');
-    cursor = history.length;
-    input.value = '';
-    prompt.hidden = false;
+    terminal.hidden = prompt.hidden = !('acceptedCommands' in step);
+    config.hidden = !('fields' in step);
+    decision.hidden = step.type !== 'decision';
+    fields.replaceChildren();
+    options.replaceChildren();
     hint.disabled = answer.disabled = false;
     next.disabled = true;
     find('#next span').textContent = index === scenario.steps.length - 1 ? 'Özeti gör' : 'Sonraki adım';
     message();
-    transcript.append(document.createElement('div'));
-    const solved = step.acceptedCommands[progress.answers[index]];
-    if (solved) {
-      appendEntry(step, solved, solved);
-      showSuccess();
+    const solved = progress.answers.length > index;
+    if ('acceptedCommands' in step) {
+      const interpretation = step.type === 'answer';
+      setPrefix(step);
+      input.placeholder = interpretation ? 'Yanıtını yaz…' : 'Komutunu yaz…';
+      input.setAttribute('aria-label', interpretation ? 'Yanıt' : 'Komut');
+      cursor = history.length;
+      input.value = '';
+      transcript.append(document.createElement('div'));
+      if (solved) {
+        const accepted = step.acceptedCommands[progress.answers[index]];
+        appendEntry(step, accepted, accepted);
+      }
+    } else if (step.type === 'decision') {
+      renderDecision(step, solved);
+    } else {
+      renderConfig(step, solved);
     }
+    if (solved) showSuccess();
     lesson.scrollTop = 0;
     screen.scrollTop = screen.scrollHeight;
   }
@@ -229,6 +311,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     // Rebuild the simulated session from known JSON entries, never from raw input.
     for (let i = 0; i < progress.index; i++) {
       const task = scenario.steps[i];
+      if (!('acceptedCommands' in task)) continue;
       const accepted = task.acceptedCommands[progress.answers[i]];
       transcript.append(document.createElement('div'));
       setPrefix(task);
@@ -284,10 +367,31 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     find('#summary h4').focus();
   }
 
+  config.addEventListener('input', (event) => {
+    if (event.target instanceof HTMLInputElement) event.target.removeAttribute('aria-invalid');
+    if (feedback.dataset.kind === 'error') message();
+  });
+  config.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (config.hidden || checkConfig.hidden || !('fields' in step)) return;
+    const inputs = Array.from(fields.querySelectorAll('input'));
+    const results = checkFields(step, inputs.map((entry) => entry.value));
+    inputs.forEach((entry, i) => entry.setAttribute('aria-invalid', String(!results[i])));
+    const index = results.indexOf(false);
+    if (index >= 0) {
+      const field = step.fields[index];
+      message('error', `${field.label} · ${field.hint}`);
+      inputs[index].focus();
+      feedback.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    inputs.forEach((entry) => entry.readOnly = true);
+    complete(0);
+  });
   prompt.addEventListener('submit', (event) => {
     event.preventDefault();
     const value = input.value.trim();
-    if (!value || prompt.hidden) return;
+    if (!value || prompt.hidden || !('acceptedCommands' in step)) return;
     const correct = matchAnswer(step, value);
     appendEntry(step, value, correct);
     input.value = '';
@@ -303,11 +407,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
       focusInput();
       return;
     }
-    progress.answers[progress.index] = step.acceptedCommands.indexOf(correct);
-    save();
-    showSuccess();
-    feedback.scrollIntoView({ block: 'nearest' });
-    next.focus();
+    complete(step.acceptedCommands.indexOf(correct));
   });
 
   input.addEventListener('keydown', (event) => {
@@ -329,18 +429,19 @@ export function setupPlayground(dialog: HTMLDialogElement) {
   });
   answer.addEventListener('click', () => {
     if (feedback.dataset.kind === 'answer') message();
-    else message('answer', step.acceptedCommands[0]);
+    else message('answer', solution(step));
     (insert.hidden ? feedback : insert).scrollIntoView({ block: 'nearest' });
   });
   insert.addEventListener('click', () => {
-    input.value = step.acceptedCommands[0];
+    if (insert.hidden) return;
+    input.value = solution(step);
     message();
     focusInput();
   });
   find('#retry').addEventListener('click', () => {
     progress.answers.length = progress.index;
     save();
-    transcript.lastElementChild?.remove();
+    if (!terminal.hidden) transcript.lastElementChild?.remove();
     showStep();
     focusInput();
   });
@@ -354,7 +455,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     progress.index++;
     save();
     showStep();
-    if (summary.hidden && !prompt.hidden) focusInput();
+    if (summary.hidden) focusInput();
   });
 
   function following() {
@@ -367,7 +468,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     updateTables();
     screen.scrollTop = screen.scrollHeight;
     if (!summary.hidden) find('#summary h4').focus();
-    else if (prompt.hidden) next.focus();
+    else if (!next.disabled) next.focus();
     else if (matchMedia('(pointer: fine)').matches) focusInput();
     else find('#playground-title').focus();
   }
@@ -402,6 +503,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
   function filter() {
     const terms = normalize(search.value.trim()).split(/\s+/);
     const matches = (related?.checked ? guideItems : scenarios).filter((item) =>
+      (!interactive.checked || item.interactive) &&
       (!category.value || item.group === category.value) &&
       (!level.value || item.difficulty === level.value) &&
       terms.every((term) => normalize(`${item.title} ${item.category} ${item.id}`).includes(term))
@@ -417,7 +519,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
       const solved = readProgress(item, read('scenario:' + item.id)).answers.length;
       const total = item.counts.length;
       const status = solved === total ? '✓ Tamamlandı' : solved ? `${solved}/${total} adım` : `${total} adım`;
-      meta.textContent = `${item.category} · ${item.difficulty} · ${status}`;
+      meta.textContent = `${item.category} · ${item.difficulty} · ${item.interactive ? 'Yapılandırma · ' : ''}${status}`;
       button.append(title, meta);
       button.addEventListener('click', () => load(item, matches));
       return button;
@@ -437,6 +539,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
   catalog.addEventListener('input', filter);
   find('#clear-filters').addEventListener('click', () => {
     search.value = category.value = level.value = '';
+    interactive.checked = false;
     if (related) related.checked = false;
     filter();
     search.focus();
@@ -462,10 +565,11 @@ export function setupPlayground(dialog: HTMLDialogElement) {
   });
   let refresh = false;
   dialog.addEventListener('close', () => { request++; });
-  function launch(target?: string) {
+  function launch(target?: string, workshops = false) {
     dialog.showModal();
-    if (!target && guideItems.length > 1) {
+    if (workshops || (!target && guideItems.length > 1)) {
       if (related) related.checked = true;
+      interactive.checked = workshops;
       search.value = category.value = level.value = '';
       if (refresh && scenario) start(sequence.find(({ id }) => id === scenario.id)!);
       refresh = false;
@@ -480,6 +584,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     load(initial.find((item) => item.id === id) ?? initial[0], initial);
   }
   open.addEventListener('click', () => launch());
+  launcher.querySelector('#workshops')?.addEventListener('click', () => launch(undefined, true));
   resume?.addEventListener('click', () => launch(resume.value));
   window.addEventListener('storage', (event) => {
     if (event.key && !event.key.startsWith(namespace)) return;

@@ -73,10 +73,24 @@ Dokümanlarda, reçetelerde ve şablonlarda tutarlılık için aşağıdaki hede
 
 1. [`src/playground/scenarios/`](src/playground/scenarios/) içinde mevcut bir JSON dosyasını kopyalayın. Benzersiz bir `id` verin. Dosya adı sıralaması senaryo menüsünü ve ana sayfadaki başlangıç senaryosunu belirler.
 2. `relatedGuide` alanına [navigasyondaki](src/navigation.mjs) rehber slug’ını veya bir slug listesi yazın. **Pratik yap** birden fazla senaryo varsa rehbere göre süzülmüş listeyi açar. Filtre menüsü [scenarios.ts](src/playground/scenarios.ts) içindeki grupları kullanır. Arama ve ders başlığı özgün kategoriyi korur. Terminal varsayılan olarak `web-01` üzerinde Ubuntu 24.04 LTS ve `~` dizinini gösterir. Gerektiğinde `host`, `os` ve `directory` alanlarını belirtin.
-3. En az beş adım yazın ve bir komutla başlayın. Her adım için `question`, `acceptedCommands`, `hint` ve `explanation` girin. **Cevabı göster** ilk yanıtı kullanır. **Komut satırına aktar** bu örneği göndermeden giriş alanına yerleştirir. Komut adımlarında `expectedOutput` terminal çıktısını, `verification` özetteki kazanımı verir. Gerektiğinde `outputByCommand` ile bir komuta özgü çıktı, `table: true` ile sütunlu görünüm tanımlayın.
-4. En az bir adımda `"type": "answer"` ile çıktı yorumlatın. Teknik adlar, yollar ve değişkenler varsayılan olarak birebir eşleşir. Yalnızca harf büyüklüğünün anlamı değiştirmediği sözel yanıtlarda `"ignoreCase": true` ekleyin. Böylece `İşlemci` ile `işlemci` aynı kabul edilir. Senaryonun en üstündeki `verification` alanına gerçek ortamda sonucun nasıl doğrulanacağını ekleyin.
-5. **Öğren** ilk rehbere gider. **Dene** ilk komutu, **Senaryo çöz** kalan adımları kapsar. Özette **Kendini test et** için zorunlu `quiz` nesnesine `question`, üç seçenekli `choices`, doğru seçeneğin sıfırdan başlayan `correct` indeksi ve `explanation` ekleyin.
+3. En az beş adım yazın. Her adımda `question`, `hint` ve `explanation` bulunur. Çıktı yorumlama dışındaki adımlara özette görünecek kazanımı `verification` olarak ekleyin. Komutlarda (`type` belirtilmez veya `command` olur) ve çıktı sorularında kabul edilen girdileri `acceptedCommands` içine yazın. **Cevabı göster** ilk yanıtı kullanır. **Komut satırına aktar** bu örneği göndermeden giriş alanına yerleştirir. Komutlarda `expectedOutput` terminal çıktısını verir. Gerektiğinde `outputByCommand` ile komuta özgü çıktı, `table: true` ile sütunlu görünüm tanımlayın.
+4. Her senaryoda en az bir komut çalıştırıp ardından `"type": "answer"` ile çıktı yorumlatın. Teknik adlar, yollar ve değişkenler varsayılan olarak birebir eşleşir. Yalnızca harf büyüklüğünün anlamı değiştirmediği sözel yanıtlarda `"ignoreCase": true` ekleyin. Böylece `İşlemci` ile `işlemci` aynı kabul edilir. Senaryonun en üstündeki `verification` alanına gerçek ortamda sonucun nasıl doğrulanacağını ekleyin.
+5. **Öğren** ilk rehbere gider. **Dene** ilk adımı, **Senaryo çöz** kalan adımları kapsar. Özette **Kendini test et** için zorunlu `quiz` nesnesine `question`, üç seçenekli `choices`, doğru seçeneğin sıfırdan başlayan `correct` indeksi ve `explanation` ekleyin.
 6. `npm run build` şemayı, navigasyondaki her rehberin en az bir senaryosu olduğunu ve ilgili senaryoların o sayfada seçilebildiğini kontrol eder. Ana sayfa ve Android bölümü bu kapsamın dışındadır. `npm run preview` ile doğru ve yanlış yanıtları, ↑/↓ geçmişini ve özeti kontrol edin. Bir çıktı sorusunda sayfayı yenileyip modalı tekrar açın. Çıktının korunduğunu ve **İlerlemeyi sıfırla** işleminin yalnızca seçili senaryoyu başa aldığını doğrulayın.
+
+#### Yapılandırma alıştırmaları
+
+[Compose örneği](src/playground/scenarios/510-compose-private-backend.json) üç adım türünü de gösterir. Alıştırmayı rehberdeki somut bir karara bağlayın. Dosyanın gerekli satırlarını gösterip değişikliğin sonucunu bir komut ve çıktı sorusuyla doğrulatın.
+
+| `type` | Yazım kuralları |
+| --- | --- |
+| `config` | `file` dosya adıdır. `template` içindeki her `{{}}` bir giriş alanı açar. Aynı sırayla `fields` dizisine erişilebilir `label`, geçerli tek satırlık `answers` ve alana özel `hint` ekleyin. |
+| `fix` | Aynı şablonda her alan için hatalı bir `initial` değeri verin. Kullanıcı **Tekrar dene** ile ilk hâle dönebilir. |
+| `decision` | `choices` üç farklı `text` nesnesi içerir. Her yanlış seçeneğe sonucunu açıklayan `feedback` ekleyin. `correct` sıfırdan başlayan doğru seçenek indeksidir. Sonraki adım için doğru seçim gerekir. |
+
+Alanlarda yalnızca baştaki ve sondaki boşluklar yok sayılır. Tırnaklar, harf büyüklüğü ve iç boşluklar korunur. Tüm alanlar doğru olunca adım tamamlanır. **Cevabı göster** örnek çözümü gösterir, ilerleme kazandırmaz. Bu üç türde ilerleme kaydına yalnızca tamamlanan adım için `0` yazılır. Yenilemede örnek çözüm JSON’dan yüklenir. Tam dosya ayrıştırma veya gerçek hizmet üzerinde işlem yapılmaz.
+
+#### Komut eşleştirme ve ilerleme
 
 [Eşleştirici](src/playground/exercise.ts), basit sabit metinlerde tek ve çift tırnakları eşdeğer kabul eder. `unorderedFlags` listesindeki bağımsız kısa seçenekleri komut başında, boru sonrasında ve basit `docker exec` çağrılarında karşılaştırır. Örneğin `df -Th` ve `df -h -T` aynı çıktıyı verir. `sudo` önekini yalnızca aynı hedefi ve aynı çıktıyı veren yetkili oturumlarda açıkça tanımlayın. Yeni alternatifleri `acceptedCommands` sonuna ekleyerek kayıtlı yanıt indekslerini koruyun.
 
