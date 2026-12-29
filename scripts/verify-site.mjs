@@ -41,6 +41,19 @@ const navigation = new Set(collectSlugs(sections));
 const errors = [];
 let checked = 0;
 
+for (const id of ['playground', 'overall', 'resume']) {
+  if (!pages.get('index.html').ids.has(id)) errors.push(`Missing #${id} on the home page`);
+}
+for (const file of await listFiles('src/playground/scenarios')) {
+  if (!file.endsWith('.json')) continue;
+  const { relatedGuide } = JSON.parse(await readFile(join('src/playground/scenarios', file), 'utf8'));
+  for (const slug of [relatedGuide].flat()) {
+    if (!pages.get(`${slug}/index.html`)?.ids.has('playground')) {
+      errors.push(`${file}: missing guide or playground on ${slug}`);
+    }
+  }
+}
+
 for (const file of await listFiles('docs')) {
   if (!/\.(md|mdx)$/.test(file)) continue;
   const path = file.replace(/\.(md|mdx)$/, '');

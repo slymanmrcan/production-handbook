@@ -1,0 +1,55 @@
+{
+  "id": "service-down",
+  "title": "Çalışmayan Linux servisini inceleme",
+  "description": "Son dağıtımdan sonra web-01 üzerindeki app.service başlamıyor. Servisi yeniden başlatmadan hatanın kaynağını bul.",
+  "difficulty": "Başlangıç",
+  "category": "systemd",
+  "relatedGuide": ["how-to/systemd-service", "runbooks/service-down", "reference/commands/system"],
+  "quiz": {
+    "question": "Bir servis enabled görünüyor. Şu anda çalışıp çalışmadığını hangi komutla kontrol edersin?",
+    "choices": ["systemctl is-active app", "systemctl is-enabled app", "systemctl cat app"],
+    "correct": 0,
+    "explanation": "is-active anlık durumu, is-enabled ise servisin başlangıç ayarını gösterir."
+  },
+  "steps": [
+    {
+      "question": "systemd üzerinden app servisinin ayrıntılı durumunu göster.",
+      "acceptedCommands": ["systemctl status app --no-pager", "systemctl status app", "systemctl status app.service", "systemctl status app.service --no-pager", "systemctl --no-pager status app"],
+      "expectedOutput": "× app.service - App Service\n     Loaded: loaded (/etc/systemd/system/app.service; enabled)\n     Active: failed (Result: exit-code) since Tue 2026-05-12 09:14:08 UTC; 2min ago\n    Process: 1824 ExecStart=/opt/app/start.sh (code=exited, status=203/EXEC)\n   Main PID: 1824 (code=exited, status=203/EXEC)",
+      "hint": "systemctl komutunun status alt komutunu servis adıyla birlikte kullan.",
+      "explanation": "enabled, servisin açılışta başlatılacağını belirtir. Active satırındaki failed ise son başlatma girişiminin başarısız olduğunu gösterir.",
+      "verification": "systemctl status ile başlangıç ayarını ve anlık durumu ayırt ettin."
+    },
+    {
+      "type": "answer",
+      "question": "Main PID satırında hangi çıkış kodu görünüyor? Sayıyı veya kodun tamamını yaz.",
+      "acceptedCommands": ["203", "203/EXEC", "status=203/EXEC"],
+      "hint": "Son satırda status= ifadesinin sağındaki değeri oku.",
+      "explanation": "203/EXEC, systemd’nin ExecStart komutunu çalıştıramadığını gösterir. Dosya yolunu ve izinlerini kontrol etmek gerekir."
+    },
+    {
+      "question": "journalctl ile yalnızca app servisine ait son 20 log satırını iste.",
+      "acceptedCommands": ["journalctl -u app -n 20 --no-pager", "journalctl -u app -n 20", "journalctl -u app.service -n 20", "journalctl -u app.service -n 20 --no-pager", "journalctl -n 20 -u app", "journalctl -u app -n20", "journalctl -u app --no-pager -n 20"],
+      "expectedOutput": "May 12 09:14:08 web-01 systemd[1]: Started app.service - App Service.\nMay 12 09:14:08 web-01 (start.sh)[1824]: app.service: Failed to execute /opt/app/start.sh: Permission denied\nMay 12 09:14:08 web-01 systemd[1]: app.service: Main process exited, code=exited, status=203/EXEC\nMay 12 09:14:08 web-01 systemd[1]: app.service: Failed with result 'exit-code'.",
+      "hint": "-u ile birimi, -n ile kayıt sayısını belirt. Burada birim app, üst sınır 20.",
+      "explanation": "Permission denied hatası /opt/app/start.sh dosyasına işaret ediyor. Bir sonraki kontrol dosyanın izinleri.",
+      "verification": "journalctl -u ile hata mesajını doğru servis ve süreçle eşleştirdin."
+    },
+    {
+      "question": "Başlatma betiğinin izinlerini, sahibini ve grubunu uzun liste biçiminde göster.",
+      "acceptedCommands": ["ls -l /opt/app/start.sh", "ls -la /opt/app/start.sh", "ls -al /opt/app/start.sh", "ls -ld /opt/app/start.sh"],
+      "expectedOutput": "-rw-r----- 1 deployer deployer 328 May 12 09:12 /opt/app/start.sh",
+      "hint": "ls komutuna -l seçeneğini ve günlükte görünen betiğin tam yolunu ekle.",
+      "explanation": "İlk karakter dosya türüdür. Ardından gelen üçlüler sırasıyla sahibin, grubun ve diğer kullanıcıların izinlerini belirtir.",
+      "verification": "ls -l çıktısından başlatma betiğinin izinlerini okudun."
+    },
+    {
+      "type": "answer",
+      "question": "Servis deployer kullanıcısıyla çalışıyor. Betiği doğrudan başlatmak için hangi izin eksik?",
+      "acceptedCommands": ["x", "+x", "çalıştırma", "çalıştırma izni", "calistirma", "yürütme", "yürütme izni", "execute"],
+      "hint": "Sahibin rw- izinlerindeki üçüncü konum, bir betiğin doğrudan başlatılıp başlatılamayacağını belirler.",
+      "explanation": "Sahibi okuyup yazabiliyor ancak çalıştırma izni yok. Dağıtım paketinde betiğin çalıştırma bitini kontrol et."
+    }
+  ],
+  "verification": "İzinler düzeltildikten ve servis başlatıldıktan sonra systemctl is-active app çıktısının active olduğunu ve yeni günlüklerde aynı hatanın tekrarlanmadığını doğrula."
+}

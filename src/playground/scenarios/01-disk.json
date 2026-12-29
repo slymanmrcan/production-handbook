@@ -1,0 +1,64 @@
+{
+  "id": "disk-full",
+  "title": "Disk doluluğu teşhisi",
+  "description": "web-01 sunucusunda disk alarmı çaldı. Dosya silmeden hangi dizinin yer kapladığını bul.",
+  "difficulty": "Başlangıç",
+  "category": "Disk yönetimi",
+  "relatedGuide": ["runbooks/disk-full", "reference/commands/disk", "how-to/storage-lvm"],
+  "quiz": {
+    "question": "Başka bir sunucuda disk %45 dolu ama yeni dosya oluşturulamıyor. Inode kullanımını hangi komut gösterir?",
+    "choices": ["df -h", "df -i", "du -sh /var"],
+    "correct": 1,
+    "explanation": "df -i, IUse% sütununda kullanılan inode oranını gösterir. Boş disk alanı varken de inode tükenebilir."
+  },
+  "steps": [
+    {
+      "question": "Bağlı dosya sistemlerinin disk kullanımını GB ve MB cinsinden listele.",
+      "acceptedCommands": ["df -h", "df --human-readable", "df -hT"],
+      "table": true,
+      "outputByCommand": {
+        "df -hT": "Filesystem     Type   Size  Used Avail Use% Mounted on\ntmpfs          tmpfs  794M  1.2M  793M   1% /run\n/dev/vda2      ext4    60G   18G   39G  32% /\n/dev/vdb1      ext4    40G   38G  1.0G  98% /var\ntmpfs          tmpfs  3.9G     0  3.9G   0% /dev/shm"
+      },
+      "expectedOutput": "Filesystem      Size  Used Avail Use% Mounted on\ntmpfs           794M  1.2M  793M   1% /run\n/dev/vda2        60G   18G   39G  32% /\n/dev/vdb1        40G   38G  1.0G  98% /var\ntmpfs           3.9G     0  3.9G   0% /dev/shm",
+      "hint": "df ile dosya sistemlerini listele. Okunabilir boyutlar için human-readable seçeneğinin kısa biçimini kullan.",
+      "explanation": "Use% doluluk oranını, Mounted on ise o dosya sistemine hangi dizinden erişildiğini gösterir.",
+      "verification": "df -h ile doluluk oranını ve bağlama noktasını eşleştirdin."
+    },
+    {
+      "type": "answer",
+      "question": "Hangi bağlama noktası %90 eşiğini aştı? Dizin yolunu yaz.",
+      "acceptedCommands": ["/var", "/var/"],
+      "hint": "Use% sütunundaki en yüksek değeri bul. Aynı satırın en sağındaki yolu oku.",
+      "explanation": "/dev/vdb1, /var altına bağlı ve %98 dolu. Kök dizinde yer açmak bu bölüme alan kazandırmaz."
+    },
+    {
+      "question": "/var bölümünün inode kullanımını kontrol et.",
+      "acceptedCommands": ["df -i /var", "df --inodes /var", "df -ih /var", "df -hi /var"],
+      "table": true,
+      "outputByCommand": {
+        "df -ih /var": "Filesystem     Inodes IUsed IFree IUse% Mounted on\n/dev/vdb1        2.5M  154K  2.4M    6% /var",
+        "df -hi /var": "Filesystem     Inodes IUsed IFree IUse% Mounted on\n/dev/vdb1        2.5M  154K  2.4M    6% /var"
+      },
+      "expectedOutput": "Filesystem      Inodes  IUsed   IFree IUse% Mounted on\n/dev/vdb1      2621440 157286 2464154    6% /var",
+      "hint": "df komutuna inode sayısını gösteren -i seçeneğini ve hedef dizini ekle.",
+      "explanation": "Inode kullanımı yalnızca %6. Dosya sistemi yeni dosyalar için yeterli inode içeriyor. Şimdi disk alanını hangi dizinin tükettiğini bul.",
+      "verification": "df -i ile inode tükenmesi ihtimalini eledin."
+    },
+    {
+      "question": "/var altındaki dizinlerin boyutlarını tek seviye derinlikte göster. Aynı dosya sisteminde kal.",
+      "acceptedCommands": ["sudo du -xhd1 /var", "du -xhd1 /var", "du -xhd1 /var | sort -h", "du -xh -d 1 /var", "du -xh --max-depth=1 /var", "du -hxd1 /var", "du -xhd 1 /var"],
+      "expectedOutput": "4.0K    /var/local\n4.0K    /var/mail\n4.0K    /var/opt\n12K     /var/spool\n28K     /var/tmp\n6.0M    /var/backups\n470M    /var/cache\n5.5G    /var/lib\n32G     /var/log\n38G     /var",
+      "hint": "sudo du ile ölç. -x bölüm sınırını korur, -h boyutları okunur kılar, -d1 yalnızca ilk seviyeyi gösterir.",
+      "explanation": "Son satır /var toplamını içerir. Alt dizinlerin boyutlarını kendi aralarında karşılaştır.",
+      "verification": "du -xhd1 ile alanı en çok tüketen alt dizini belirledin."
+    },
+    {
+      "type": "answer",
+      "question": "Toplam 38 GB kullanımın en büyük payı hangi alt dizine ait? Tam yolu yaz.",
+      "acceptedCommands": ["/var/log", "/var/log/"],
+      "hint": "Toplam satırını dışarıda bırak. 32G değerinin yanındaki dizine bak.",
+      "explanation": "/var/log tek başına 32 GB yer kaplıyor. Temizlik kararı vermeden önce hangi günlüklerin büyüdüğünü araştır."
+    }
+  ],
+  "verification": "Sonraki kontrolde sudo du -xhd1 /var/log ile büyük günlük dizinlerini bul. Müdahale sonrasında df -h /var ile kullanımın %90 altına indiğini doğrula."
+}

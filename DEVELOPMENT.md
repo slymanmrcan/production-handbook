@@ -68,6 +68,19 @@ Dokümanlarda, reçetelerde ve şablonlarda tutarlılık için aşağıdaki hede
 - Diyagramları `mermaid` kod bloğu olarak yazın. Diyagram çizici tarayıcıda ihtiyaç olduğunda yüklenir.
 - Stiller [`src/handbook.css`](src/handbook.css), üst ve yan menü bileşenleri [`src/components/`](src/components/) altındadır.
 
+### Linux Command Playground
+
+1. [`src/playground/scenarios/`](src/playground/scenarios/) içinde mevcut bir JSON dosyasını kopyalayın. Benzersiz bir `id` verin. Dosya adı sıralaması senaryo menüsünü ve ana sayfadaki başlangıç senaryosunu belirler.
+2. `relatedGuide` alanına [navigasyondaki](src/navigation.mjs) rehber slug’ını veya bir slug listesi yazın. Listedeki her rehberde **Pratik yap** görünür. İsteğe bağlı `directory` alanı terminaldeki çalışma dizinini belirler.
+3. Her adım için `question`, `acceptedCommands`, `hint` ve `explanation` girin. **Cevabı göster** ilk yanıtı kullanır. Komut adımlarında `expectedOutput` terminal çıktısını, `verification` özetteki kazanımı verir. Gerektiğinde `outputByCommand` ile bir komuta özgü çıktı, `table: true` ile sütunlu görünüm tanımlayın.
+4. Çıktı yorumlatmak için `"type": "answer"` kullanın. Kabul edilen kısa yanıtları `acceptedCommands` içine yazın. Senaryonun en üstündeki `verification` alanına gerçek ortamda sonucun nasıl doğrulanacağını ekleyin.
+5. **Öğren** ilk rehbere gider. **Dene** ilk komutu, **Senaryo çöz** kalan adımları kapsar. Özette **Kendini test et** için isteğe bağlı `quiz` nesnesine `question`, üç seçenekli `choices`, doğru seçeneğin sıfırdan başlayan `correct` indeksi ve `explanation` ekleyin.
+6. `npm run build` ile şemayı ve rehber bağlantılarını doğrulayın. `npm run preview` ile doğru ve yanlış yanıtları, ↑/↓ geçmişini ve özeti kontrol edin. Bir çıktı sorusunda sayfayı yenileyip paneli tekrar açın. Çıktının korunduğunu ve **İlerlemeyi sıfırla** işleminin yalnızca seçili senaryoyu başa aldığını doğrulayın.
+
+Ana sayfadaki ilerleme yüzdesi doğru yanıtlanan adımların tüm senaryolardaki adımlara oranıdır. Son adım doğru yanıtlanınca senaryo tamamlanır. İsteğe bağlı mini test yüzdeyi etkilemez. **Kaldığın yerden devam et** yarım kalan bir senaryoyu, yoksa sıradaki senaryoyu açar.
+
+Simülasyon komutları çalıştırmaz ve girdileri sunucuya göndermez. `localStorage` içindeki `production-handbook:playground:v1:` anahtarları son senaryoyu, rehber yolunu, adımı ve yanıtların sayısal indekslerini tutar. Terminal geçmişi JSON’daki geçerli yanıtlardan yeniden oluşturulur. Adım veya yanıt sıralaması değişip eski kayıtlar geçersiz hale gelirse ilgili senaryoya yeni bir `id` verin.
+
 ---
 
 ## 7. CI/CD ve yayın

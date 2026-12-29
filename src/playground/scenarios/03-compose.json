@@ -1,0 +1,57 @@
+{
+  "id": "compose-health",
+  "title": "Docker Compose uygulama kontrolü",
+  "description": "web-01 üzerindeki mağaza API’si 503 döndürüyor. /srv/shop dizinindeki servisleri inceleyerek nedenini bul.",
+  "difficulty": "Orta",
+  "category": "Docker Compose",
+  "relatedGuide": ["how-to/docker-compose", "reference/commands/docker", "file-templates/docker-compose"],
+  "directory": "/srv/shop",
+  "quiz": {
+    "question": "Aynı Compose ağındaki cache servisi 6379 portunda dinliyor. API hangi adrese bağlanmalı?",
+    "choices": ["127.0.0.1:6379", "api:6379", "cache:6379"],
+    "correct": 2,
+    "explanation": "Ortak ağda hedef servisin adını ve konteyner içindeki portunu kullanırsın."
+  },
+  "steps": [
+    {
+      "question": "Geçerli Compose projesindeki konteynerleri sağlık durumları ve portlarıyla listele.",
+      "acceptedCommands": ["docker compose ps", "docker compose ps -a", "docker compose ps --all"],
+      "table": true,
+      "expectedOutput": "NAME         IMAGE           COMMAND       SERVICE   CREATED         STATUS                     PORTS\nshop-api-1   shop-api:2.4.1  \"./api\"       api       8 minutes ago   Up 8 minutes (unhealthy)   127.0.0.1:4000->8080/tcp\nshop-db-1    postgres:16.9   \"docker-…\"    db        2 days ago      Up 2 days (healthy)        5432/tcp",
+      "hint": "docker compose altında çalışan konteynerleri listeleyen ps alt komutunu kullan.",
+      "explanation": "Up, sürecin çalıştığını gösterir. Sağlık kontrolünün sonucunu STATUS sütunundaki parantez içinde bulabilirsin.",
+      "verification": "docker compose ps ile çalışan bir konteynerin sağlık kontrolünde başarısız olabildiğini gördün."
+    },
+    {
+      "type": "answer",
+      "question": "Hangi servisin sağlık kontrolü başarısız? SERVICE sütunundaki adı yaz.",
+      "acceptedCommands": ["api"],
+      "hint": "unhealthy yazan satırdaki servis adını bul. Konteyner adı NAME sütununda yer alır.",
+      "explanation": "api sağlıksız görünüyor. db kendi sağlık kontrolünü geçiyor ancak bu, API’nin ona ulaşabildiğini kanıtlamaz."
+    },
+    {
+      "question": "Compose üzerinden yalnızca api servisinin son 3 log satırını getir.",
+      "acceptedCommands": ["docker compose logs --tail 3 api", "docker compose logs --tail=3 api", "docker compose logs api --tail 3", "docker compose logs api --tail=3", "docker compose logs -n 3 api"],
+      "expectedOutput": "api-1  | 09:21:40 INFO  GET /healthz 503\napi-1  | 09:21:50 ERROR dial tcp 127.0.0.1:5432: connect: connection refused\napi-1  | 09:21:50 INFO  GET /healthz 503",
+      "hint": "docker compose logs ile başla. --tail seçeneğine satır sayısını ver ve sona servis adını ekle.",
+      "explanation": "API, PostgreSQL bağlantısını kendi konteynerindeki 127.0.0.1 adresine açmayı deniyor. İki servis aynı Compose ağında.",
+      "verification": "docker compose logs ile 503 yanıtını veritabanı bağlantı hatasına kadar izledin."
+    },
+    {
+      "question": "Compose yapılandırmasında tanımlı servis adlarını listele. Yalnızca adları göster.",
+      "acceptedCommands": ["docker compose config --services"],
+      "expectedOutput": "db\napi",
+      "hint": "Çalışan süreçler yerine yapılandırmayı incele. docker compose config komutuna --services seçeneğini ekle.",
+      "explanation": "Ortak Compose ağında servisler birbirlerine servis adıyla ulaşabilir. PostgreSQL bu ağda 5432 portunu dinliyor.",
+      "verification": "docker compose config --services ile ağda kullanabileceğin servis adlarını doğruladın."
+    },
+    {
+      "type": "answer",
+      "question": "API, PostgreSQL’e hangi hedef üzerinden bağlanmalı? Servis adı ve portu aralarına iki nokta koyarak yaz.",
+      "acceptedCommands": ["db:5432"],
+      "hint": "PostgreSQL servisinin adını ve logdaki hedef portu birleştir.",
+      "explanation": "db:5432 ortak ağdaki PostgreSQL servisine gider. Bunun için veritabanı portunu host üzerinde yayımlamak gerekmez."
+    }
+  ],
+  "verification": "Bağlantı ayarı düzeltildikten sonra docker compose ps ile api durumunun healthy olduğunu, curl -fsS http://127.0.0.1:4000/healthz ile sağlık yanıtını doğrula."
+}
