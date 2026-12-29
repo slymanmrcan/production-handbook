@@ -1,0 +1,56 @@
+{
+  "id": "aws-edge-ingress",
+  "title": "EC2 üzerindeki HTTPS iznini güvenlik grubuna kadar izleme",
+  "description": "Yeni IPv4 edge sunucusunda 443 bağlantıları zaman aşımına uğruyor. Doğru hesap ve bölge seçili. Tek ağ kartlı makine için INSTANCE_ID ve beklenen güvenlik grubu için SG_ID değişkenleri tanımlı. Komutlarda bu değişkenleri kullan.",
+  "category": "Bulut",
+  "difficulty": "Orta",
+  "relatedGuide": ["cloud/aws/networking", "cloud/aws/ec2", "cloud/aws/concepts", "how-to/port-checks"],
+  "steps": [
+    {
+      "question": "SG_ID değişkenini yazdırarak beklenen grubun kimliğini al.",
+      "acceptedCommands": ["echo \"$SG_ID\"", "printf '%s\\n' \"$SG_ID\""],
+      "expectedOutput": "sg-0123456789abcdef0",
+      "hint": "echo ile $SG_ID değerini çift tırnak içinde ver.",
+      "explanation": "Bir sonraki adımda bu kimliği gerçek instance üzerindeki grupla karşılaştır.",
+      "verification": "Hedef grubun envanter kimliğini belirledin."
+    },
+    {
+      "question": "aws ec2 describe-instances ile INSTANCE_ID için bağlı grup kimliklerini --query ve text çıktı ile getir.",
+      "acceptedCommands": ["aws ec2 describe-instances --instance-ids \"$INSTANCE_ID\" --query 'Reservations[].Instances[].SecurityGroups[].GroupId' --output text", "aws ec2 describe-instances --instance-ids \"$INSTANCE_ID\" --output text --query 'Reservations[].Instances[].SecurityGroups[].GroupId'"],
+      "expectedOutput": "sg-0123456789abcdef0",
+      "hint": "--instance-ids \"$INSTANCE_ID\" ardından --query 'Reservations[].Instances[].SecurityGroups[].GroupId' --output text kullan.",
+      "explanation": "Tek bağlı grup beklenen grupla aynı. Kurallarını diğer gruplardan ayrı inceleyebilirsin.",
+      "verification": "Gerçek EC2 ağ politikasının hangi gruba bağlı olduğunu doğruladın."
+    },
+    {
+      "question": "Bu grubun IpPermissions listesini describe-security-groups ile kısa JSON olarak getir. --output json sonucunu jq -c ile tek satıra indir.",
+      "acceptedCommands": ["aws ec2 describe-security-groups --group-ids \"$SG_ID\" --query 'SecurityGroups[0].IpPermissions' --output json | jq -c .", "aws ec2 describe-security-groups --group-ids \"$SG_ID\" --output json | jq -c '.SecurityGroups[0].IpPermissions'"],
+      "expectedOutput": "[{\"IpProtocol\":\"tcp\",\"FromPort\":80,\"ToPort\":80,\"UserIdGroupPairs\":[],\"IpRanges\":[{\"CidrIp\":\"0.0.0.0/0\"}],\"Ipv6Ranges\":[],\"PrefixListIds\":[]}]",
+      "hint": "--group-ids \"$SG_ID\" --output json | jq -c '.SecurityGroups[0].IpPermissions' kullan.",
+      "explanation": "Tek giriş kuralı TCP 80 için geçerli. HTTPS portu bu aralığın dışında. Yönetim ayrı bir konsoldan yapılıyor.",
+      "verification": "IPv4 kaynağıyla hedef port aralığını birlikte yorumladın."
+    },
+    {
+      "type": "answer",
+      "question": "Yayın için eksik olan TCP port numarası nedir?",
+      "acceptedCommands": ["443", "443/tcp", "tcp/443"],
+      "hint": "Hedef HTTPS.",
+      "explanation": "Edge reverse proxy için TCP 443 izni gerekli. Uygulama portları iç ağda kalmalı."
+    },
+    {
+      "question": "Sanal host konsolunda sudo ss ile yalnız 443 portunu dinleyen TCP süreçlerini sayısal olarak göster. Başlığı gizle.",
+      "acceptedCommands": ["sudo ss -Hlntp 'sport = :443'", "sudo ss -H -lntp 'sport = :443'", "sudo ss -Hlnpt 'sport = :443'"],
+      "expectedOutput": "LISTEN 0 511 0.0.0.0:443 0.0.0.0:* users:((\"nginx\",pid=1721,fd=6),(\"nginx\",pid=1720,fd=6))",
+      "hint": "sudo ss -Hlntp ardından 'sport = :443' filtresini ekle.",
+      "explanation": "Yerelde Nginx dinliyor. Trafik bulut katmanında izin alamıyor. Rota, ağ ACL ve UFW kontrollerini de tamamla.",
+      "verification": "Bulut izni ile host üzerindeki dinleyiciyi ayrı doğruladın."
+    }
+  ],
+  "verification": "Onaylı değişiklik sonrası aws ec2 describe-security-groups --group-ids \"$SG_ID\" ile 443 kuralını incele. sudo ufw status verbose ve yetkili test istemcisinden curl -I https://edge.example.com ile erişimi doğrula.",
+  "quiz": {
+    "question": "Nginx dinlerken yalnızca UFW kuralını değiştirmek neden yetmez?",
+    "choices": ["Nginx TCP kullanmaz", "Güvenlik grubu yalnızca DNS’e bakar", "Bulut katmanı trafiği hosta ulaşmadan engelleyebilir"],
+    "correct": 2,
+    "explanation": "Trafik yolundaki her filtre gerekli bağlantıya izin vermeli."
+  }
+}

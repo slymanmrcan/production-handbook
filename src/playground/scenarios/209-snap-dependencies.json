@@ -1,0 +1,56 @@
+{
+  "id": "snap-dependencies",
+  "title": "Servis temizliğinde Certbot bağımlılığını bulma",
+  "description": "Kullanılmayan hizmetler listesine snapd eklenmiş. Sertifika yenilemesini aksatmadan önce bağımlılıkları denetle.",
+  "category": "Güvenlik",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["security/services", "security/service-glossary", "how-to/tls"],
+  "steps": [
+    {
+      "question": "snapd soketinin etkin olup olmadığını kontrol et.",
+      "acceptedCommands": ["systemctl is-active snapd.socket"],
+      "expectedOutput": "active",
+      "hint": "systemctl is-active ile .socket birimini sorgula.",
+      "explanation": "İstekleri karşılayacak soket etkin. Paket yöneticisine bağımlı uygulamaları bul.",
+      "verification": "Servisle onu tetikleyen soketi ayırt ettin."
+    },
+    {
+      "question": "Kurulu snap listesinden certbot satırını süz.",
+      "acceptedCommands": ["snap list | grep certbot", "snap list | grep '^certbot'"],
+      "expectedOutput": "certbot  4.0.0  4557  latest/stable  certbot-eff✓  classic",
+      "hint": "snap list çıktısını grep ile filtrele.",
+      "explanation": "Certbot bir snap paketi olarak kurulmuş. Başka bir kurulumun öncelikli olup olmadığını da kontrol et.",
+      "verification": "TLS istemcisinin paket kaynağını saptadın."
+    },
+    {
+      "question": "Bash içinde certbot komutunun seçilen yolunu yazdır.",
+      "acceptedCommands": ["command -v certbot", "type -P certbot", "which certbot"],
+      "expectedOutput": "/snap/bin/certbot",
+      "hint": "command -v sonrasında komut adını yaz.",
+      "explanation": "Kabuk da snap kurulumunu seçiyor. Otomatik yenilemenin kendi zamanlayıcısını incele.",
+      "verification": "Etkileşimli kabuğun çalıştıracağı dosyayı öğrendin."
+    },
+    {
+      "question": "snap.certbot.renew.timer biriminin anlık durumunu getir.",
+      "acceptedCommands": ["systemctl is-active snap.certbot.renew.timer"],
+      "expectedOutput": "active",
+      "hint": "Soket kontrolündeki komuta bu kez timer adını ver.",
+      "explanation": "Yenileme için snap tarafından sağlanan zamanlayıcı etkin.",
+      "verification": "Zamanlanmış yenileme bağımlılığını doğruladın."
+    },
+    {
+      "type": "answer",
+      "question": "Yenileme için başka yol hazırlanmadan snapd temizlenebilir mi?",
+      "acceptedCommands": ["hayır", "hayir", "temizlenemez"],
+      "hint": "Kullandığın istemcinin dizinini ve timer adını karşılaştır.",
+      "explanation": "Temizlik planından snapd’yi çıkar. Alternatif kurulum gerekirse önce yenileme ve geri dönüş testlerini tamamla."
+    }
+  ],
+  "verification": "systemctl list-timers snap.certbot.renew.timer ile sonraki tetiklemeyi bul. Onaylı bakımda sudo certbot renew --dry-run ile yenilemeyi sına.",
+  "quiz": {
+    "question": "Kullanılmayan servis kararından önce ne araştırılır?",
+    "choices": ["Bağlı uygulamalar ve zamanlayıcılar", "Yalnız anlık CPU kullanımı", "Son giriş yapan kullanıcı"],
+    "correct": 0,
+    "explanation": "Aralıklı çalışan kritik işler gözlem anında CPU tüketmeyebilir."
+  }
+}

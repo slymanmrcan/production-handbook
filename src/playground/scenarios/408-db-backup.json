@@ -1,0 +1,57 @@
+{
+  "id": "db-backup-run",
+  "title": "Gece yedeğini staging ortamında prova etme",
+  "description": "Saat 03.00 görevi kurulmadan önce boş yedek diziniyle bir deneme yap. İncelenmiş backup-db.sh, pg_stage içindeki myapp_db için yapılandırıldı. Şifre dosyası konteynerde hazır. Bu denemede başka yedek işi yok.",
+  "category": "Yedekleme ve kurtarma",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["scripts/library/backup", "how-to/backups", "scripts/automation"],
+  "directory": "/usr/local/bin",
+  "steps": [
+    {
+      "question": "backup-db.sh sözdizimini Bash ile denetle ve yalnız başarıda OK yazdır.",
+      "acceptedCommands": ["bash -n backup-db.sh && echo OK", "bash -n ./backup-db.sh && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "Bash'in -n seçeneğini kullan. İkinci komutu && ile bağla.",
+      "explanation": "Bash betiği çalıştırmadan okudu. Konteynerin ve veritabanının hazır olduğunu ayrıca sınamalısın.",
+      "verification": "Betiğin sözdizimini kontrol ettin."
+    },
+    {
+      "question": "pg_stage içinde pg_isready ile backup kullanıcısının myapp_db hedefini kontrol et.",
+      "acceptedCommands": ["docker exec pg_stage pg_isready -U backup -d myapp_db", "docker exec pg_stage pg_isready -d myapp_db -U backup"],
+      "expectedOutput": "/var/run/postgresql:5432 - accepting connections",
+      "hint": "docker exec pg_stage pg_isready ile başla. -U kullanıcıyı, -d veritabanını belirtir.",
+      "explanation": "Sunucu bağlantı kabul ediyor. Hesabın tablo okuma izinleri ancak dump sırasında sınanacak.",
+      "verification": "PostgreSQL'in hazır olduğunu gördün."
+    },
+    {
+      "question": "Onaylı staging betiğini sudo ile çalıştır. Betiğin tam yolunu veya bulunduğun dizini kullan.",
+      "acceptedCommands": ["sudo /usr/local/bin/backup-db.sh", "sudo ./backup-db.sh"],
+      "expectedOutput": "[backup-db] starting backup: pg_stage/myapp_db\n[backup-db] backup written: /var/backups/db/db-2026-05-12_030000.sql.gz\n[backup-db] rotating files older than 7 days\n[backup-db] backup verification: gzip integrity passed and file moved atomically",
+      "hint": "Geçerli dizindeki çalıştırılabilir dosya için ./backup-db.sh yazabilirsin.",
+      "explanation": "Dump önce geçici dosyaya yazıldı. Betik gzip testinden sonra dosyayı son adına taşıdı, ardından saklama politikasını uyguladı.",
+      "verification": "Atomik dosya teslimini ve rotasyon kaydını okudun."
+    },
+    {
+      "type": "answer",
+      "question": "Betik rotasyon için kaç günlük bir eşik bildiriyor?",
+      "acceptedCommands": ["7", "7 gün", "yedi"],
+      "hint": "rotating files satırını incele.",
+      "explanation": "Eşik 7 gün. Bu değer yedi ayrı başarılı kopya bulunduğunu garanti etmez."
+    },
+    {
+      "question": "Yeni yedeğin sahibi ve izinlerini sudo stat ile '%U %a' biçiminde kontrol et.",
+      "acceptedCommands": ["sudo stat -c '%U %a' /var/backups/db/db-2026-05-12_030000.sql.gz", "sudo stat --format='%U %a' /var/backups/db/db-2026-05-12_030000.sql.gz"],
+      "expectedOutput": "root 600",
+      "hint": "stat -c ile biçimi, ardından backup written satırındaki tam yolu yaz.",
+      "explanation": "Dump yalnızca sahibi tarafından okunup yazılabilir. Sıkıştırılmış SQL dosyası hassas veriler içerir.",
+      "verification": "Yedeğin dosya izinlerini doğruladın."
+    }
+  ],
+  "verification": "sudo gzip -t /var/backups/db/db-2026-05-12_030000.sql.gz hata vermemeli. Şifreli uzak kopyayı alıp izole bir veritabanına geri yükle ve kritik kayıtları karşılaştır.",
+  "quiz": {
+    "question": "Geçici dosyayı aynı dizinde tutup kontrol sonrası yeniden adlandırmak ne sağlar?",
+    "choices": ["Her tablo için tutarlı saatlik geçmiş", "Son dosya adında yarım bir arşiv görünmesini önler", "Uzak depoya otomatik kopyalama"],
+    "correct": 1,
+    "explanation": "Aynı dosya sistemindeki yeniden adlandırma atomiktir. Tüketiciler yalnız son adla eşleşen dosyaları seçmelidir."
+  }
+}

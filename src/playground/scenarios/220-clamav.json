@@ -1,0 +1,56 @@
+{
+  "id": "clamav-test-alert",
+  "title": "ClamAV test bulgusunun alarma dönüştüğünü doğrulama",
+  "description": "Ayrılmış laboratuvarda /srv/av-test altında ekipçe hazırlanmış tek bir zararsız EICAR test dosyası var. Zamanlanmış taramadan önce aynı kontrolü etkileşimli Bash oturumunda, dosyaları değiştirmeden prova et.",
+  "category": "Güvenlik",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["security/malware", "security/monitoring", "scripts/automation"],
+  "steps": [
+    {
+      "question": "İmza güncelleme servisi clamav-freshclam için aktiflik durumunu al.",
+      "acceptedCommands": ["systemctl is-active clamav-freshclam", "systemctl is-active clamav-freshclam.service"],
+      "expectedOutput": "active",
+      "hint": "systemctl is-active kullan.",
+      "explanation": "Güncelleyici çalışıyor. İmzaların tarihini de kontrol etmek gerekir.",
+      "verification": "İmza güncelleme servisinin durumunu okudun."
+    },
+    {
+      "question": "clamscan sürümünü ve imza tarihini göster. Laboratuvarın tarihi 12 Mayıs 2026.",
+      "acceptedCommands": ["clamscan --version", "clamscan -V"],
+      "expectedOutput": "ClamAV 1.4.3/28000/Tue May 12 06:12:04 2026",
+      "hint": "clamscan komutunun --version seçeneğini dene.",
+      "explanation": "Motor sürümüyle imza veritabanı sürümü ayrı alanlar. Bu veritabanının tarihi bugüne ait.",
+      "verification": "Tarama öncesi yüklü imza tarihini kontrol ettin."
+    },
+    {
+      "question": "Yalnız /srv/av-test altında özyinelemeli clamscan çalıştır. Sadece eşleşmeleri göster ve özeti kapat.",
+      "acceptedCommands": ["clamscan -r -i --no-summary /srv/av-test", "clamscan --recursive --infected --no-summary /srv/av-test", "clamscan -ri --no-summary /srv/av-test"],
+      "expectedOutput": "/srv/av-test/eicar.com: Eicar-Test-Signature FOUND",
+      "hint": "-r alt dizinleri tarar, -i eşleşmeleri seçer. --no-summary ekle.",
+      "explanation": "Beklenen test dosyası yakalandı. Tarayıcı burada dosyayı silmedi veya taşımadı.",
+      "verification": "Kontrollü dizinde bir test imzası yakaladın."
+    },
+    {
+      "question": "Araya başka komut koymadan son taramanın çıkış kodunu yazdır.",
+      "acceptedCommands": ["echo $?", "echo \"$?\"", "printf '%s\\n' \"$?\""],
+      "expectedOutput": "1",
+      "hint": "Bash son çıkış kodunu $? içinde tutar.",
+      "explanation": "Clamscan için 0 bulgu yok, 1 eşleşme, 2 tarama hatası demektir. Otomasyon bu sonuçları ayrı işlemeli.",
+      "verification": "İmza eşleşmesinin çıkış kodunu gözlemledin."
+    },
+    {
+      "type": "answer",
+      "question": "Bu çalıştırma için alarm yönlendiricisine hangi durumu iletirsin, eşleşme mi hata mı?",
+      "acceptedCommands": ["eşleşme", "eslesme", "bulgu", "imza eşleşmesi"],
+      "hint": "FOUND satırı ve 1 kodunu birlikte değerlendir.",
+      "explanation": "Kontrollü testte beklenen sonuç eşleşme. Gerçek dosyada aynı sinyal çıkarsa kanıtı koruyup inceleme başlat."
+    }
+  ],
+  "verification": "Zamanlanmış testten sonra journalctl -u av-test.service -n 10 --no-pager ile test kaydını doğrula. Merkezi alarmda hedef host ve eşleşme sınıfını ara.",
+  "quiz": {
+    "question": "Tarama kodu 2 olduğunda otomasyon ne yapmalı?",
+    "choices": ["Dizini temiz kabul etmeli", "Eşleşme sayısını artırmalı", "Tarama hatası bildirmeli"],
+    "correct": 2,
+    "explanation": "Bir hata tarama kapsamını eksik bırakabilir. Önce hatanın nedenini incele."
+  }
+}

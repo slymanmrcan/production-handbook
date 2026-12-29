@@ -1,0 +1,57 @@
+{
+  "id": "restic-offsite",
+  "title": "Restic ile uzak kopyanın kapsamını sınama",
+  "description": "Yedek sunucusu yalnız eklemeye izin veriyor. Web sunucusunda restic hedefi ve parola dosyasının yolu korumalı oturuma yüklendi. 12 Mayıs tarihli prod-daily kopyasında hem /etc hem de /var/backups/db bekleniyor. Silme veya temizlik yapma.",
+  "category": "Yedekleme ve kurtarma",
+  "difficulty": "Orta",
+  "relatedGuide": ["how-to/backups", "security/secrets", "how-to/disaster-recovery-drill"],
+  "steps": [
+    {
+      "question": "RESTIC_PASSWORD_FILE değişkenindeki dosyanın sahibi, grubu ve modunu stat ile '%U:%G %a' biçiminde göster.",
+      "acceptedCommands": ["stat -c '%U:%G %a' \"$RESTIC_PASSWORD_FILE\"", "stat --format='%U:%G %a' \"$RESTIC_PASSWORD_FILE\""],
+      "expectedOutput": "ops:ops 600",
+      "hint": "stat -c sonrasında biçimi tek tırnakla, değişkeni çift tırnakla yaz.",
+      "explanation": "Bu tatbikat hesabının parola dosyasını yalnız sahibi okuyup yazabiliyor. İçeriği terminal geçmişine taşımadın.",
+      "verification": "Parola değerini açmadan dosya erişimini inceledin."
+    },
+    {
+      "question": "restic snapshots ile web-01 üzerinde prod-daily etiketli son kopyayı seç.",
+      "acceptedCommands": ["restic snapshots --host web-01 --tag prod-daily --latest 1", "restic snapshots --tag prod-daily --host web-01 --latest 1"],
+      "table": true,
+      "expectedOutput": "ID        Time                 Host        Tags        Paths\n-----------------------------------------------------------\n57d8c2ab  2026-05-12 03:15:00  web-01      prod-daily  /etc\n                                                       /var/backups/db\n-----------------------------------------------------------\n1 snapshots",
+      "hint": "Filtreleri --host ve --tag ile gir. --latest 1 ekle.",
+      "explanation": "İki yol da listede. Dizinin yedeklenmesi, o geceki dump dosyasının zamanında üretildiği anlamına gelmez.",
+      "verification": "Doğru host, etiket ve tarih için snapshot kimliğini seçtin."
+    },
+    {
+      "question": "Bu snapshot içindeki /var/backups/db listesini restic ls ile al. grep ile yalnız db-2026-05-12 geçen satırı göster.",
+      "acceptedCommands": ["restic ls 57d8c2ab /var/backups/db | grep db-2026-05-12", "restic ls 57d8c2ab /var/backups/db | grep -F 'db-2026-05-12'"],
+      "expectedOutput": "/var/backups/db/db-2026-05-12_030000.sql.gz",
+      "hint": "restic ls komutundan sonra kimliği ve dizini gir, ardından | grep db-2026-05-12 ekle.",
+      "explanation": "03.00 damgalı dump uzak kopyanın dosya listesinde yer alıyor.",
+      "verification": "Güncel SQL arşivinin uzak kopyadaki tam yolunu buldun."
+    },
+    {
+      "type": "answer",
+      "question": "Dump adındaki başlangıç ile snapshot zamanı arasında kaç dakika var?",
+      "acceptedCommands": ["15", "15 dakika", "15 dk"],
+      "hint": "İki kayıt da UTC. Dosya adının sonundaki 030000, 03.00.00 anlamına gelir.",
+      "explanation": "İki iş 15 dakika arayla başlamış. Dump büyürse bu aralık yetmeyebilir. Uzak kopyayı başarılı dump sonrasında tetikle."
+    },
+    {
+      "question": "Restic depo kontrolüne veri paketlerinin %5'ini okuma testini ekle. Son satırı tail ile al.",
+      "acceptedCommands": ["restic check --read-data-subset=5% | tail -n 1", "restic check --read-data-subset 5% | tail -1"],
+      "expectedOutput": "no errors were found",
+      "hint": "restic check --read-data-subset=5% çıktısını tail -n 1 ile süz.",
+      "explanation": "Örneklenen paketler testi geçti. Otomasyonda tüm çıktı ve çıkış kodunu koru. Örneklem kalan verinin okunabilirliğini kanıtlamaz.",
+      "verification": "Depo kontrolü ile tam geri yükleme testinin farkını öğrendin."
+    }
+  ],
+  "verification": "Ayrı kurtarma ortamında restic restore 57d8c2ab --target /srv/dr/empty komutunu yalnız boş ve korumalı hedefle kullan. Ardından gzip -t /srv/dr/empty/var/backups/db/db-2026-05-12_030000.sql.gz ve izole SQL yükleme testini tamamla.",
+  "quiz": {
+    "question": "Eski snapshot'ların temizliği hangi ortamdan yürütülmeli?",
+    "choices": ["Web uygulamasının hesabından", "Her gece web sunucusundaki backup işinden", "Ayrı yetkilendirilmiş yönetim ortamından"],
+    "correct": 2,
+    "explanation": "Sunucunun ele geçirilmesi halinde geçmiş kopyaları korumak için silme yetkisini ayrı tut."
+  }
+}

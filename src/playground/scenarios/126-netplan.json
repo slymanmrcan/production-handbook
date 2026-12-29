@@ -1,0 +1,56 @@
+{
+  "id": "netplan-route",
+  "title": "Netplan ayarını etkin ağ yoluyla karşılaştırma",
+  "description": "web-01 için statik ağ tanımı hazırlanmış. Teslim kaydında ens18, 192.0.2.10/24 ve ağ geçidi 192.0.2.1 yazıyor. Bağlantıyı kesmeden yapılandırmayı ve çekirdeğin kullandığı yolu doğrula.",
+  "category": "Ağ ve DNS",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["how-to/network-baseline", "reference/commands/network", "checklists/server-first-setup", "how-to/cloud-init"],
+  "steps": [
+    {
+      "question": "ip ile yalnızca ens18 üzerindeki IPv4 adreslerini kısa biçimde göster.",
+      "acceptedCommands": ["ip -br -4 addr show ens18", "ip -4 -br addr show ens18", "ip -br -4 a show dev ens18", "ip -4 -br address show dev ens18"],
+      "expectedOutput": "ens18            UP             192.0.2.10/24",
+      "hint": "ip için -br ve -4 seçenekleriyle addr show ens18 kullan.",
+      "explanation": "Arayüz UP ve beklenen IPv4 adresini taşıyor. Statik tanımın da aynı bilgiyi taşıdığını kontrol et.",
+      "verification": "Etkin arayüzü, IPv4 adresini ve ağ maskesini okudun."
+    },
+    {
+      "question": "Netplan üzerinden yalnız ethernets.ens18 için birleştirilmiş ayarı oku.",
+      "acceptedCommands": ["sudo netplan get ethernets.ens18", "sudo netplan get network.ethernets.ens18"],
+      "expectedOutput": "addresses:\n- 192.0.2.10/24\nnameservers:\n  addresses:\n  - 192.0.2.53\ndhcp4: false\nroutes:\n- to: default\n  via: 192.0.2.1",
+      "hint": "sudo netplan get ardından noktayla ayrılmış anahtarı yaz.",
+      "explanation": "Statik adres, DNS ve varsayılan rota aynı tanımda. Çekirdeğin etkin yönlendirme tablosu farklı olabilir.",
+      "verification": "Ayarı uygulamadan Netplan tanımını inceledin."
+    },
+    {
+      "question": "IPv4 yönlendirme tablosunda yalnızca varsayılan rotayı göster.",
+      "acceptedCommands": ["ip -4 route show default", "ip -4 route list default", "ip route show default", "ip route | grep default"],
+      "expectedOutput": "default via 192.0.2.1 dev ens18 proto static",
+      "hint": "ip -4 route show ile default hedefini seç.",
+      "explanation": "Varsayılan rota statik tanımla uyumlu. Belirli bir hedef için daha özel bir rota seçilebilir.",
+      "verification": "Etkin varsayılan ağ geçidini kontrol ettin."
+    },
+    {
+      "question": "Paket göndermeden çekirdeğin 198.51.100.20 için seçeceği rotayı sorgula.",
+      "acceptedCommands": ["ip route get 198.51.100.20", "ip -4 route get 198.51.100.20", "ip r get 198.51.100.20"],
+      "expectedOutput": "198.51.100.20 via 192.0.2.1 dev ens18 src 192.0.2.10 uid 1000\n    cache",
+      "hint": "ip route get ardından hedef IPv4 adresini yaz.",
+      "explanation": "Çıktıda via sonraki ağ geçidini, dev arayüzü, src seçilen kaynak adresini gösterir.",
+      "verification": "Belirli bir hedef için geçerli rota kararını aldın."
+    },
+    {
+      "type": "answer",
+      "question": "Adres çevirisi uygulanmadan önce bu bağlantının kaynak IPv4 adresi hangisi?",
+      "acceptedCommands": ["192.0.2.10", "src 192.0.2.10"],
+      "hint": "Son çıktıda src sonrasındaki değeri oku.",
+      "explanation": "192.0.2.10 arayüze atanmış kaynak adresi. Rota seçimi doğru olsa da karşıdan yanıt alınacağını ayrıca sınamalısın."
+    }
+  ],
+  "verification": "ip -br -4 addr show ens18 ve ip route get 198.51.100.20 sonuçlarını teslim kaydıyla karşılaştır. resolvectl dns ens18 ile 192.0.2.53 adresini doğrula. Yetkili test hizmetine uygulama düzeyinde erişimi sına.",
+  "quiz": {
+    "question": "Statik IP yeniden açılıştan sonra değişiyorsa ilk olarak neyi incelersin?",
+    "choices": ["Disk doluluk oranını", "Nginx erişim günlüğünü", "Cloud-init tarafından oluşturulan dosyaları ve diğer Netplan tanımlarını"],
+    "correct": 2,
+    "explanation": "Birden çok kaynak aynı arayüzü tanımlayabilir. Önce yapılandırmayı hangi bileşenin yönettiğini belirle."
+  }
+}

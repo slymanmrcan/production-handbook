@@ -1,0 +1,57 @@
+{
+  "id": "cloud-budget-review",
+  "title": "Bütçe alarmından sonra sahipsiz kaynakları ayırma",
+  "description": "Eğitim projesi aylık bütçenin %80 inceleme eşiğini geçti. Aynı günün normalize edilmiş maliyet, disk ve adres envanterleri elinde. Silme işlemi yapmadan hangi kaynaklar için sahiplik araştırması gerektiğini belirle.",
+  "category": "Bulut",
+  "difficulty": "Başlangıç",
+  "directory": "/srv/finops/lab",
+  "relatedGuide": ["cloud/shared/cost-guardrails", "cloud/shared", "cloud/google/networking", "cloud/aws/storage"],
+  "steps": [
+    {
+      "question": "budget.json içindeki spent değerini limit değerine bölüp 100 ile çarparak kullanım yüzdesini jq ile hesapla.",
+      "acceptedCommands": ["jq '.spent / .limit * 100' budget.json", "jq '100 * .spent / .limit' budget.json", "jq '(.spent / .limit) * 100' budget.json"],
+      "expectedOutput": "85",
+      "hint": "jq içinde .spent / .limit * 100 ifadesini tek tırnak içine al.",
+      "explanation": "Bütçenin %85’i kullanılmış. İnceleme eşiği aşılmış ancak hangi kaynağın maliyeti artırdığı henüz belli değil.",
+      "verification": "Fatura özetini aylık bütçe eşiğiyle karşılaştırdın."
+    },
+    {
+      "question": "disks.tsv dosyasında ikinci sütunu detached olan kayıtları awk ile getir. Sütunlar ad, durum, GiB ve sahip.",
+      "acceptedCommands": ["awk '$2 == \"detached\"' disks.tsv", "awk '$2==\"detached\"' disks.tsv"],
+      "expectedOutput": "restore-copy\tdetached\t100\tdr-team\nold-build\tdetached\t250\t-",
+      "hint": "awk içinde $2 değerini çift tırnak içindeki detached ile karşılaştır.",
+      "explanation": "İki disk de bağlı değil. restore-copy için ekip belli, old-build kaydında sahip alanı boş.",
+      "verification": "Bağlı olmayan diskleri sahiplik bilgisiyle çıkardın."
+    },
+    {
+      "question": "addresses.tsv içinden RESERVED geçen satırları grep ile seç. Son sütun sahip bilgisini içeriyor.",
+      "acceptedCommands": ["grep RESERVED addresses.tsv", "grep -F 'RESERVED' addresses.tsv", "grep -w RESERVED addresses.tsv"],
+      "expectedOutput": "lab-edge-ip\tRESERVED\tnetwork-team",
+      "hint": "grep ardından büyük harflerle RESERVED ve dosya adını yaz.",
+      "explanation": "Ayrılmış bir adres yaklaşan geçiş için tutuluyor olabilir. Değişiklik takvimini kontrol et.",
+      "verification": "Ayrılmış adresi sorumlu ekiple eşleştirdin."
+    },
+    {
+      "question": "changes.tsv içinde restore-copy, old-build veya lab-edge-ip geçen kayıtları tek bir grep -E ile getir.",
+      "acceptedCommands": ["grep -E 'restore-copy|old-build|lab-edge-ip' changes.tsv", "grep -E 'old-build|restore-copy|lab-edge-ip' changes.tsv", "grep -E 'lab-edge-ip|restore-copy|old-build' changes.tsv"],
+      "expectedOutput": "DR-7\trestore-copy\tkeep-until-drill\nNET-4\tlab-edge-ip\tplanned-cutover",
+      "hint": "Üç adı | ile aynı kalıpta birleştir ve tek tırnak kullan.",
+      "explanation": "Tatbikat diski ve adres için kayıt var. Geriye bir sahipsiz disk kalıyor.",
+      "verification": "Kaynakları aktif değişiklik ve saklama gerekçeleriyle karşılaştırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Hangi diskin hem sahibi hem de saklama gerekçesi araştırılmalı?",
+      "acceptedCommands": ["old-build"],
+      "hint": "Sahibi - görünen ve takvimde geçmeyen kaynağı bul.",
+      "explanation": "old-build inceleme adayı. Sahip, yedek, bağımlılıklar ve saklama yükümlülüğü doğrulanmadan silme kararı verme."
+    }
+  ],
+  "verification": "grep -F old-build disks.tsv ile güncel kaydı takip et. Sağlayıcı konsolunda kaynak kimliğini, gerçek ücret kalemini, kota kullanımını ve bütçe alarmının doğru ekibe ulaştığını doğrula.",
+  "quiz": {
+    "question": "Bir disk detached durumundaysa hangi sonuca ulaşabilirsin?",
+    "choices": ["Silme onayı verilmiş", "Yedeği doğrulanmış", "Envanter alındığında bir VM’ye bağlı görünmüyor"],
+    "correct": 2,
+    "explanation": "Bağlantı durumu, iş değeri veya saklama zorunluluğu hakkında tek başına karar verdirmez."
+  }
+}

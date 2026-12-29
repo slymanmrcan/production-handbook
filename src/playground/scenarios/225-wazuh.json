@@ -1,0 +1,56 @@
+{
+  "id": "wazuh-agent-delivery",
+  "title": "Wazuh ajanı çalışırken veri akışının kesilmesini inceleme",
+  "description": "Merkezde web-01 için son olay 14.03 UTC'de göründü. Wazuh ajanı güvenlik ağı üzerinden manager.lab.internal adresindeki yöneticiye bağlanmalı. Planlı DNS geçişinden sonra ajanın durumunu kontrol et.",
+  "category": "Güvenlik",
+  "difficulty": "Orta",
+  "relatedGuide": ["security/advanced-tools", "security/monitoring", "runbooks/dns-issues"],
+  "steps": [
+    {
+      "question": "wazuh-agent systemd biriminin aktif olup olmadığını öğren.",
+      "acceptedCommands": ["systemctl is-active wazuh-agent", "systemctl is-active wazuh-agent.service"],
+      "expectedOutput": "active",
+      "hint": "systemctl is-active ardından birim adını gir.",
+      "explanation": "Servis ayakta. Bağlantı durumunu ajanın kendi istatistik dosyasından oku.",
+      "verification": "Ajan servisinin çalıştığını doğruladın."
+    },
+    {
+      "question": "sudo grep ile /var/ossec/var/run/wazuh-agentd.state içinden status= satırını oku.",
+      "acceptedCommands": ["sudo grep '^status=' /var/ossec/var/run/wazuh-agentd.state", "sudo grep ^status /var/ossec/var/run/wazuh-agentd.state", "sudo grep 'status=' /var/ossec/var/run/wazuh-agentd.state"],
+      "expectedOutput": "status='disconnected'",
+      "hint": "Satır başlangıcını ^ ile işaretle.",
+      "explanation": "Ajan yöneticiyle bağlantısını kaybetmiş. Merkezdeki sessizlik yeni olay olmadığı anlamına gelmeyebilir.",
+      "verification": "Ajanın bağlantı kaybını istatistik dosyasında gördün."
+    },
+    {
+      "question": "Yönetici hedefini görmek için /var/ossec/etc/ossec.conf içinden yalnızca <address> satırını sudo grep ile al.",
+      "acceptedCommands": ["sudo grep '<address>' /var/ossec/etc/ossec.conf", "sudo grep -F '<address>' /var/ossec/etc/ossec.conf"],
+      "expectedOutput": "      <address>manager.lab.internal</address>",
+      "hint": "Açılış etiketini tek tırnak içine al.",
+      "explanation": "Hedef ad beklenen değerle uyuşuyor. Sunucunun bu adı hangi adrese çözdüğünü denetle.",
+      "verification": "Yönetici hedefini diğer yapılandırma alanlarını açmadan kontrol ettin."
+    },
+    {
+      "question": "getent hosts ile yönetici adını çöz. Geçiş kaydında yeni adres 10.40.0.12.",
+      "acceptedCommands": ["getent hosts manager.lab.internal", "getent hosts 'manager.lab.internal'"],
+      "expectedOutput": "10.40.0.8       manager.lab.internal",
+      "hint": "getent hosts komutuna yapılandırmadaki tam adı ekle.",
+      "explanation": "Sistem eski IP'yi döndürüyor. Yerel hosts dosyasını, önbelleği ve iç DNS yanıtını karşılaştır.",
+      "verification": "Etkin ad çözümlemesini değişiklik kaydıyla karşılaştırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Geçişten sonra yönetici adının çözülmesi gereken IPv4 adresi hangisi?",
+      "acceptedCommands": ["10.40.0.12"],
+      "hint": "Geçiş kaydındaki yeni IP'yi kullan.",
+      "explanation": "Yeni hedef 10.40.0.12. İsim düzelse bile veri iletiminin geri geldiğini merkezden doğrula."
+    }
+  ],
+  "verification": "getent hosts manager.lab.internal ile yeni IP'yi, sudo grep ^status /var/ossec/var/run/wazuh-agentd.state ile connected durumunu doğrula. Merkezde web-01 için yeni test olayını ve kesinti aralığındaki eksikleri kontrol et.",
+  "quiz": {
+    "question": "Ajanın active görünmesi neyi doğrular?",
+    "choices": ["Bütün alarmların ulaştığını", "Yerel systemd biriminin etkin olduğunu", "DNS kayıtlarının güncel olduğunu"],
+    "correct": 1,
+    "explanation": "Uçtan uca teslim için yönetici bağlantısını ve merkezi olay akışını ayrıca gözlemle."
+  }
+}

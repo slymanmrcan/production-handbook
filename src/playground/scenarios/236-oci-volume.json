@@ -1,0 +1,57 @@
+{
+  "id": "oci-volume-size",
+  "title": "OCI Block Volume büyütmesinde eksik katmanı bulma",
+  "description": "Oracle Cloud üzerinde /mnt/data için 100 GB kapasite onaylandı. Disk doğrudan ext4 kullanıyor. VM’de yetkili salt okunur OCI erişimi var. VOLUME_ID ve INSTANCE_ID hazır. Dosya sisteminde değişiklik yapmadan mevcut durumu incele.",
+  "category": "Bulut",
+  "difficulty": "Orta",
+  "relatedGuide": ["cloud/oracle/storage", "cloud/oracle/cli", "how-to/storage-lvm"],
+  "steps": [
+    {
+      "question": "oci bv volume get ile VOLUME_ID için size-in-gbs alanını jq ile göster.",
+      "acceptedCommands": ["oci bv volume get --volume-id \"$VOLUME_ID\" | jq '.data[\"size-in-gbs\"]'", "oci bv volume get --volume-id \"$VOLUME_ID\" | jq '.data.\"size-in-gbs\"'"],
+      "expectedOutput": "100",
+      "hint": "--volume-id \"$VOLUME_ID\" ardından | jq '.data[\"size-in-gbs\"]' kullan.",
+      "explanation": "OCI tarafı yeni kapasiteyi bildiriyor. Diskin hangi makineye bağlı olduğunu kontrol et.",
+      "verification": "Sağlayıcı tarafındaki yeni kapasiteyi okudun."
+    },
+    {
+      "question": "Önceden kaydedilmiş attachment.json dosyasında instance-id değerinin INSTANCE_ID ile eşitliğini ve lifecycle-state değerini jq -r ile sırayla göster.",
+      "acceptedCommands": ["jq -r --arg id \"$INSTANCE_ID\" '.data | (.[\"instance-id\"] == $id), .[\"lifecycle-state\"]' attachment.json", "jq -r --arg id \"$INSTANCE_ID\" '.data | (.\"instance-id\" == $id), .\"lifecycle-state\"' attachment.json"],
+      "expectedOutput": "true\nATTACHED",
+      "hint": "jq -r --arg id \"$INSTANCE_ID\" ile '.data | (.[\"instance-id\"] == $id), .[\"lifecycle-state\"]' filtresini kullan.",
+      "explanation": "Ekip bu volume için güncel bağlantı kaydını dışa aktarmış. Hedef VM doğru ve bağlantı kurulmuş.",
+      "verification": "Bağlantı kaydındaki VM kimliğiyle durumunu kontrol ettin."
+    },
+    {
+      "question": "findmnt ile /mnt/data bağlama noktasının kaynak aygıtını ve dosya sistemi türünü başlıksız yazdır.",
+      "acceptedCommands": ["findmnt -n -o SOURCE,FSTYPE -M /mnt/data", "findmnt -no SOURCE,FSTYPE /mnt/data", "findmnt --noheadings --output SOURCE,FSTYPE --mountpoint /mnt/data"],
+      "expectedOutput": "/dev/sdb ext4",
+      "hint": "findmnt -n -o SOURCE,FSTYPE ardından -M /mnt/data kullan.",
+      "explanation": "Bu oturumda hedef /dev/sdb. Aygıt adı sonraki açılışta değişebilir.",
+      "verification": "Dosya sisteminin o anda kullandığı blok aygıtını belirledin."
+    },
+    {
+      "question": "lsblk ile bu aygıtın tür ve kapasitesini başlıksız göster. Ardından df -h ile /mnt/data kullanımını al.",
+      "acceptedCommands": ["lsblk -no TYPE,SIZE /dev/sdb && df -h /mnt/data", "lsblk -n -o TYPE,SIZE /dev/sdb && df -h /mnt/data"],
+      "table": true,
+      "expectedOutput": "disk 100G\nFilesystem      Size  Used Avail Use% Mounted on\n/dev/sdb         49G   38G  8.6G  82% /mnt/data",
+      "hint": "lsblk -no TYPE,SIZE aygıt sorgusunu && ile df -h /mnt/data komutuna bağla.",
+      "explanation": "Linux 100G diski görüyor. ext4 ise hâlâ eski kapasiteye yakın. Bu örnekte arada bölüm veya LVM katmanı yok.",
+      "verification": "Blok kapasitesini dosya sistemiyle karşılaştırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Büyütme planında sırada hangi dosya sistemi var?",
+      "acceptedCommands": ["ext4", "ext4 dosya sistemi"],
+      "hint": "findmnt çıktısının ikinci alanı.",
+      "explanation": "Önce yedeği ve aygıt kimliğini doğrula. Ardından ext4 genişletmesini bakım sürecine al. Biçimlendirme mevcut veriyi yok eder."
+    }
+  ],
+  "verification": "Onaylı kapasite işleminden sonra findmnt -M /mnt/data ve df -hT /mnt/data ile aynı dosya sisteminin genişlediğini doğrula. Kalıcı bağlama için UUID değerini sudo blkid ile karşılaştır.",
+  "quiz": {
+    "question": "Bu diskte neden bölüm genişletme adımı planlanmadı?",
+    "choices": ["Tüm bulut diskleri otomatik genişler", "ext4 doğrudan disk üzerinde", "df yalnızca boş alanı ölçer"],
+    "correct": 1,
+    "explanation": "Bağlı kaynak /dev/sdb ve lsblk çıktısında alt bölüm yok. Bölümlü bir aygıt farklı işlem sırası gerektirir."
+  }
+}

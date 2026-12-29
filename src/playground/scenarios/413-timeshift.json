@@ -1,0 +1,57 @@
+{
+  "id": "timeshift-preflight",
+  "title": "Çekirdek güncellemesi öncesi Timeshift kontrolü",
+  "description": "12 Mayıs bakımından önce sistem geri dönüş noktasını kontrol et. Timeshift önceden yapılandırıldı. Ekibin kuralı bugüne ait bir sistem görüntüsü ve ayrı, test edilmiş bir veritabanı yedeği gerektiriyor.",
+  "category": "Yedekleme ve kurtarma",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["how-to/snapshots", "how-to/package-management", "how-to/backups"],
+  "steps": [
+    {
+      "question": "Kök dizinin dosya sistemi türünü findmnt ile başlıksız göster.",
+      "acceptedCommands": ["findmnt -n -o FSTYPE /", "findmnt -no FSTYPE /", "findmnt --noheadings --output FSTYPE /"],
+      "expectedOutput": "ext4",
+      "hint": "findmnt -n ile başlığı kaldır ve -o FSTYPE ile türü seç.",
+      "explanation": "Kök dosya sistemi ext4. Timeshift'in Btrfs alt birimi gerektiren modu bu kök için uygun olmaz.",
+      "verification": "Kök dosya sisteminin türünü saptadın."
+    },
+    {
+      "type": "answer",
+      "question": "Bu sistemde hangi Timeshift modunu beklersin?",
+      "acceptedCommands": ["RSYNC", "rsync modu"],
+      "hint": "Dosya kopyalamaya dayanan modu seç.",
+      "explanation": "RSYNC modu ext4 üzerinde kullanılabilir. Hedef diskin yazılabilir alanını kontrol et."
+    },
+    {
+      "question": "Görüntü diski /mnt/snap için df ile türü ve boyutları okunabilir birimlerde göster.",
+      "acceptedCommands": ["df -Th /mnt/snap", "df -hT /mnt/snap", "df -T -h /mnt/snap"],
+      "table": true,
+      "expectedOutput": "Filesystem     Type  Size  Used Avail Use% Mounted on\n/dev/vdb1      ext4   80G   20G   56G  27% /mnt/snap",
+      "hint": "df için -T ve -h seçeneklerini birleştir.",
+      "explanation": "Görüntü hedefi /dev/vdb1 ve kullanılabilir alan 56 GiB. Yeni kopya planlarken değişen veri miktarını hesaba kat.",
+      "verification": "Görüntü diskinin bağlantı noktasını ve boş alanını inceledin."
+    },
+    {
+      "question": "sudo timeshift --list çıktısında yalnız 2026-05-12 tarihli satırı göster.",
+      "acceptedCommands": ["sudo timeshift --list | grep 2026-05-12", "sudo timeshift --list | grep -F '2026-05-12'"],
+      "expectedOutput": "0    >  2026-05-12_01-15-00  O    Kernel bakımı öncesi",
+      "hint": "Listeyi | grep 2026-05-12 ile süz.",
+      "explanation": "Bakım öncesi görüntü listede. Timeshift yapılandırmasındaki hariç tutulan dizinler ve kullanıcı verileri için ayrıca yedek gerekir.",
+      "verification": "Güne ait geri dönüş noktasını belirledin."
+    },
+    {
+      "question": "Ayrı veritabanı denemesinin son sonucunu /var/log/dr-verify.log dosyasının son satırından oku.",
+      "acceptedCommands": ["sudo tail -n 1 /var/log/dr-verify.log", "sudo tail -1 /var/log/dr-verify.log"],
+      "expectedOutput": "2026-05-12T02:20:00Z backup=db-2026-05-12_020000.sql.gz target=staging restore=PASS orders_check=PASS",
+      "hint": "sudo tail komutuna -n 1 ve tam dosya yolunu ekle.",
+      "explanation": "Aynı gün alınmış veritabanı yedeği ayrı bir ortamda yüklenmiş ve sipariş kontrolü geçmiş.",
+      "verification": "Sistem görüntüsünün yanında veri kurtarma kanıtı da buldun."
+    }
+  ],
+  "verification": "sudo timeshift --list çıktısında hedef aygıtı, modu ve görüntü tarihini karşılaştır. Bakım öncesinde bağımsız kurtarma ortamına erişimi ve gerektiğinde sağlayıcı görüntüsünü de doğrula.",
+  "quiz": {
+    "question": "Görüntü listede göründüğü halde hangi kontrol eksik kalabilir?",
+    "choices": ["Sunucunun ext4 kullanması", "Görüntüden izole bir sistemin gerçekten açılabilmesi", "Görüntünün yorum alanı"],
+    "correct": 1,
+    "explanation": "Listeleme yalnızca görüntünün bulunduğunu gösterir. Çalışabilirliği kontrollü geri yükleme provasıyla ölç."
+  }
+}

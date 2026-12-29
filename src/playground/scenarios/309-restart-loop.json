@@ -1,0 +1,56 @@
+{
+  "id": "docker-restart-loop",
+  "title": "Yeniden başlatma döngüsünde ilk hatayı yakala",
+  "description": "PDF işçisi son yayından beri birkaç saniyede bir kapanıyor. Döngüye müdahale etmeden çıkış durumunu ve gerekli ayar dosyasını incele.",
+  "category": "Docker",
+  "difficulty": "Orta",
+  "relatedGuide": ["reference/commands/docker", "how-to/docker-compose", "runbooks/service-down", "runbooks/config-deploy-fail"],
+  "steps": [
+    {
+      "question": "pdf-worker için durum ve yeniden başlama sayısını inspect ile yan yana göster.",
+      "acceptedCommands": ["docker inspect -f '{{.State.Status}} {{.RestartCount}}' pdf-worker", "docker inspect --format '{{.State.Status}} {{.RestartCount}}' pdf-worker"],
+      "expectedOutput": "restarting 9",
+      "hint": "Şablon alanları .State.Status ve .RestartCount.",
+      "explanation": "Motor kapanan süreci yeniden başlatıyor. Son çıkışın nedenini ayır.",
+      "verification": "Yeniden başlatma döngüsünü sayıyla doğruladın."
+    },
+    {
+      "question": "Son çıkış kodunu ve OOMKilled işaretini göster.",
+      "acceptedCommands": ["docker inspect -f '{{.State.ExitCode}} {{.State.OOMKilled}}' pdf-worker", "docker inspect --format '{{.State.ExitCode}} {{.State.OOMKilled}}' pdf-worker"],
+      "expectedOutput": "78 false",
+      "hint": "İki alan da .State altında. Önce ExitCode yaz.",
+      "explanation": "Docker bu çıkış için OOM işaretlememiş. 78 kodunun burada ne ifade ettiğini uygulama günlüğünden öğren.",
+      "verification": "Çıkış kodu ile bellek sonlandırma bilgisini ayırdın."
+    },
+    {
+      "question": "Son iki kayıt satırını oku.",
+      "acceptedCommands": ["docker logs --tail 2 pdf-worker", "docker logs --tail=2 pdf-worker", "docker logs -n 2 pdf-worker"],
+      "expectedOutput": "12:04:11 ERROR config /etc/pdf/render.toml: no such file or directory\n12:04:37 ERROR config /etc/pdf/render.toml: no such file or directory",
+      "hint": "docker logs komutunda --tail 2 kullan.",
+      "explanation": "Ardışık iki deneme de aynı dosyayı açamamış.",
+      "verification": "Tekrarlanan hatayı belirli bir dosyayla eşleştirdin."
+    },
+    {
+      "question": "Konteynerdeki tüm bağlama hedeflerini satır satır yazdır.",
+      "acceptedCommands": ["docker inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' pdf-worker", "docker inspect --format '{{range .Mounts}}{{println .Destination}}{{end}}' pdf-worker"],
+      "expectedOutput": "/etc/pdf/renderer.toml\n/var/spool/pdf",
+      "hint": "docker inspect şablonu '{{range .Mounts}}{{println .Destination}}{{end}}' olsun.",
+      "explanation": "Yapılandırma dosyası bağlı fakat işçinin aradığı dosya adıyla karşılaştırman gerekiyor.",
+      "verification": "Bağlama hedeflerini dosya içeriğini açmadan inceledin."
+    },
+    {
+      "type": "answer",
+      "question": "Mevcut işçinin beklediği tam hedef yolu nedir?",
+      "acceptedCommands": ["/etc/pdf/render.toml"],
+      "hint": "Günlükteki ad ile bağlı renderer.toml arasındaki farka bak.",
+      "explanation": "Kaynak doğrulandıktan sonra Compose hedefi render.toml olmalı. Aynı konteyneri yeniden başlatmak bağlama tanımını düzeltmez."
+    }
+  ],
+  "verification": "Düzeltilen tanımı docker compose config --quiet ile doğrula. Onaylı dağıtım sonrası docker inspect -f '{{.RestartCount}}' pdf-worker değerinin artmadığını ve örnek PDF işinin bittiğini kontrol et.",
+  "quiz": {
+    "question": "Bu durumda hangi değişiklik kök nedeni giderir?",
+    "choices": ["RAM sınırını artırmak", "Bağlama hedefini işçinin beklediği yolla eşleştirmek", "Yeniden denemeyi sıklaştırmak"],
+    "correct": 1,
+    "explanation": "İşçi beklediği yolda yapılandırmayı bulamadan kapanıyor."
+  }
+}

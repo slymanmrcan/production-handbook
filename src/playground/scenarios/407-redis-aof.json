@@ -1,0 +1,57 @@
+{
+  "id": "redis-aof",
+  "title": "Redis AOF yazma alarmını doğrulama",
+  "description": "Redis yeniden başlatılmadan önce nöbetçi ekip kalıcılık alarmını anlamak istiyor. Yetkili redis-cli oturumu yerel production_redis örneğine bağlı.",
+  "category": "Veritabanı",
+  "difficulty": "İleri",
+  "relatedGuide": ["file-templates/redis", "recipes/redis", "runbooks/disk-full"],
+  "steps": [
+    {
+      "question": "INFO persistence içinden aof_enabled ve aof_last_write_status değerlerini seç.",
+      "acceptedCommands": ["redis-cli INFO persistence | grep -E 'aof_enabled|aof_last_write_status'", "redis-cli info persistence | grep -E 'aof_enabled|aof_last_write_status'"],
+      "expectedOutput": "aof_enabled:1\naof_last_write_status:err",
+      "hint": "redis-cli INFO persistence çıktısını grep -E ile süz.",
+      "explanation": "AOF etkin ancak son yazma denemesi hata vermiş. Bellekteki güncel veri diskte olmayabilir.",
+      "verification": "Kalıcılığın etkin olması ile başarılı yazmayı ayırdın."
+    },
+    {
+      "question": "production_redis günlüklerinden son iki satırı oku.",
+      "acceptedCommands": ["docker logs --tail 2 production_redis", "docker logs -n 2 production_redis", "docker logs --tail=2 production_redis"],
+      "expectedOutput": "1:M 12 May 2026 12:03:20.421 # Error writing to the AOF file: No space left on device\n1:M 12 May 2026 12:03:50.422 # Error writing to the AOF file: No space left on device",
+      "hint": "docker logs --tail ile satır sayısı ver.",
+      "explanation": "Aynı yazma hatası tekrarlanmış. /data dizininin hangi depolamayı kullandığını belirle.",
+      "verification": "AOF alarmını işletim sisteminin alan hatasıyla ilişkilendirdin."
+    },
+    {
+      "question": "Docker inspect ile her bağlamanın kaynak ve hedef yollarını satır satır göster.",
+      "acceptedCommands": ["docker inspect -f '{{range .Mounts}}{{println .Source .Destination}}{{end}}' production_redis", "docker inspect production_redis --format '{{range .Mounts}}{{println .Source .Destination}}{{end}}'"],
+      "expectedOutput": "/srv/cache/data /data\n/opt/redis/redis.conf /usr/local/etc/redis/redis.conf\n/opt/redis/secrets/acl /run/secrets/acl",
+      "hint": "Şablonda range .Mounts döngüsünde println .Source .Destination kullan ve end ile kapat.",
+      "explanation": "AOF dosyalarının bulunduğu /data bir host dizinine bağlı. Diğer iki bağlama ayar ve erişim dosyalarını taşıyor.",
+      "verification": "Veri yolunu host üzerindeki gerçek dizine kadar izledin."
+    },
+    {
+      "type": "answer",
+      "question": "Disk ölçümü için host üzerinde hangi tam dizin yolunu kullanırsın?",
+      "acceptedCommands": ["/srv/cache/data", "/srv/cache/data/"],
+      "hint": "Hedefi /data olan satırdaki ilk alanı oku.",
+      "explanation": "Konteyner yolu yerine host üzerindeki /srv/cache/data yoluyla doğru dosya sistemini bulabilirsin."
+    },
+    {
+      "question": "Bu yol için önce disk alanını okunur birimlerle, ardından inode kullanımını df ile kontrol et.",
+      "acceptedCommands": ["df -h /srv/cache/data && df -i /srv/cache/data", "df -h /srv/cache/data; df -i /srv/cache/data"],
+      "table": true,
+      "expectedOutput": "Filesystem      Size  Used Avail Use% Mounted on\n/dev/vdc1        20G   20G     0 100% /srv/cache\nFilesystem      Inodes IUsed   IFree IUse% Mounted on\n/dev/vdc1      1310720 65536 1245184    5% /srv/cache",
+      "hint": "df -h ve df -i komutlarını aynı dizinle && üzerinden bağla.",
+      "explanation": "Inode payı bol ancak yazılabilir alan kalmamış. Yazma trafiğini kontrol altına alıp kapasite artışını planla. AOF dosyalarını silmek veri kaybettirebilir.",
+      "verification": "Alan tükenmesi ile inode tükenmesini ayırdın."
+    }
+  ],
+  "verification": "Kapasite sağlandıktan sonra df -h /srv/cache/data ve redis-cli INFO persistence | grep aof_last_write_status ile boş alanı ve ok durumunu doğrula. İzole ortamda kurtarma testi yap.",
+  "quiz": {
+    "question": "Bu durumda neden doğrudan restart risklidir?",
+    "choices": ["Son değişiklikler yalnız bellekte olabilir", "Restart diski genişletir", "Restart inode sayısını azaltır"],
+    "correct": 0,
+    "explanation": "Başarısız AOF yazıları sonrası kalıcı kayıt bellekteki durumun gerisinde kalabilir."
+  }
+}

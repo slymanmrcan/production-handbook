@@ -1,0 +1,56 @@
+{
+  "id": "service-override",
+  "title": "Servisin yeniden başlama kuralını izleme",
+  "description": "Paketin catalog.service dosyası Restart=on-failure içeriyor. Bakım sırasında ana süreç başarıyla çıkmasına rağmen tekrar başlamış. Kaynak dosya ve etkin ayarı karşılaştır.",
+  "category": "systemd",
+  "difficulty": "Orta",
+  "relatedGuide": ["file-templates/systemd", "how-to/systemd-service", "reference/commands/system", "runbooks/service-down"],
+  "steps": [
+    {
+      "question": "systemctl show ile catalog biriminin yalnız Restart değerini görüntüle.",
+      "acceptedCommands": ["systemctl show catalog -p Restart --value", "systemctl show -p Restart --value catalog.service", "systemctl show catalog.service -p Restart --value"],
+      "expectedOutput": "always",
+      "hint": "Birimden sonra -p Restart --value kullan.",
+      "explanation": "Yüklü politika temiz bir çıkıştan sonra da tekrar başlatmayı öngörüyor. Birim dosyasının dışındaki ayarları araştır.",
+      "verification": "Yöneticinin kullandığı Restart değerini okudun."
+    },
+    {
+      "question": "systemctl show ile catalog için ek yapılandırma yollarını DropInPaths alanından yalnız değer olarak al.",
+      "acceptedCommands": ["systemctl show catalog -p DropInPaths --value", "systemctl show -p DropInPaths --value catalog", "systemctl show catalog.service -p DropInPaths --value"],
+      "expectedOutput": "/etc/systemd/system/catalog.service.d/restart.conf",
+      "hint": "Önceki sorgudaki Restart alanını DropInPaths ile değiştir.",
+      "explanation": "Bu dosya paketle gelen ana birimi değiştirmeden yerel bir politika tanımlar.",
+      "verification": "İlgili yerel ek dosyanın kaynağını belirledin."
+    },
+    {
+      "question": "systemctl cat ile catalog tanımlarını oku ve grep ile sadece Restart= satırlarını listele.",
+      "acceptedCommands": ["systemctl cat catalog | grep '^Restart='", "systemctl cat catalog.service | grep '^Restart='", "systemctl cat catalog | grep Restart="],
+      "expectedOutput": "Restart=on-failure\nRestart=always",
+      "hint": "systemctl cat catalog çıktısını grep '^Restart=' ile süz.",
+      "explanation": "Bu tek değerli seçenek için son tanım öncekini değiştiriyor. Yüklü değer de son satırla uyumlu.",
+      "verification": "Ana dosya ve ek dosya arasındaki önceliği gözlemledin."
+    },
+    {
+      "question": "catalog için systemd’nin otomatik yeniden başlatma sayacını alan adıyla yazdır.",
+      "acceptedCommands": ["systemctl show catalog -p NRestarts", "systemctl show -p NRestarts catalog", "systemctl show catalog.service --property=NRestarts"],
+      "expectedOutput": "NRestarts=3",
+      "hint": "systemctl show içinde -p NRestarts kullan. --value ekleme.",
+      "explanation": "Sayaç üç otomatik yeniden başlatma gösteriyor. Başarı veya hata ayrımı için çıkış kayıtlarını da incelemelisin.",
+      "verification": "Otomatik yeniden başlatmaları saydın."
+    },
+    {
+      "type": "answer",
+      "question": "Temiz çıkıştan sonra yeniden çalışmaya yol açan etkin Restart değeri ne?",
+      "acceptedCommands": ["always", "Restart=always"],
+      "hint": "İlk sorgunun sonucuna bak.",
+      "explanation": "always normal çıkışları da kapsar. systemctl stop ile yöneticinin istediği durdurma ayrı bir durumdur."
+    }
+  ],
+  "verification": "journalctl -u catalog -b ile önceki çıkışları incele. Onaylı düzeltme sonrası systemd-analyze verify catalog.service ve sudo systemctl daemon-reload ardından systemctl show catalog -p Restart ile etkin değeri doğrula.",
+  "quiz": {
+    "question": "Paket güncellemesinde yerel kuralı korumak için nerede düzenleme yaparsın?",
+    "choices": ["Paketin /usr/lib altındaki ana dosyasında", "/etc/systemd/system/catalog.service.d/ altında", "Journal dosyasında"],
+    "correct": 1,
+    "explanation": "Yerel ek dosya paketle gelen ana tanımın üzerine uygulanır ve ayrı yönetilir."
+  }
+}

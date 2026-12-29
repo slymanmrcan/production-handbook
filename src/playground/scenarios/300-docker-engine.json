@@ -1,0 +1,65 @@
+{
+  "id": "docker-engine",
+  "title": "Docker kurulumunu teslim al",
+  "description": "web-01 için kurulum bitti. İlk yayına geçmeden önce yerel motoru, Compose eklentisini ve veri dizininin doğru diskte olduğunu kontrol et.",
+  "category": "Docker",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["how-to/docker", "getting-started/roadmap", "how-to/storage-lvm"],
+  "steps": [
+    {
+      "question": "Docker servisinin anlık durumunu tek sözcükle öğren.",
+      "acceptedCommands": ["systemctl is-active docker", "systemctl is-active docker.service"],
+      "expectedOutput": "active",
+      "hint": "systemctl is-active ile birim adını kullan.",
+      "explanation": "Yerel servis çalışıyor. Şimdi CLI üzerinden motorun yanıt verdiğini doğrula.",
+      "verification": "Docker servisinin çalışma durumunu kontrol ettin."
+    },
+    {
+      "question": "docker version ile yalnızca sunucudaki motor sürümünü yazdır.",
+      "acceptedCommands": ["docker version --format '{{.Server.Version}}'", "docker version -f '{{.Server.Version}}'"],
+      "expectedOutput": "28.5.1",
+      "hint": "--format şablonunda çift süslü parantez içinde .Server.Version kullan.",
+      "explanation": "Server alanı Docker daemon yanıtından gelir. İstemci sürümü farklı olabilir.",
+      "verification": "CLI ile motor arasındaki iletişimi sınadın."
+    },
+    {
+      "question": "Compose eklentisinin sürümünü göster.",
+      "acceptedCommands": ["docker compose version", "docker compose version --short"],
+      "expectedOutput": "Docker Compose version v2.40.3",
+      "outputByCommand": {"docker compose version --short": "2.40.3"},
+      "hint": "docker compose altında version alt komutunu çağır.",
+      "explanation": "Compose v2 eklentisi bu oturumda kullanılabiliyor.",
+      "verification": "Motor ve Compose sürümlerini ayrı ayrı okudun."
+    },
+    {
+      "question": "docker info çıktısından sadece Docker Root Dir satırını süz.",
+      "acceptedCommands": ["docker info | grep 'Docker Root Dir'", "docker info | grep \"Docker Root Dir\""],
+      "expectedOutput": " Docker Root Dir: /mnt/blockvolume/docker-data",
+      "hint": "grep kalıbındaki boşlukları tırnakla koru.",
+      "explanation": "Yol ayarlanmış. Disk bağlı değilse aynı dizin kök dosya sisteminde kalabilir.",
+      "verification": "Etkin Docker veri yolunu buldun."
+    },
+    {
+      "question": "findmnt ile veri dizinini taşıyan cihazı ve bağlama noktasını başlıksız göster.",
+      "acceptedCommands": ["findmnt -n -o SOURCE,TARGET -T /mnt/blockvolume/docker-data", "findmnt -no SOURCE,TARGET -T /mnt/blockvolume/docker-data"],
+      "expectedOutput": "/dev/vdb1 /mnt/blockvolume",
+      "hint": "-T ile yolu, -n ile başlıksız görünümü, -o ile SOURCE,TARGET sütunlarını seç.",
+      "explanation": "Bu yol ayrı bir diskteki /mnt/blockvolume altında.",
+      "verification": "Veri dizininin gerçek bağlama noktasını doğruladın."
+    },
+    {
+      "type": "answer",
+      "question": "Bakım kaydına hangi cihaz yolunu yazarsın?",
+      "acceptedCommands": ["/dev/vdb1"],
+      "hint": "SOURCE sütununu oku.",
+      "explanation": "Yeniden başlatma sonrası aynı birimi UUID ile de eşleştir. Cihaz adı değişebilir."
+    }
+  ],
+  "verification": "Yeniden açılışta findmnt -T /mnt/blockvolume/docker-data ve docker info ile diski ve etkin yolu birlikte doğrula.",
+  "quiz": {
+    "question": "Docker Root Dir doğru ama findmnt hedefi / gösteriyor. İlk neyi araştırırsın?",
+    "choices": ["Compose proje adını", "Ek diskin bağlanıp bağlanmadığını", "İmaj etiketini"],
+    "correct": 1,
+    "explanation": "Ek disk bağlanmadan o yola yazılırsa kök bölümde yer tüketilir."
+  }
+}

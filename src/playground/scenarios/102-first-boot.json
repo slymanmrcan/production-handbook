@@ -1,0 +1,56 @@
+{
+  "id": "cloud-init-first-boot",
+  "title": "Cloud-init ilk açılışını doğrulama",
+  "description": "Sağlayıcı paneli web-01 için çalışıyor diyor. İlk açılışta deployer hesabı ve C.UTF-8 ortamı hazırlanmalı. Kurulumu tekrarlamadan sonucu değerlendir.",
+  "category": "Linux",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["how-to/cloud-init", "getting-started/roadmap", "how-to/base-os"],
+  "steps": [
+    {
+      "question": "Cloud-init’in kısa durumunu sorgula.",
+      "acceptedCommands": ["cloud-init status", "cloud-init status --wait"],
+      "expectedOutput": "status: done",
+      "hint": "cloud-init komutuna status ekle.",
+      "explanation": "İlk açılış işlemleri sona ermiş. İstenen ayarların oluştuğunu ayrıca sınayabilirsin.",
+      "verification": "Cloud-init durumunu sağlayıcının makine durumundan ayırdın."
+    },
+    {
+      "question": "İlk açılışın son aşaması olan cloud-final.service için sadece systemd Result değerini al.",
+      "acceptedCommands": ["systemctl show cloud-final.service -p Result --value", "systemctl show cloud-final -p Result --value", "systemctl show -p Result --value cloud-final.service"],
+      "expectedOutput": "success",
+      "hint": "systemctl show ile birimi seç ve -p Result --value ekle.",
+      "explanation": "Son aşama başarıyla bitmiş. Gizli veri içerebilen user-data dosyasını açmadan ilerleyebilirsin.",
+      "verification": "Son aşamanın başarı durumunu kontrol ettin."
+    },
+    {
+      "question": "deployer hesabının grup adlarını id ile listele.",
+      "acceptedCommands": ["id -nG deployer", "id -Gn deployer", "id --groups --name deployer"],
+      "expectedOutput": "deployer sudo",
+      "hint": "id için -G bütün grupları, -n grup adlarını verir.",
+      "explanation": "Bu ilk açılış şablonunda deployer, başlangıç yöneticisidir. Otomatik dağıtım için ayrı ve kısıtlı bir hesap kullan.",
+      "verification": "Başlangıç yöneticisinin grup üyeliklerini okudun."
+    },
+    {
+      "question": "Sistemin kalıcı dil ve karakter ayarını /etc/default/locale dosyasından oku.",
+      "acceptedCommands": ["cat /etc/default/locale", "head /etc/default/locale", "grep '^LANG=' /etc/default/locale"],
+      "expectedOutput": "LANG=C.UTF-8",
+      "hint": "Kısa dosyayı cat ile görüntüle.",
+      "explanation": "Bu dosyadaki varsayılan değer, açık oturumda bir ortam değişkeniyle geçersiz kılınmış olabilir.",
+      "verification": "Kalıcı locale ayarını şablonla karşılaştırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Yeni oturumda karşılaştıracağın LANG değerini yaz.",
+      "acceptedCommands": ["C.UTF-8", "LANG=C.UTF-8"],
+      "hint": "Eşittir işaretinin sağındaki ifadeyi al.",
+      "explanation": "C.UTF-8, UTF-8 karakterleri destekler ve komut çıktılarının dilini öngörülebilir tutar."
+    }
+  ],
+  "verification": "Yeni oturumda printenv LANG ile C.UTF-8 sonucunu ara. sudo -l -U deployer ile bu başlangıç hesabının gerçek sudo politikasını denetle.",
+  "quiz": {
+    "question": "İlk açılış beklenenden uzun sürerse en çok zaman alan aşamaları hangi komut gösterir?",
+    "choices": ["cloud-init clean", "cloud-init analyze blame", "hostnamectl --static"],
+    "correct": 1,
+    "explanation": "analyze blame aşama sürelerini listeler. clean durum kaydını değiştirdiği için teşhis amacıyla kullanılmaz."
+  }
+}

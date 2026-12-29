@@ -1,0 +1,56 @@
+{
+  "id": "lb-healthcheck-path",
+  "title": "Yük dengeleyicinin başarısız sağlık kontrolünü çöz",
+  "description": "Yeni web-01 hedefi rotasyon dışında. Yük dengeleyici HTTP üzerinden Host: api.example.com ile 200 bekliyor. Diğer hedefler trafik alırken web-01 üzerindeki Nginx kayıtlarından başlayarak hatayı bul.",
+  "category": "Trafik yönetimi",
+  "difficulty": "Orta",
+  "relatedGuide": ["runbooks/lb-healthcheck", "how-to/reverse-proxy", "runbooks/service-down"],
+  "steps": [
+    {
+      "question": "Nginx access.log içinde LB-Probe içeren son iki isteği getir.",
+      "acceptedCommands": ["sudo grep LB-Probe /var/log/nginx/access.log | tail -n 2", "sudo grep 'LB-Probe' /var/log/nginx/access.log | tail -2"],
+      "expectedOutput": "10.0.1.3 - - [12/May/2026:10:00:00 +0000] \"GET /health HTTP/1.1\" 404 0 \"-\" \"LB-Probe\"\n10.0.1.3 - - [12/May/2026:10:00:10 +0000] \"GET /health HTTP/1.1\" 404 0 \"-\" \"LB-Probe\"",
+      "hint": "sudo grep ile /var/log/nginx/access.log dosyasını süz, ardından tail -n 2 kullan.",
+      "explanation": "Problar on saniye arayla Nginx’e ulaşmış ve HTTP yanıtı almış. Sorun bağlantı kurulmadan önce oluşmuyor.",
+      "verification": "Sağlık isteğinin yolunu ve durum kodunu kayıtlardan çıkardın."
+    },
+    {
+      "question": "İsteği aynı Host başlığıyla 127.0.0.1 üzerinde tekrarla. GET yanıt gövdesini atıp yalnız HTTP kodunu yazdır.",
+      "acceptedCommands": ["curl -s -o /dev/null -w '%{http_code}' -H 'Host: api.example.com' http://127.0.0.1/health", "curl -s -H 'Host: api.example.com' -o /dev/null -w '%{http_code}' http://127.0.0.1/health"],
+      "expectedOutput": "404",
+      "hint": "curl -s -o /dev/null -w '%{http_code}' ardından -H 'Host: api.example.com' ve kayıttaki yolu kullan.",
+      "explanation": "Aynı hata yerelde tekrarlandı. Host başlığı doğru sanal sunucuyu seçiyor.",
+      "verification": "Yük dengeleyicinin GET isteğini yerelde yeniden ürettin."
+    },
+    {
+      "question": "Etkin api.conf içinde health geçen satırları bul.",
+      "acceptedCommands": ["grep health /etc/nginx/sites-enabled/api.conf", "grep 'health' /etc/nginx/sites-enabled/api.conf"],
+      "expectedOutput": "    location = /healthz {\n        proxy_pass http://127.0.0.1:4100/healthz;",
+      "hint": "grep ile /etc/nginx/sites-enabled/api.conf dosyasını oku.",
+      "explanation": "Eşitlik işareti tam yol eşleşmesi istiyor. Kontrol yolu tek karakter farkıyla kaçırılıyor.",
+      "verification": "Proxy kuralındaki tam eşleşmeyi saptadın."
+    },
+    {
+      "type": "answer",
+      "question": "Yük dengeleyici için hangi sağlık kontrolü yolunu önereceksin?",
+      "acceptedCommands": ["/healthz", "healthz"],
+      "hint": "location satırında eşitlikten sonraki yolu oku.",
+      "explanation": "Hedef /healthz olmalı. Beklenen yanıtı 404 kabul edecek şekilde genişletmek arızayı gizler."
+    },
+    {
+      "question": "Önerdiğin yola Host başlığını koruyarak isteği tekrarla. Yalnızca HTTP kodunu göster.",
+      "acceptedCommands": ["curl -s -o /dev/null -w '%{http_code}' -H 'Host: api.example.com' http://127.0.0.1/healthz", "curl -s -H 'Host: api.example.com' -o /dev/null -w '%{http_code}' http://127.0.0.1/healthz"],
+      "expectedOutput": "200",
+      "hint": "Önceki curl komutunu ↑ ile çağırıp sonuna z ekle.",
+      "explanation": "Yalnızca yol değiştiğinde beklenen 200 geldi. Onaylı değişiklikten sonra yük dengeleyicinin kendi ölçümünü de izle.",
+      "verification": "Yeni kontrol yolunu rotasyona almadan önce doğruladın."
+    }
+  ],
+  "verification": "sudo grep LB-Probe /var/log/nginx/access.log | tail -n 5 ile yeni yola gelen ardışık 200 yanıtlarını ve sağlayıcı panelinde healthy durumunu doğrula.",
+  "quiz": {
+    "question": "Yerelde doğru yolun 200 dönmesi neyi açık bırakır?",
+    "choices": ["Nginx’in HTTP yanıtlayabilmesini", "Yük dengeleyicinin yeni yolu kullanarak hedefi sağlıklı saymasını", "Yerel istekte kullanılan Host adını"],
+    "correct": 1,
+    "explanation": "Rotasyona dönüş için yük dengeleyicinin kendi kontrol eşiğini de geçmesi gerekir."
+  }
+}

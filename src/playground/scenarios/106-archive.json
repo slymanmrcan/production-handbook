@@ -1,0 +1,57 @@
+{
+  "id": "archive-review",
+  "title": "Yayın arşivini açmadan inceleme",
+  "description": "Yayın ekibi portal.tar.gz ve ayrı bir güvenilir kanaldan SHA256SUMS gönderdi. Paketi canlı dizine açmadan sürüm ve içerik kontrolü yap.",
+  "directory": "/srv/incoming",
+  "category": "Linux",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["reference/commands/file", "scripts/safety"],
+  "steps": [
+    {
+      "question": "sha256sum ile SHA256SUMS listesindeki özeti doğrula.",
+      "acceptedCommands": ["sha256sum -c SHA256SUMS", "sha256sum --check SHA256SUMS"],
+      "expectedOutput": "portal.tar.gz: OK",
+      "hint": "-c seçeneği denetlenecek özetleri dosyadan okur.",
+      "explanation": "Baytlar referansla eşleşiyor. Özetin güvenilir bir kaynaktan gelmesi bu yüzden önemli.",
+      "verification": "Aktarılan arşivi onaylı özetle karşılaştırdın."
+    },
+    {
+      "question": "gzip ile arşivin sıkıştırılmış veri akışını test et. Başarılıysa echo OK yazdır.",
+      "acceptedCommands": ["gzip -t portal.tar.gz && echo OK", "gzip --test portal.tar.gz && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "gzip -t sonrasında dosya yolu ve && echo OK yaz.",
+      "explanation": "Sıkıştırılmış veri okunabildi. Tar içindeki adları şimdi ayrıca denetle.",
+      "verification": "gzip bütünlük testini geçtin."
+    },
+    {
+      "question": "tar ile arşivdeki yolları diske çıkarmadan listele.",
+      "acceptedCommands": ["tar -tzf portal.tar.gz", "tar tzf portal.tar.gz", "tar -tf portal.tar.gz", "tar -ztf portal.tar.gz"],
+      "expectedOutput": "portal/\nportal/VERSION\nportal/public/\nportal/public/index.html\nportal/public/main.js",
+      "hint": "tar için -t listeleme, -z gzip, -f dosya seçer.",
+      "explanation": "Yolların hepsi portal altında. Listeleme mutlak veya üst dizine çıkan yolları fark etmeye yardım eder.",
+      "verification": "Arşivdeki dizin düzenini öğrendin."
+    },
+    {
+      "type": "answer",
+      "question": "Sürüm bilgisini taşıyan üyenin arşiv içindeki tam adı ne?",
+      "acceptedCommands": ["portal/VERSION"],
+      "hint": "Büyük harfle yazılmış dosya adını üst diziniyle birlikte oku.",
+      "explanation": "Arşiv üyesinin yolu çalışma dizinine değil, paketin kendi dizin düzenine göre seçilir."
+    },
+    {
+      "question": "Sadece bu üyenin içeriğini tar ile standart çıktıya yaz. Diske dosya oluşturma.",
+      "acceptedCommands": ["tar -xOzf portal.tar.gz portal/VERSION", "tar -xzOf portal.tar.gz portal/VERSION", "tar -xOf portal.tar.gz portal/VERSION", "tar -xzf portal.tar.gz -O portal/VERSION"],
+      "expectedOutput": "2.8.4",
+      "hint": "-x çıkarır, büyük -O hedefi standart çıktı yapar. -zf sonrasında arşiv yolunu ve üye adını yaz.",
+      "explanation": "Sürüm bilgisi canlı dosyalara dokunmadan okundu. Yayın kaydında da 2.8.4 olmalı.",
+      "verification": "Tek bir üyeyi standart çıktıya aldın."
+    }
+  ],
+  "verification": "tar -tvzf portal.tar.gz ile tür, boyut, izin ve bağlantı hedeflerini kontrol et. Onaylı sürümle uyumlu paketi önce izole test dizininde dene.",
+  "quiz": {
+    "question": "gzip -t başarılı, SHA256SUMS kontrolü başarısız. Ne yaparsın?",
+    "choices": ["Paket sağlam sayılır", "Yayını durdurup referansı ve paketi doğrularım", "VERSION adını değiştiririm"],
+    "correct": 1,
+    "explanation": "Farklı bir geçerli gzip dosyası da sıkıştırma testini geçebilir. Özet uyuşmazlığı çözülmeden paketi kullanma."
+  }
+}

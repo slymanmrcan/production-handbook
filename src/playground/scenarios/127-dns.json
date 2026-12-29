@@ -1,0 +1,56 @@
+{
+  "id": "dns-ttl",
+  "title": "DNS geçişinde eski A kaydının izini sürme",
+  "description": "Eğitim ağında api.example.com adresi 192.0.2.30’dan 192.0.2.45’e taşındı. web-01 üzerindeki uygulama hâlâ eski adrese gidiyor. Önbellekleri temizlemeden farkı incele.",
+  "category": "Ağ ve DNS",
+  "difficulty": "Orta",
+  "relatedGuide": ["runbooks/dns-issues", "how-to/network-baseline", "troubleshooting/network", "reference/commands/network"],
+  "steps": [
+    {
+      "question": "resolvectl ile ens18 arayüzü için tanımlanan DNS sunucusunu bul.",
+      "acceptedCommands": ["resolvectl dns ens18", "resolvectl dns 2"],
+      "expectedOutput": "Link 2 (ens18): 192.0.2.53",
+      "hint": "resolvectl için dns alt komutunun ardından arayüzü yaz.",
+      "explanation": "Bu sunucu iç ağın özyinelemeli çözümleyicisi. Yanıtını yetkili ad sunucusuyla karşılaştırabilirsin.",
+      "verification": "İstemcinin kullandığı DNS sunucusunu belirledin."
+    },
+    {
+      "question": "Bulduğun DNS sunucusuna dig ile api.example.com için A kaydını sor. Yalnızca yanıt bölümünü TTL ile göster.",
+      "acceptedCommands": ["dig @192.0.2.53 api.example.com A +noall +answer", "dig api.example.com A @192.0.2.53 +noall +answer", "dig @192.0.2.53 api.example.com +noall +answer"],
+      "expectedOutput": "api.example.com.  180  IN  A  192.0.2.30",
+      "hint": "dig @sunucu ad A sonrasına +noall +answer ekle.",
+      "explanation": "Çözümleyici eski adresi döndürüyor. TTL, bu yanıtta kalan süreyi saniye cinsinden bildirir.",
+      "verification": "Eski kaydı ve kalan TTL değerini saptadın."
+    },
+    {
+      "question": "Aynı adı yetkili sunucu 192.0.2.54 üzerinde özyineleme istemeden sorgula. Yalnızca A yanıt bölümünü göster.",
+      "acceptedCommands": ["dig @192.0.2.54 api.example.com A +norecurse +noall +answer", "dig @192.0.2.54 api.example.com A +noall +answer +norecurse", "dig +norecurse @192.0.2.54 api.example.com A +noall +answer"],
+      "expectedOutput": "api.example.com.  300  IN  A  192.0.2.45",
+      "hint": "Önceki dig sorgusunda sunucuyu değiştir, +norecurse ekle.",
+      "explanation": "Bu yetkili sunucu yeni adresi döndürüyor. İki yanıt arasındaki fark eski bir önbellek kaydıyla uyumlu.",
+      "verification": "Özyinelemeli sunucunun yanıtını yetkili kaynakla karşılaştırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Özyinelemeli çözümleyici eski kaydı döndürdüğü anda kalan TTL kaç dakikaydı?",
+      "acceptedCommands": ["3", "3 dakika", "3 dk"],
+      "hint": "İlk dig yanıtındaki 180 saniyeyi dakikaya çevir.",
+      "explanation": "180 saniye üç dakikadır. Uygulama kendi önbelleğini de tutabileceği için süre sonunda istemciyi tekrar sınamak gerekir."
+    },
+    {
+      "question": "DNS ayarlarına dokunmadan curl --resolve ile yeni 192.0.2.45 adresi üzerinden https://api.example.com/healthz isteği yap. -fsS kullan ve TLS doğrulamasını koru.",
+      "acceptedCommands": ["curl -fsS --resolve api.example.com:443:192.0.2.45 https://api.example.com/healthz", "curl --resolve api.example.com:443:192.0.2.45 -fsS https://api.example.com/healthz", "curl -fsS --resolve 'api.example.com:443:192.0.2.45' https://api.example.com/healthz"],
+      "expectedOutput": "{\"status\":\"ok\",\"node\":\"edge-02\"}",
+      "hint": "--resolve değerini ad:443:IP biçiminde ver, URL içinde alan adını koru.",
+      "explanation": "Yeni uç nokta doğru sunucu adıyla yanıt verdi. Bu deneme yalnızca tek isteğin hedefini değiştirdi.",
+      "verification": "DNS kaydının yenilenmesini beklerken yeni HTTPS hedefini sınadın."
+    }
+  ],
+  "verification": "TTL sonrasında dig @192.0.2.53 api.example.com A +short ve getent ahostsv4 api.example.com ile 192.0.2.45 yanıtını doğrula. curl -fsS https://api.example.com/healthz isteğinde edge-02 görünmeli.",
+  "quiz": {
+    "question": "Bir sonraki taşımada eski adresin önbellekte kalma süresini nasıl kısaltırsın?",
+    "choices": ["Geçişten önce TTL değerini düşürüp önceki TTL kadar beklersin", "Yalnızca yeni sunucunun hosts dosyasını düzenlersin", "Taşıma biter bitmez TTL değerini yükseltirsin"],
+    "correct": 0,
+    "explanation": "Daha önce önbelleğe alınmış yanıtlar eski TTL değerini taşır. Geçiş planı bu süreyi hesaba katmalıdır."
+  }
+}

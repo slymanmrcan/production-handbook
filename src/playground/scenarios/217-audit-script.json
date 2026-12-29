@@ -1,0 +1,56 @@
+{
+  "id": "audit-script-socket",
+  "title": "Denetim betiğinin Docker soketi uyarısını doğrulama",
+  "description": "İçeriği onaylanmış audit.sh betiği haftalık bakımda sıfırdan farklı kod döndürdü. Betik ile sistemdeki soket izinlerini karşılaştır.",
+  "category": "Güvenlik denetimi",
+  "difficulty": "Orta",
+  "relatedGuide": ["scripts/library/audit", "scripts/safety", "security/docker"],
+  "steps": [
+    {
+      "question": "/usr/local/bin/audit.sh betiğini çalıştırmadan Bash sözdizimini sına, başarılıysa OK yazdır.",
+      "acceptedCommands": ["bash -n /usr/local/bin/audit.sh && echo OK", "bash -n /usr/local/bin/audit.sh && echo 'OK'"],
+      "expectedOutput": "OK",
+      "hint": "bash -n dosya yolu ardından && echo OK kullan.",
+      "explanation": "Sözdizimi geçerli. Ayrıcalıklı çalıştırma için içerik ve sahiplik onayı da gerekir.",
+      "verification": "Betiği yürütmeden ayrıştırdın."
+    },
+    {
+      "question": "Onaylı betiği sudo ile çalıştır, iki çıktı akışını birleştirip yalnız WARN satırlarını süz.",
+      "acceptedCommands": ["sudo /usr/local/bin/audit.sh 2>&1 | grep WARN", "sudo /usr/local/bin/audit.sh |& grep WARN"],
+      "expectedOutput": "[audit.sh] WARN: docker socket permissions are 666",
+      "hint": "Komutun sonuna 2>&1 | grep WARN ekle.",
+      "explanation": "Betik uyarıları stderr üzerine yazıyor. Boru hattında grep sonucu betiğin çıkış kodundan farklı olabilir.",
+      "verification": "Standart hata akışındaki uyarıyı ayırdın."
+    },
+    {
+      "question": "stat ile /var/run/docker.sock için sayısal izin, sahip ve grubu yazdır.",
+      "acceptedCommands": ["stat -c '%a %U %G' /var/run/docker.sock", "stat -c '%a %U %G' /run/docker.sock"],
+      "expectedOutput": "666 root docker",
+      "hint": "stat -c için '%a %U %G' kullan.",
+      "explanation": "Sahip ve grup beklenen değerlerde ama son 6 diğer kullanıcılara da yazma izni tanıyor.",
+      "verification": "Geniş yetkiyi doğrudan sokette doğruladın."
+    },
+    {
+      "question": "systemctl cat ile docker.socket tanımındaki SocketMode satırını bul.",
+      "acceptedCommands": ["systemctl cat docker.socket | grep SocketMode", "systemctl cat docker.socket | grep '^SocketMode='"],
+      "expectedOutput": "SocketMode=0660",
+      "hint": "Birimin içeriğini grep SocketMode ile süz.",
+      "explanation": "Birimdeki hedef ile şu anki izin farklı. Soketi oluşturan bileşeni ve son değişiklikleri incele.",
+      "verification": "Tanımlı modu çalışan dosyayla karşılaştırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Birim tanımına göre beklenen sayısal mod nedir?",
+      "acceptedCommands": ["660", "0660"],
+      "hint": "SocketMode satırını oku.",
+      "explanation": "0660 diğer kullanıcıların erişimini kapatır. docker grubunun üyelerini de yetkili kişilerle sınırla."
+    }
+  ],
+  "verification": "Yetkili müdahale sonrası stat -c '%a %U %G' /var/run/docker.sock ile 660 root docker değerini doğrula. sudo /usr/local/bin/audit.sh komutunu filtresiz çalıştırarak çıkış kodunu denetle.",
+  "quiz": {
+    "question": "Betiği yalnızca | grep WARN ile süzmek neden uyarıyı kaçırabilir?",
+    "choices": ["grep izinleri değiştirir", "Betik WARN satırını stderr üzerine yazar", "Bash boru hattı çalıştırmaz"],
+    "correct": 1,
+    "explanation": "Standart boru yalnızca stdout akışını taşır. stderr ayrıca yönlendirilmelidir."
+  }
+}

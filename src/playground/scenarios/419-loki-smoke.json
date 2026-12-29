@@ -1,0 +1,64 @@
+{
+  "id": "loki-smoke",
+  "title": "Journal kaydını Alloy üzerinden Loki'ye kadar izleme",
+  "description": "web-01 üzerinde Alloy ve Loki kuruldu. Loki yalnız loopback üzerinden erişilebilir. Bu oturumda benzersiz prova-052 işaretini journal'a yaz ve birkaç saniye sonra Loki'de aynı mesajı bul. jq hazır.",
+  "category": "Günlük yönetimi",
+  "difficulty": "Orta",
+  "relatedGuide": ["how-to/centralized-logging", "security/monitoring", "how-to/monitoring-stack"],
+  "steps": [
+    {
+      "question": "Alloy yapılandırmasını servis kullanıcısıyla doğrula. Başarı durumunda OK yazdır.",
+      "acceptedCommands": ["sudo -u alloy alloy validate /etc/alloy/config.alloy && echo OK", "sudo --user=alloy alloy validate /etc/alloy/config.alloy && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "sudo -u alloy ile çalıştır. alloy validate komutuna /etc/alloy/config.alloy dosyasını ver ve && echo OK ekle.",
+      "explanation": "Servis hesabı yapılandırmayı okuyup doğrulayabiliyor. Gerçek veri akışını test etmek için zararsız bir işaret kullan.",
+      "verification": "Alloy ayarlarını servis kimliğiyle kontrol ettin."
+    },
+    {
+      "question": "logger ile handbook-log-test etiketi altında prova-052 metnini yaz. Başarıda OK göster.",
+      "acceptedCommands": ["logger -t handbook-log-test 'prova-052' && echo OK", "logger -t handbook-log-test prova-052 && echo OK", "logger --tag handbook-log-test prova-052 && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "logger -t ile etiket ver, mesajın ardından && echo OK ekle.",
+      "explanation": "Yerel gönderim kabul edildi. Hassas veri içermeyen benzersiz metin kaydı iki uçta eşleştirmeyi sağlar.",
+      "verification": "Takip edilebilir bir deneme kaydı oluşturdun."
+    },
+    {
+      "question": "journalctl ile bu etikete ait son kaydın yalnız mesajını cat çıktı biçiminde göster.",
+      "acceptedCommands": ["journalctl -t handbook-log-test -n 1 -o cat --no-pager", "journalctl -t handbook-log-test -n 1 -o cat", "journalctl -o cat -n 1 -t handbook-log-test"],
+      "expectedOutput": "prova-052",
+      "hint": "-t etiketi, -n 1 son kaydı, -o cat mesaj biçimini seçer.",
+      "explanation": "Kaynakta kayıt var. Artık Loki'ye doğru ilerleyebilirsin.",
+      "verification": "Deneme mesajının yerel journal'a ulaştığını gördün."
+    },
+    {
+      "question": "Loki'nin 3100 portundaki /ready yolunu curl ile kontrol et.",
+      "acceptedCommands": ["curl -fsS http://127.0.0.1:3100/ready", "curl -sSf http://127.0.0.1:3100/ready"],
+      "expectedOutput": "ready",
+      "hint": "curl -fsS ile 127.0.0.1 adresini ve 3100 portunu kullan.",
+      "explanation": "Loki istek kabul ediyor. Yeni mesajın alındığını görmek için zaman aralığı sorgusu gerekiyor.",
+      "verification": "Loki servisinin hazır olduğunu doğruladın."
+    },
+    {
+      "question": "Loki /loki/api/v1/query_range yolunda {job=\"systemd-journal\"} |= \"prova-052\" sorgusunu gönder. jq -r ile ilk akışın host etiketini ve ilk mesajını yazdır.",
+      "acceptedCommands": ["curl -fsSG http://127.0.0.1:3100/loki/api/v1/query_range --data-urlencode 'query={job=\"systemd-journal\"} |= \"prova-052\"' | jq -r '.data.result[0] | .stream.host, .values[0][1]'", "curl -GfsS http://127.0.0.1:3100/loki/api/v1/query_range --data-urlencode 'query={job=\"systemd-journal\"} |= \"prova-052\"' | jq -r '.data.result[0] | .stream.host, .values[0][1]'"],
+      "expectedOutput": "web-01\nprova-052",
+      "hint": "curl -fsSG ve --data-urlencode 'query=…' kullan. Yanıtı jq -r '.data.result[0] | .stream.host, .values[0][1]' ile süz.",
+      "explanation": "Loki aynı metni beklenen host etiketiyle döndürdü. Bu deneme yalnız journal kaynağını kapsar.",
+      "verification": "Mesajı ve host etiketini Loki sorgusuyla eşleştirdin."
+    },
+    {
+      "type": "answer",
+      "question": "Loki akışının host etiketi hangi sunucuyu gösterdi?",
+      "acceptedCommands": ["web-01", "host=web-01"],
+      "hint": "Son çıktının ilk satırına bak.",
+      "explanation": "web-01 değerinin doğru gelmesi çok sunuculu bir incelemede olayları kaynağa göre ayırmanı sağlar."
+    }
+  ],
+  "verification": "Grafana Explore'da {job=\"systemd-journal\",host=\"web-01\"} |= \"prova-052\" sorgusunu çalıştır. Eksik kayıtta sudo journalctl -u alloy -n 50 --no-pager ile okuma ve gönderim hatalarını kontrol et.",
+  "quiz": {
+    "question": "Bu test hangi konuda ek kanıt gerektirir?",
+    "choices": ["Mesajın yerel journal'a ulaşması", "Loki'nin host etiketini döndürmesi", "Nginx dosya günlüklerinin de toplandığı"],
+    "correct": 2,
+    "explanation": "Dosya takibi ayrı kaynak, izin ve eşleşme kuralları kullanır. Nginx için bağımsız bir test kaydı izle."
+  }
+}

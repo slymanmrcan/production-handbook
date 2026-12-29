@@ -1,0 +1,56 @@
+{
+  "id": "security-updates",
+  "title": "Otomatik güvenlik yamalarını denetleme",
+  "description": "Gece bakımı sonrası web-01 üzerinde yamaların uygulanıp uygulanmadığını ve yeniden başlatma gereksinimini incele.",
+  "category": "Güvenlik",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["security/updates", "how-to/package-management", "checklists/server-first-setup"],
+  "steps": [
+    {
+      "question": "APT’nin apt-daily-upgrade.timer biriminin etkinliğini sorgula.",
+      "acceptedCommands": ["systemctl is-active apt-daily-upgrade.timer"],
+      "expectedOutput": "active",
+      "hint": "systemctl is-active sonrasında zamanlayıcının tam adını yaz.",
+      "explanation": "Zamanlayıcı etkin. APT’nin otomatik kurulum ayarı ayrıca denetlenmeli.",
+      "verification": "Yamaları tetikleyen zamanlayıcıyı kontrol ettin."
+    },
+    {
+      "question": "apt-config dump ile APT::Periodic::Unattended-Upgrade değerini süz.",
+      "acceptedCommands": ["apt-config dump | grep Unattended-Upgrade | grep Periodic", "apt-config dump | grep 'APT::Periodic::Unattended-Upgrade'", "apt-config dump | grep APT::Periodic::Unattended-Upgrade"],
+      "expectedOutput": "APT::Periodic::Unattended-Upgrade \"1\";",
+      "hint": "apt-config dump çıktısını grep ve tam ayar adıyla filtrele.",
+      "explanation": "1 değeri günlük çalışma aralığını belirtir. Son kurulum sonucuna günlükten bak.",
+      "verification": "APT’nin otomatik kurulum aralığını okudun."
+    },
+    {
+      "question": "Otomatik güncelleme günlüğünün son iki satırını oku.",
+      "acceptedCommands": ["sudo tail -n 2 /var/log/unattended-upgrades/unattended-upgrades.log", "sudo tail -2 /var/log/unattended-upgrades/unattended-upgrades.log"],
+      "expectedOutput": "2026-05-12 06:14:21,023 INFO Packages that will be upgraded: libc6 libc-bin\n2026-05-12 06:14:28,806 INFO All upgrades installed",
+      "hint": "sudo tail -n 2 ile /var/log/unattended-upgrades/unattended-upgrades.log dosyasına bak.",
+      "explanation": "Paket listesi sonrasında başarılı kurulum kaydı var. Çalışan süreçler eski kitaplığı kullanabilir.",
+      "verification": "Kurulum sonucunu zaman damgasıyla eşleştirdin."
+    },
+    {
+      "question": "Yeniden başlatma isteyen paketlerin /var/run altındaki listesini oku.",
+      "acceptedCommands": ["cat /var/run/reboot-required.pkgs", "cat /run/reboot-required.pkgs"],
+      "expectedOutput": "libc6",
+      "hint": "cat ile reboot-required.pkgs dosyasını kullan.",
+      "explanation": "Paket bu makinede yeniden başlatma talebinde bulunmuş. Bakım planına ekle.",
+      "verification": "Yeniden başlatma sinyalinin kaynağını buldun."
+    },
+    {
+      "type": "answer",
+      "question": "Hangi güncellenen paket yeniden başlatma istiyor?",
+      "acceptedCommands": ["libc6"],
+      "hint": "Son listede yer alan paket adını yaz.",
+      "explanation": "libc6 güncellenmiş. Kullanıcı etkisini değerlendirip uygun bakım penceresini seç."
+    }
+  ],
+  "verification": "Planlı açılış sonrası systemctl --failed ve test ! -e /run/reboot-required && echo OK ile başarısız birimleri ve bekleyen talebi kontrol et.",
+  "quiz": {
+    "question": "Timer active iken son kurulumun başarısını hangi kanıt gösterir?",
+    "choices": ["Timer adı", "Planlanan saat", "Kurulumun tamamlandığını bildiren günlük satırı"],
+    "correct": 2,
+    "explanation": "Zamanlayıcı yalnızca işi tetikler. Tamamlanma sonucunu günlükte izleyebilirsin."
+  }
+}

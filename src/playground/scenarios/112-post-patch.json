@@ -1,0 +1,56 @@
+{
+  "id": "post-patch-reboot",
+  "title": "Güncellemeden sonra çekirdek durumunu değerlendirme",
+  "description": "web-01 üzerindeki yama işi bitti. Makine hâlâ trafik alıyor. Yeniden başlatma kararı için çalışan sürümü ve diskteki paketleri karşılaştır, kesinti yaratma.",
+  "category": "Linux",
+  "difficulty": "Orta",
+  "relatedGuide": ["how-to/package-management", "how-to/base-os", "checklists/server-first-setup", "reference/commands/system"],
+  "steps": [
+    {
+      "question": "Ubuntu’nun yeniden başlatma isteğini /var/run/reboot-required dosyasından oku.",
+      "acceptedCommands": ["cat /var/run/reboot-required", "cat /run/reboot-required", "test -f /var/run/reboot-required && cat /var/run/reboot-required"],
+      "expectedOutput": "*** System restart required ***",
+      "hint": "cat komutuna durum dosyasının yolunu ver.",
+      "explanation": "Dosya bakım gereksinimini gösteriyor. Yeniden başlatma zamanı için trafik ve yedeklilik ayrıca değerlendirilir.",
+      "verification": "Ubuntu’nun yeniden başlatma bildirimini kontrol ettin."
+    },
+    {
+      "question": "İsteği oluşturan paketleri aynı dizindeki reboot-required.pkgs dosyasından listele.",
+      "acceptedCommands": ["cat /var/run/reboot-required.pkgs", "cat /run/reboot-required.pkgs"],
+      "expectedOutput": "linux-image-6.8.0-57-generic",
+      "hint": "Önceki dosya adına .pkgs ekle.",
+      "explanation": "İstek yeni bir çekirdek görüntüsünden geliyor.",
+      "verification": "Yeniden başlatmayı isteyen paketi belirledin."
+    },
+    {
+      "question": "Çalışan çekirdeğin sürümünü göster.",
+      "acceptedCommands": ["uname -r", "uname --kernel-release", "cat /proc/sys/kernel/osrelease"],
+      "expectedOutput": "6.8.0-55-generic",
+      "hint": "uname komutunda release seçeneğini kullan.",
+      "explanation": "Çalışan sürüm 55 ile biten derleme. Yeni paket hâlâ etkin olmayabilir.",
+      "verification": "Bellekte çalışan çekirdeğin sürümünü kaydettin."
+    },
+    {
+      "question": "ls ile /boot altında vmlinuz-6.8.0- kalıbıyla başlayan görüntüleri satır satır listele.",
+      "acceptedCommands": ["ls -1 /boot/vmlinuz-6.8.0-*", "ls -1 /boot/vmlinuz-*", "ls -1 /boot/vmlinuz-6.8.0-*-generic"],
+      "expectedOutput": "/boot/vmlinuz-6.8.0-55-generic\n/boot/vmlinuz-6.8.0-57-generic",
+      "hint": "ls -1 /boot/vmlinuz-6.8.0- sonuna yıldız ekle.",
+      "explanation": "İki görüntü de diskte. Yeni sürümün varlığı sonraki önyüklemede seçileceğinin garantisini vermez.",
+      "verification": "Eski ve yeni görüntülerin birlikte bulunduğunu gördün."
+    },
+    {
+      "type": "answer",
+      "question": "Bakım penceresinden sonra etkinleşmesini beklediğin yeni çekirdek sürümünü tam olarak yaz.",
+      "acceptedCommands": ["6.8.0-57-generic"],
+      "hint": "İstek sahibi paketin linux-image- bölümünden sonraki kısmını al.",
+      "explanation": "57 derlemesi hedef. Çalışan sürümü temizleme listesine almadan önce bakım ve geri dönüş planını doğrula."
+    }
+  ],
+  "verification": "Onaylı bakımdan sonra uname -r ile hedef sürümü, systemctl --failed ile servis durumunu ve journalctl -b -p err ile yeni açılış hatalarını denetle.",
+  "quiz": {
+    "question": "Diskte eski ve yeni görüntü bir aradayken hangisi etkin olanı gösterir?",
+    "choices": ["En büyük dosya", "uname -r", "En yeni değişiklik zamanı"],
+    "correct": 1,
+    "explanation": "Birden fazla çekirdek kurulu olabilir. Çalışan sürümü doğrudan sistemden sormak gerekir."
+  }
+}

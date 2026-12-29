@@ -1,0 +1,57 @@
+{
+  "id": "gitleaks-history",
+  "title": "Gitleaks ile geçmişteki sızıntı alarmını inceleme",
+  "description": "Yayın adayı depoda çalışma alanı temiz ama CI taraması başarısız. Değerleri göstermeden tarama kapsamını ve maskelenmiş raporu incele.",
+  "category": "Güvenlik denetimi",
+  "difficulty": "Orta",
+  "directory": "/srv/review/api",
+  "relatedGuide": ["security/secrets", "cloud/shared/secrets", "ai-dev/ai-audit-gates"],
+  "steps": [
+    {
+      "question": "Kurulu Gitleaks sürümünü göster.",
+      "acceptedCommands": ["gitleaks version"],
+      "expectedOutput": "8.24.2",
+      "hint": "gitleaks aracının version alt komutunu kullan.",
+      "explanation": "Bu sürüm projede sabitlenen tarayıcıyla eşleşiyor.",
+      "verification": "Yerel sürümle CI sürümünü eşleştirdin."
+    },
+    {
+      "question": "Git geçmişinin sığ kopya olup olmadığını rev-parse ile sorgula.",
+      "acceptedCommands": ["git rev-parse --is-shallow-repository"],
+      "expectedOutput": "false",
+      "hint": "--is-shallow-repository seçeneğini kullan.",
+      "explanation": "Yerel depo sığ kopya görünmüyor. Tarayıcı yerelde erişilen geçmişi inceleyebilir.",
+      "verification": "Geçmiş taramasında sığ kopya riskini kontrol ettin."
+    },
+    {
+      "question": "Gitleaks ile Git geçmişini değerleri maskeleyerek ve açılış logosunu gizleyerek tara.",
+      "acceptedCommands": ["gitleaks git --redact --no-banner", "gitleaks git --no-banner --redact", "gitleaks git --redact --no-banner ."],
+      "expectedOutput": "11:14AM INF 38 commits scanned.\n11:14AM INF scanned ~28490 bytes (28.49 KB) in 83ms\n11:14AM WRN leaks found: 1",
+      "hint": "gitleaks git ardından --redact ve --no-banner yaz.",
+      "explanation": "Yerel geçmişte bir kural eşleşmiş. Bulguyu sınıflandırana kadar yayını beklet.",
+      "verification": "Geçmişi hassas değerleri yazdırmadan taradın."
+    },
+    {
+      "question": "CI raporu /srv/audit/leaks.json içinde jq ile her bulgu için yalnızca File ve StartLine alanlarını sıkıştırılmış JSON olarak al.",
+      "acceptedCommands": ["jq -c '.[] | {File,StartLine}' /srv/audit/leaks.json", "jq -c '.[] | {File, StartLine}' /srv/audit/leaks.json"],
+      "expectedOutput": "{\"File\":\"config/dev.env\",\"StartLine\":8}",
+      "hint": "jq -c ile '.[] | {File,StartLine}' filtresini kullan.",
+      "explanation": "Alan seçimiyle rapordan yalnızca konumu aldın. Eşleşme içeriğini paylaşma.",
+      "verification": "İncelenecek dosyayı ve satır numarasını belirledin."
+    },
+    {
+      "type": "answer",
+      "question": "Hangi dosya yolu için geçmiş incelemesi gerekli?",
+      "acceptedCommands": ["config/dev.env", "./config/dev.env"],
+      "hint": "File anahtarının değerini yaz.",
+      "explanation": "config/dev.env geçmişte eşleşmiş. Gerçek bir sızıntı doğrulanırsa anahtarı güvenilir ortamdan iptal edip yenile."
+    }
+  ],
+  "verification": "Düzeltme sonrası gitleaks git --redact ile onaylı taramayı tekrarla. İptal kaydı ile kalan tarihsel bulguların değerlendirmesini ayrı kontrol et.",
+  "quiz": {
+    "question": "Çalışma alanı temizken tarama neden uyarı verebilir?",
+    "choices": ["Eski bir sürümde eşleşme bulunabilir", "Temiz alan Git geçmişini siler", "Maskeleme tüm sonuçları hataya çevirir"],
+    "correct": 0,
+    "explanation": "Güncel dosyalar ve geçmiş commit’ler farklı tarama kapsamlarıdır."
+  }
+}

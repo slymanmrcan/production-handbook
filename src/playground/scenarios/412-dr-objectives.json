@@ -1,0 +1,64 @@
+{
+  "id": "dr-objectives",
+  "title": "Felaket kurtarma tatbikatında RPO ve RTO ölçme",
+  "description": "Sipariş hizmetinde veri kaybı sınırı 15 dakika, hizmete dönüş hedefi 30 dakika. Yükleme tamamlandı. İzole müşterinin başarılı sipariş testini hizmete dönüş anı say. Tüm kayıtlar aynı gün ve UTC.",
+  "category": "Yedekleme ve kurtarma",
+  "difficulty": "Orta",
+  "directory": "/srv/dr/report",
+  "relatedGuide": ["how-to/disaster-recovery-drill", "how-to/backups", "checklists/prod-ready"],
+  "steps": [
+    {
+      "question": "timeline.log dosyasından tatbikatın kesinti anını gösteren OUTAGE satırını seç.",
+      "acceptedCommands": ["grep OUTAGE timeline.log", "grep -F 'OUTAGE' timeline.log"],
+      "expectedOutput": "2026-05-12T10:00:00Z OUTAGE orders",
+      "hint": "grep ardından olay adını ve dosya yolunu yaz.",
+      "explanation": "Kesinti saat 10.00'da başladı. Her iki ölçümü de bu ana göre hesapla.",
+      "verification": "Tatbikatın başlangıç anını belirledin."
+    },
+    {
+      "question": "Kurtarılan orders_dr veritabanındaki dakikalık kontrol işaretlerini psql -XAt ile sorgula. SELECT max(recorded_at) FROM dr_markers; kullan.",
+      "acceptedCommands": ["psql -XAt -d orders_dr -c 'SELECT max(recorded_at) FROM dr_markers;'", "psql -d orders_dr -XAtc 'SELECT max(recorded_at) FROM dr_markers;'"],
+      "expectedOutput": "2026-05-12 09:48:00+00",
+      "hint": "psql -XAt -d orders_dr -c sonrasında sorguyu tek tırnak içine al.",
+      "explanation": "Son doğrulanmış veri noktası 09.48. Dosyanın aktarım saati bu ölçümün yerine geçmez.",
+      "verification": "Kurtarılan verideki son doğrulanabilir zamanı buldun."
+    },
+    {
+      "type": "answer",
+      "question": "Ölçülen veri kaybı penceresi kaç dakika?",
+      "acceptedCommands": ["12", "12 dk", "12 dakika"],
+      "hint": "Kesinti anından son kontrol işaretinin zamanını çıkar.",
+      "explanation": "12 dakikalık pencere 15 dakikalık RPO hedefi içinde."
+    },
+    {
+      "question": "timeline.log içinde RESTORE_DONE ve ORDER_OK olaylarını tek grep çağrısıyla getir.",
+      "acceptedCommands": ["grep -E 'RESTORE_DONE|ORDER_OK' timeline.log", "grep -e RESTORE_DONE -e ORDER_OK timeline.log"],
+      "expectedOutput": "2026-05-12T10:23:00Z RESTORE_DONE orders_dr\n2026-05-12T10:34:00Z ORDER_OK staging",
+      "hint": "grep -E ile iki olay adını | işaretiyle birleştir.",
+      "explanation": "Veritabanı 23 dakikada döndü. Kullanıcı işleminin çalışması için 11 dakika daha gerekti.",
+      "verification": "Veritabanı dönüşü ile uçtan uca hizmet dönüşünü ayırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Hizmete dönüş süresi RTO hedefini kaç dakika aştı?",
+      "acceptedCommands": ["4", "4 dk", "4 dakika"],
+      "hint": "ORDER_OK ile OUTAGE arasındaki süreden 30 dakikayı çıkar.",
+      "explanation": "Hizmet 34 dakikada döndü. RTO dört dakika aşıldığı için tatbikatın bütünü başarısız."
+    },
+    {
+      "question": "Gecikme için timeline.log dosyasındaki WAIT satırlarını incele.",
+      "acceptedCommands": ["grep WAIT timeline.log", "grep -F 'WAIT' timeline.log"],
+      "expectedOutput": "2026-05-12T10:24:00Z WAIT staging-secret-approval\n2026-05-12T10:32:00Z WAIT_END staging-secret-approval",
+      "hint": "grep ile WAIT geçen her satırı seç. WAIT_END de sonuca dahil olmalı.",
+      "explanation": "Yetki onayı sekiz dakika sürmüş. Sonraki tatbikatta erişim sorumlusunu önceden hazır et, onay adımını koru.",
+      "verification": "Gecikmenin iyileştirilebilir bir bölümünü zaman çizelgesinde gösterdin."
+    }
+  ],
+  "verification": "Bir sonraki provada grep -E 'OUTAGE|ORDER_OK' timeline.log ile hizmete dönüşün 30 dakikayı aşmadığını doğrula. dr_markers sorgusuyla veri kaybı penceresini tekrar ölç ve iki sonucu kaydet.",
+  "quiz": {
+    "question": "Daha sık yedek almak doğrudan hangi hedefi destekler?",
+    "choices": ["Veri kaybı penceresini küçültmeyi", "Yetki onayını hızlandırmayı", "Yükleme süresini sıfırlamayı"],
+    "correct": 0,
+    "explanation": "Başarılı ve geri yüklenebilir kopyalar sıklaştıkça daha yakın bir veri noktasına dönmek mümkün olur."
+  }
+}

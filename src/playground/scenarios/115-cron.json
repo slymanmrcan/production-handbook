@@ -1,0 +1,56 @@
+{
+  "id": "cron-report-proof",
+  "title": "Cron görevinin çalıştığını kanıtlama",
+  "description": "Finans ekibi 12 Mayıs 2026 tarihli raporu bekliyor. ops hesabındaki basit cron görevinin zamanını ve son çalışmasının sonucunu doğrula.",
+  "category": "Otomasyon",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["how-to/cron", "scripts/execution"],
+  "steps": [
+    {
+      "question": "cron servisinin anlık durumunu tek sözcükle göster.",
+      "acceptedCommands": ["systemctl is-active cron", "systemctl is-active cron.service"],
+      "expectedOutput": "active",
+      "hint": "systemctl is-active sonrasında cron yaz.",
+      "explanation": "Zamanlayıcı çalışıyor. Hangi hesabın hangi işi planladığını ayrıca kontrol et.",
+      "verification": "Cron hizmetinin etkinliğini doğruladın."
+    },
+    {
+      "question": "ops kullanıcısının kendi zamanlama tablosunu listele. Geçerli oturum ops hesabına ait.",
+      "acceptedCommands": ["crontab -l", "sudo crontab -u ops -l", "sudo crontab -l -u ops"],
+      "expectedOutput": "30 3 * * 1-5 /usr/local/bin/ledger >> /home/ops/ledger.log 2>&1",
+      "hint": "crontab -l geçerli kullanıcı kayıtlarını listeler. Yönetici hesabının tablosunu seçme.",
+      "explanation": "İlk iki alan dakika ve saattir. Son zaman alanındaki 1-5 pazartesiden cumaya kadar olan günleri seçer.",
+      "verification": "Kullanıcı crontab satırını ve günlük hedefini okudun."
+    },
+    {
+      "type": "answer",
+      "question": "Salı günkü görev sunucunun yerel saatine göre kaçta başlar? SS:DD biçiminde yaz.",
+      "acceptedCommands": ["03:30", "3:30", "03.30"],
+      "hint": "İlk iki sayı 30 ve 3. Önce saati, ardından dakikayı yaz.",
+      "explanation": "Görev her hafta içi 03.30’da planlanmış. Takvimde bulunması işin tamamlandığını kanıtlamaz."
+    },
+    {
+      "question": "journalctl ile cron biriminin ledger geçen son kaydını getir.",
+      "acceptedCommands": ["sudo journalctl -u cron -g ledger -n 1 --no-pager", "sudo journalctl -u cron -g ledger -n 1", "sudo journalctl -u cron.service -n 1 -g ledger"],
+      "expectedOutput": "May 12 03:30:01 web-01 CRON[3210]: (ops) CMD (/usr/local/bin/ledger >> /home/ops/ledger.log 2>&1)",
+      "hint": "sudo journalctl ile -u cron birimini, -g ledger desenini ve -n 1 sınırını kullan.",
+      "explanation": "Cron doğru kullanıcı ve komutla tetiklenmiş. Sonuç ayrı dosyaya yönlendirilmiş.",
+      "verification": "Görevin tetiklendiği anı kayıtta buldun."
+    },
+    {
+      "question": "Görevin çıktı dosyasındaki son iki satırı göster.",
+      "acceptedCommands": ["tail -n 2 ~/ledger.log", "tail -n 2 /home/ops/ledger.log", "tail -2 ledger.log", "tail -n 2 ledger.log"],
+      "expectedOutput": "2026-05-12 03:30:01 ledger started\n2026-05-12 03:30:18 ledger complete rows=912 file=/home/ops/ledger-20260512.csv",
+      "hint": "tail -n 2 komutuna >> sonrasında yazan günlük dosyasını ver.",
+      "explanation": "İş 17 saniye sürmüş ve 912 kayıt bildirmiş. Alıcıya teslimi ayrıca doğrula.",
+      "verification": "Uygulama günlüğünde sonuç ve kayıt sayısını kontrol ettin."
+    }
+  ],
+  "verification": "test -s ~/ledger-20260512.csv && echo OK ile dosyanın boş olmadığını denetle. Günlükteki satır sayısını kaynak raporla karşılaştır.",
+  "quiz": {
+    "question": "Aynı satırı /etc/cron.d/ledger dosyasına taşırken komuttan önce hangi bilgi eklenmeli?",
+    "choices": ["Servis PID değeri", "Çalıştıracak kullanıcı adı", "Çıktı dosyası adı"],
+    "correct": 1,
+    "explanation": "Sistem crontab dosyalarında beş zaman alanından sonra işin kullanıcı adı gelir."
+  }
+}

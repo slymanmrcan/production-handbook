@@ -1,0 +1,57 @@
+{
+  "id": "port-owner",
+  "title": "Yayın öncesinde port çakışmasını bulma",
+  "description": "Yeni fatura API’sine 127.0.0.1:4200 önerildi. Port planını onaylamadan önce web-01 üzerinde mevcut dinleyiciyi ve sahibini doğrula. Çalışan hizmeti durdurma.",
+  "category": "Ağ ve DNS",
+  "difficulty": "Orta",
+  "relatedGuide": ["how-to/port-checks", "architecture/port-strategy", "reference/commands/network", "checklists/app-launch"],
+  "steps": [
+    {
+      "question": "ss ile TCP 4200 üzerinde dinleyen soketleri sayısal adres ve süreç bilgisiyle göster.",
+      "acceptedCommands": ["sudo ss -lntp 'sport = :4200'", "sudo ss -lntp '( sport = :4200 )'", "sudo ss -tlnp 'sport = :4200'", "sudo ss -ltnp 'sport = :4200'"],
+      "table": true,
+      "expectedOutput": "State  Recv-Q Send-Q Local Address:Port Peer Address:Port Process\nLISTEN 0      511        127.0.0.1:4200      0.0.0.0:*    users:((\"catalog\",pid=3714,fd=9))",
+      "hint": "sudo ss -lntp ile 'sport = :4200' filtresini birleştir.",
+      "explanation": "Local Address sütununda loopback görünüyor. Peer Address sütunundaki joker değer yerel bağlama adresini ifade etmez.",
+      "verification": "Dinleyicinin adresini ve süreç kimliğini belirledin."
+    },
+    {
+      "question": "lsof ile TCP 4200 üzerindeki LISTEN durumundaki süreçlerin yalnızca PID değerini yazdır.",
+      "acceptedCommands": ["sudo lsof -t -iTCP:4200 -sTCP:LISTEN", "sudo lsof -iTCP:4200 -sTCP:LISTEN -t", "sudo lsof -nP -iTCP:4200 -sTCP:LISTEN -t"],
+      "expectedOutput": "3714",
+      "hint": "sudo lsof için -t kısa çıktıyı seçer. -iTCP:4200 ve -sTCP:LISTEN ekle.",
+      "explanation": "İki araca göre de süreç 3714. Sürecin hangi kullanıcıya ait olduğunu ayrıca kontrol et.",
+      "verification": "Port sahibini bağımsız bir araçla teyit ettin."
+    },
+    {
+      "question": "ps ile bu PID için kullanıcı ve kısa komut adını başlıksız göster.",
+      "acceptedCommands": ["ps -p 3714 -o user=,comm=", "ps -o user=,comm= -p 3714", "ps -p 3714 -o user= -o comm="],
+      "expectedOutput": "catalog  catalog",
+      "hint": "-p ile PID seç. -o user=,comm= sütun başlıklarını kaldırır.",
+      "explanation": "Hizmet kendi hesabıyla çalışıyor. Kısa adı tek başına systemd birim adını garanti etmez.",
+      "verification": "Tam komut satırını açmadan hizmet hesabını buldun."
+    },
+    {
+      "question": "cgroup v2 kullanan bu sunucuda sürecin /proc altındaki cgroup dosyasını oku.",
+      "acceptedCommands": ["cat /proc/3714/cgroup", "head /proc/3714/cgroup", "cat -- /proc/3714/cgroup"],
+      "expectedOutput": "0::/system.slice/catalog-api.service",
+      "hint": "cat /proc/PID/cgroup yolunda PID yerine süreç numarasını koy.",
+      "explanation": "Süreç sistem birimi altında çalışıyor. Port tahsisi yaparken bu hizmetin kaydını koru.",
+      "verification": "PID değerinden systemd birimine ulaştın."
+    },
+    {
+      "type": "answer",
+      "question": "Port envanterine mevcut sahip olarak hangi systemd birimini yazarsın?",
+      "acceptedCommands": ["catalog-api.service", "catalog-api"],
+      "hint": "Son satırın system.slice sonrasındaki bölümünü oku.",
+      "explanation": "catalog-api.service zaten 127.0.0.1:4200 kullanıyor. Yeni API için 4000–4999 aralığında envanterde ayrılmamış ve dinleyicisi olmayan bir port seç."
+    }
+  ],
+  "verification": "Yeni port ayrılınca sudo ss -lntp ile iki hizmetin yalnızca kendi loopback portlarını dinlediğini doğrula. Yayından sonra her iki sağlık yolunu da ayrı kontrol et.",
+  "quiz": {
+    "question": "Aday bir port ss çıktısında görünmüyorsa envanteri neden yine de kontrol edersin?",
+    "choices": ["Durmuş bir hizmet için ayrılmış olabilir", "Her boş port internetten erişilebilirdir", "Port envanteri süreçleri otomatik durdurur"],
+    "correct": 0,
+    "explanation": "Anlık dinleyiciler ve kalıcı port tahsisleri ayrı kayıtlardır."
+  }
+}

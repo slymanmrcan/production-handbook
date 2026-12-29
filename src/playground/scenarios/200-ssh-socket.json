@@ -1,0 +1,64 @@
+{
+  "id": "ssh-socket",
+  "title": "SSH port geçişinde dinleyiciyi doğrulama",
+  "description": "Ubuntu 24.04 üzerinde ekip 2222 portunu yapılandırdı. İlk oturum ve sağlayıcı konsolu açık. Eski izni kaldırmadan önce dosyalarla çalışan soketi karşılaştır.",
+  "category": "SSH",
+  "difficulty": "Orta",
+  "relatedGuide": ["security/ssh", "security", "checklists/server-first-setup"],
+  "steps": [
+    {
+      "question": "UFW kurallarından yalnızca yönetim IP’si 203.0.113.10 için olanları getir.",
+      "acceptedCommands": ["sudo ufw status | grep -F 203.0.113.10", "sudo ufw status | grep -F '203.0.113.10'"],
+      "expectedOutput": "22/tcp                     ALLOW       203.0.113.10\n2222/tcp                   ALLOW       203.0.113.10",
+      "hint": "sudo ufw status çıktısını grep -F ile sabit metne göre süz.",
+      "explanation": "İki port için de kaynak sınırı var. Bulut kurallarını ayrıca doğrulamak gerekir.",
+      "verification": "Geçiş sırasında yönetim IP’sinin iki iznini de kontrol ettin."
+    },
+    {
+      "question": "SSH yapılandırmasının sözdizimini sına ve yalnızca başarılıysa OK yazdır.",
+      "acceptedCommands": ["sudo sshd -t && echo OK", "sudo sshd -t && echo 'OK'"],
+      "expectedOutput": "OK",
+      "hint": "sshd için küçük -t kullan. İkinci komutu && ile bağla.",
+      "explanation": "Başarılı test dosyanın okunabildiğini gösterir. Çalışan dinleyici hâlâ önceki ayarları kullanabilir.",
+      "verification": "sshd -t ile değişikliği uygulamadan sınadın."
+    },
+    {
+      "question": "sshd’nin diskten hesapladığı port satırlarını büyük -T ile bul.",
+      "acceptedCommands": ["sudo sshd -T | grep '^port '", "sudo sshd -T | grep -w port"],
+      "expectedOutput": "port 2222",
+      "hint": "grep ile satır başındaki port sözcüğünü ve ardından gelen boşluğu ara.",
+      "explanation": "Hedef port dosyada doğru. Dinleme işini hangi birimin üstlendiğini kontrol et.",
+      "verification": "Ayrıştırılan portu buldun."
+    },
+    {
+      "question": "systemctl ile ssh.socket biriminin anlık etkinliğini öğren.",
+      "acceptedCommands": ["systemctl is-active ssh.socket"],
+      "expectedOutput": "active",
+      "hint": "is-active alt komutuna tam soket adını ver.",
+      "explanation": "Soket etkinleştirmesi kullanılıyor. Yalnızca ssh.service ayarına bakmak yetersiz.",
+      "verification": "SSH bağlantılarını systemd soketinin karşıladığını belirledin."
+    },
+    {
+      "question": "systemctl show ile ssh.socket biriminin yalnızca Listen özelliğini göster.",
+      "acceptedCommands": ["systemctl show ssh.socket -p Listen", "systemctl show -p Listen ssh.socket", "systemctl show ssh.socket --property=Listen"],
+      "expectedOutput": "Listen=[::]:22 (Stream)",
+      "hint": "Özellik filtresi -p Listen. Çıktıda alan adı da kalsın.",
+      "explanation": "systemd hâlâ eski soketi bildiriyor. Geçiş bitmeden bu izin kaldırılırsa yeni oturumlar engellenebilir.",
+      "verification": "Soketle hedef yapılandırma arasındaki farkı yakaladın."
+    },
+    {
+      "type": "answer",
+      "question": "Şimdilik açık tutman gereken eski SSH kuralının portu kaç?",
+      "acceptedCommands": ["22", "22/tcp"],
+      "hint": "Listen satırındaki Stream adresinin sonuna bak.",
+      "explanation": "22 hâlâ kullanımda. systemctl cat ssh.socket ile olası ek ayarları incele ve konsol erişimini koru."
+    }
+  ],
+  "verification": "Onaylı geçişte sudo sshd -t başarılı olmalı. Soket ayarları uygulandıktan sonra sudo ss -lntp 'sport = :2222' ile dinleyiciyi kontrol et. Yeni bir anahtarlı oturum açılana kadar önceki erişimi koru.",
+  "quiz": {
+    "question": "Soket etkinleştirmesinde port neden dosyadan farklı olabilir?",
+    "choices": ["UFW port numarasını değiştirmiştir", "systemd eski soket tanımını kullanıyordur", "Kullanıcının grubu değişmiştir"],
+    "correct": 1,
+    "explanation": "Çalışan soket, diskte güncellenen sshd ayarından bağımsız olarak eski portu tutabilir."
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "id": "wg-admin",
+  "title": "WireGuard yönetim tünelini doğrulama",
+  "description": "Yönetim istemcisi 10.66.66.2 tünel üzerinden trafik gönderiyor. SSH geçişinden önce web-01 üzerindeki tek eşin adresini, trafiği ve geri dönüş yolunu doğrula.",
+  "category": "Güvenlik",
+  "difficulty": "Orta",
+  "relatedGuide": ["security/wireguard", "security/firewall", "security/ssh"],
+  "steps": [
+    {
+      "question": "Anahtarları göstermeden wg0.conf ve server.key için sahip:grup, sayısal izin ve yol bilgisini al.",
+      "acceptedCommands": ["sudo stat -c '%U:%G %a %n' /etc/wireguard/wg0.conf /etc/wireguard/server.key", "sudo stat -c '%U:%G %a %n' /etc/wireguard/{wg0.conf,server.key}"],
+      "expectedOutput": "root:root 600 /etc/wireguard/wg0.conf\nroot:root 600 /etc/wireguard/server.key",
+      "hint": "sudo stat -c ile '%U:%G %a %n' kullan. İki dosya da /etc/wireguard altında.",
+      "explanation": "İki dosyanın da genel ve grup erişimi kapalı.",
+      "verification": "Anahtar ve yapılandırma izinlerini içerikleri açmadan okudun."
+    },
+    {
+      "question": "wg0 arayüzünün kısa IPv4 adres bilgisini göster.",
+      "acceptedCommands": ["ip -br -4 addr show dev wg0", "ip -4 -br addr show dev wg0", "ip -br -4 a show wg0"],
+      "expectedOutput": "wg0              UNKNOWN        10.66.66.1/24",
+      "hint": "ip -br -4 addr show ardından dev wg0 yaz.",
+      "explanation": "10.66.66.1 sunucunun tünel adresi. Sanal arayüzde UNKNOWN görmen tek başına arıza belirtisi sayılmaz.",
+      "verification": "Tünelin yerel adresini belirledin."
+    },
+    {
+      "question": "wg show ile wg0 için yalnızca allowed ips, latest handshake ve transfer satırlarını süz.",
+      "acceptedCommands": ["sudo wg show wg0 | grep -E 'allowed ips|latest handshake|transfer'", "sudo wg show wg0 | grep -E 'allowed ips|handshake|transfer'"],
+      "expectedOutput": "  allowed ips: 10.66.66.2/32\n  latest handshake: 38 seconds ago\n  transfer: 8.12 KiB received, 5.31 KiB sent",
+      "hint": "sudo wg show wg0 çıktısını grep -E ile süz, üç ifadeyi | ile ayır.",
+      "explanation": "Yakın zamanda el sıkışılmış. İki yönde de veri sayacı sıfırın üstünde.",
+      "verification": "Eşin adres sınırı ve son trafik bilgilerini değerlendirdin."
+    },
+    {
+      "type": "answer",
+      "question": "Bu eşten gelebilecek IPv4 kaynak aralığını CIDR biçiminde yaz.",
+      "acceptedCommands": ["10.66.66.2/32"],
+      "hint": "allowed ips satırındaki ön eki dahil et.",
+      "explanation": "/32 yalnızca tek istemci adresini kapsar. Sunucu arayüzündeki /24 tüm eşlere bu yetkiyi vermez."
+    },
+    {
+      "question": "ip route get ile istemciye dönüş için seçilen yolu öğren.",
+      "acceptedCommands": ["ip route get 10.66.66.2", "ip -4 route get 10.66.66.2", "ip r get 10.66.66.2"],
+      "expectedOutput": "10.66.66.2 dev wg0 src 10.66.66.1 uid 1000\n    cache",
+      "hint": "get sonrasında yalnızca eşin IP’sini yaz.",
+      "explanation": "Yanıtlar wg0 üzerinden sunucunun tünel adresiyle çıkacak. SSH yetkisi hâlâ ayrı bir kontroldür.",
+      "verification": "Geri dönüşün doğru arayüze yönlendiğini doğruladın."
+    }
+  ],
+  "verification": "sudo ufw status numbered ile SSH izninin wg0 arayüzünü kapsadığını doğrula. Konsol erişimini koru ve mevcut erişimi kaldırmadan önce tünelden ayrı oturumda anahtar ve sudo yetkisini sına.",
+  "quiz": {
+    "question": "Tünel çalışıyor fakat SSH bağlantısı reddediliyor. Önce hangi kontrol uygundur?",
+    "choices": ["Tünel anahtarını değiştirmek", "SSH dinleme adresini ss ile görmek", "Tüm istemcilere aynı IP’yi vermek"],
+    "correct": 1,
+    "explanation": "Başarılı el sıkışması sshd’nin tünel adresinde dinlediğini garanti etmez."
+  }
+}

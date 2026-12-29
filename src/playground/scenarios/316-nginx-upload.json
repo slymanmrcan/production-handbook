@@ -1,0 +1,56 @@
+{
+  "id": "nginx-upload-limit",
+  "title": "Dosya yüklemesindeki 413 yanıtını açıkla",
+  "description": "Yükleme servisi 10 MiB kabul ediyor ama 6 MiB boyutundaki deneme isteği reddedildi. Nginx ve uygulama sınırlarını karşılaştır.",
+  "category": "Nginx",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["how-to/reverse-proxy", "how-to/nginx", "troubleshooting/common-issues"],
+  "steps": [
+    {
+      "question": "Nginx erişim günlüğünün son satırını göster.",
+      "acceptedCommands": ["sudo tail -n 1 /var/log/nginx/access.log", "sudo tail -1 /var/log/nginx/access.log"],
+      "expectedOutput": "192.0.2.47 - - [12/May/2026:13:45:22 +0000] \"POST /upload HTTP/1.1\" 413 183 \"-\" \"upload-test/1.2\"",
+      "hint": "sudo tail -n 1 ile /var/log/nginx/access.log yolunu kullan.",
+      "explanation": "413, isteğin gövde boyutu sınırını aştığını gösterir. Hangi katmanın reddettiğini araştır.",
+      "verification": "Sorunlu yolun durum kodunu ve zamanını belirledin."
+    },
+    {
+      "question": "Nginx hata günlüğündeki son satırı getir.",
+      "acceptedCommands": ["sudo tail -n 1 /var/log/nginx/error.log", "sudo tail -1 /var/log/nginx/error.log"],
+      "expectedOutput": "2026/05/12 13:45:22 [error] 2718#2718: *44 client intended to send too large body: 6291456 bytes, client: 192.0.2.47, server: files.example.com, request: \"POST /upload HTTP/1.1\", host: \"files.example.com\"",
+      "hint": "Aynı dizinde error.log dosyasını seç.",
+      "explanation": "Zaman ve istemci aynı. Nginx 6.291.456 baytlık gövdeyi reddetmiş.",
+      "verification": "Reddin Nginx katmanında gerçekleştiğini saptadın."
+    },
+    {
+      "question": "Etkin files.conf site dosyasında gövde boyutu yönergesini bul.",
+      "acceptedCommands": ["grep client_max_body_size /etc/nginx/sites-enabled/files.conf", "grep 'client_max_body_size' /etc/nginx/sites-enabled/files.conf"],
+      "expectedOutput": "    client_max_body_size 5m;",
+      "hint": "grep ile /etc/nginx/sites-enabled/files.conf içinde client_max_body_size ara.",
+      "explanation": "Bu sitedeki 5 MiB sınır, uygulamanın 10 MiB sınırından önce devreye giriyor.",
+      "verification": "Proxy’nin istek gövdesi tavanını okudun."
+    },
+    {
+      "type": "answer",
+      "question": "Deneme isteği proxy sınırını kaç MiB aştı?",
+      "acceptedCommands": ["1", "1 MiB", "1MiB"],
+      "hint": "6 MiB gövdeden 5 MiB sınırı çıkar.",
+      "explanation": "Bir MiB’lik fark reddi açıklıyor. İzin verilen iş boyutuna göre sadece yükleme yolunun ayarını değerlendir."
+    },
+    {
+      "question": "Uygulamanın /etc/files/limits.conf içindeki max_upload_bytes değerini görüntüle.",
+      "acceptedCommands": ["grep max_upload_bytes /etc/files/limits.conf", "grep '^max_upload_bytes=' /etc/files/limits.conf"],
+      "expectedOutput": "max_upload_bytes=10485760",
+      "hint": "Yalnızca ilgili anahtarı grep ile seç.",
+      "explanation": "Uygulama 10 MiB dosya sınırı kullanıyor. Çok parçalı isteklerde gövde, dosyadan büyük olabilir.",
+      "verification": "Uygulama ve Nginx sınırlarının farklı kapsamlarını ayırdın."
+    }
+  ],
+  "verification": "Onaylanan yol ayarını sudo nginx -t ile sınadıktan sonra etkinleştir. Kabul ortamında sınırın altındaki ve üzerindeki iki örnekle beklenen durum kodlarını kontrol et.",
+  "quiz": {
+    "question": "Mevcut 413 için hangi ayar doğrudan ilgili?",
+    "choices": ["client_max_body_size", "proxy_read_timeout", "worker_processes"],
+    "correct": 0,
+    "explanation": "Günlük, Nginx’in istek gövdesi boyutunu reddettiğini gösteriyor."
+  }
+}

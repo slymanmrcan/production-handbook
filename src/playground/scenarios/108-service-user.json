@@ -1,0 +1,56 @@
+{
+  "id": "service-user",
+  "title": "Servis hesabı ve grup üyeliği oluşturma",
+  "description": "Arşiv işçisi için publisher adında yeni bir sistem hesabı gerekiyor. Ayrılmış bu adı kullanarak işçiye yalnızca releases ek grubunu ver. Yönetici yetkisi ve etkileşimli kabuk gerekmiyor.",
+  "category": "Linux",
+  "difficulty": "Orta",
+  "relatedGuide": ["how-to/user-management", "how-to/systemd-service"],
+  "steps": [
+    {
+      "question": "releases grubunu getent ile sorgula.",
+      "acceptedCommands": ["getent group releases", "getent group | grep '^releases:'"],
+      "expectedOutput": "releases:x:1100:ops",
+      "hint": "getent için veritabanı adı group, sorgu anahtarı releases.",
+      "explanation": "Grup mevcut ve numarası 1100. Hedef hesabı eklerken mevcut ops üyeliğini koru.",
+      "verification": "Uygulama grubunun mevcut kaydını buldun."
+    },
+    {
+      "question": "useradd ile publisher sistem hesabını kendi birincil grubuyla oluştur. Ev dizini yaratma, kabuğu /usr/sbin/nologin yap. Başarıda && id publisher ile denetle.",
+      "acceptedCommands": ["sudo useradd -r -U -M -s /usr/sbin/nologin publisher && id publisher", "sudo useradd -rUM -s /usr/sbin/nologin publisher && id publisher", "sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin publisher && id publisher"],
+      "expectedOutput": "uid=987(publisher) gid=987(publisher) groups=987(publisher)",
+      "hint": "-r sistem hesabı, -U özel grup, -M ev dizini oluşturmama, -s kabuk seçer.",
+      "explanation": "Hesap kendi birincil grubunda. Hizmet verileri için gereken dizini ayrıca ve sınırlı izinlerle hazırlayabilirsin.",
+      "verification": "Ayrı UID ve GID ile bir sistem hesabı oluşturdun."
+    },
+    {
+      "question": "usermod ile publisher hesabını mevcut üyeliklerini koruyarak releases grubuna ekle. Ardından && id -nG publisher ile grup adlarını al.",
+      "acceptedCommands": ["sudo usermod -aG releases publisher && id -nG publisher", "sudo usermod -a -G releases publisher && id -nG publisher", "sudo usermod --append --groups releases publisher && id -nG publisher"],
+      "expectedOutput": "publisher releases",
+      "hint": "-aG ile birlikte önce grup sonra hesap adı gelir.",
+      "explanation": "-a, ek grupların değiştirilmesi yerine belirtilen grubun eklenmesini sağlar. Yeni başlatılan süreçler güncel üyelikleri alır.",
+      "verification": "Ek grup üyeliğini doğruladın."
+    },
+    {
+      "question": "publisher hesabının passwd kaydını getent ile al.",
+      "acceptedCommands": ["getent passwd publisher", "getent passwd 987"],
+      "expectedOutput": "publisher:x:987:987::/home/publisher:/usr/sbin/nologin",
+      "hint": "getent ile bu kez passwd veritabanını sorgula.",
+      "explanation": "Ev yolu kayıtta yer alabilir. -M nedeniyle dizinin kendisi bu işlemde oluşturulmadı.",
+      "verification": "Hesap kaydındaki ev yolu ile kabuğu ayırt ettin."
+    },
+    {
+      "type": "answer",
+      "question": "Etkileşimli kabuk açılmasını reddeden programın tam yolu ne?",
+      "acceptedCommands": ["/usr/sbin/nologin"],
+      "hint": "Son iki noktanın sağındaki alanı oku.",
+      "explanation": "nologin etkileşimli kabuk erişimini reddeder. systemd, programı bu kimlikle doğrudan başlatabilir."
+    }
+  ],
+  "verification": "getent group releases ile ops ve publisher üyeliklerini, sudo -l -U publisher ile yönetici yetkisi verilmediğini kontrol et.",
+  "quiz": {
+    "question": "Bir hesabı ek gruba alırken usermod -G tek başına kullanılırsa hangi risk doğar?",
+    "choices": ["UID değişir", "Diğer ek grup üyelikleri kaybolabilir", "Kabuk otomatik değişir"],
+    "correct": 1,
+    "explanation": "-G ek grup listesini belirler. Var olan üyelikleri korumak için -aG kullanılır."
+  }
+}

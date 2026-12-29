@@ -1,0 +1,57 @@
+{
+  "id": "alert-routing",
+  "title": "Alarmı Prometheus kuralından bildirim kanalına izleme",
+  "description": "Staging tatbikatında test hedefi üç dakikadır erişilemiyor. Yalnız HostDown alarmı etkin. Alarmın doğru alıcıya ulaştığını önceden kaydedilen test teslimatıyla doğrula. Yeni bildirim gönderme. jq kurulu.",
+  "category": "İzleme",
+  "difficulty": "İleri",
+  "directory": "/opt/monitoring",
+  "relatedGuide": ["how-to/monitoring-stack", "security/monitoring", "file-templates/monitoring-stack", "how-to/monitoring"],
+  "steps": [
+    {
+      "question": "Çalışan prometheus servisinde promtool check rules ile /etc/prometheus/rules.yml dosyasını kontrol et. Compose ile TTY ayırma.",
+      "acceptedCommands": ["docker compose exec -T prometheus promtool check rules /etc/prometheus/rules.yml", "docker compose exec --no-TTY prometheus promtool check rules /etc/prometheus/rules.yml"],
+      "expectedOutput": "Checking /etc/prometheus/rules.yml\n  SUCCESS: 4 rules found",
+      "hint": "docker compose exec -T prometheus sonrasında promtool komutunu yaz.",
+      "explanation": "Dosyadaki dört kural okunabiliyor. Çalışan sunucuda alarm durumunu ayrıca sorgula.",
+      "verification": "Prometheus kural dosyasını doğruladın."
+    },
+    {
+      "question": "Prometheus /api/v1/alerts yanıtından jq -r ile ilk alarmın .labels.alertname ve .state alanlarını yazdır.",
+      "acceptedCommands": ["curl -fsS http://127.0.0.1:9090/api/v1/alerts | jq -r '.data.alerts[0] | .labels.alertname, .state'", "curl -fsS http://127.0.0.1:9090/api/v1/alerts | jq -r '.data.alerts[0] | .labels.alertname,.state'"],
+      "expectedOutput": "HostDown\nfiring",
+      "hint": "9090 portunu kullan ve | jq -r '.data.alerts[0] | .labels.alertname, .state' ekle.",
+      "explanation": "HostDown koşulu bekleme süresini doldurmuş. Prometheus tarafında alarm etkin.",
+      "verification": "Kural dosyası ile etkin alarm durumunu ayırdın."
+    },
+    {
+      "question": "Alertmanager'ın 9093 portundaki /api/v2/alerts yolunu sorgula. jq -r ile ilk alarmın .labels.alertname ve .receivers[].name değerlerini al.",
+      "acceptedCommands": ["curl -fsS http://127.0.0.1:9093/api/v2/alerts | jq -r '.[0] | .labels.alertname, .receivers[].name'", "curl -fsS http://127.0.0.1:9093/api/v2/alerts | jq -r '.[0] | .labels.alertname,.receivers[].name'"],
+      "expectedOutput": "HostDown\nstaging-oncall",
+      "hint": "Alertmanager bir dizi döndürür. jq -r '.[0] | .labels.alertname, .receivers[].name' kullan.",
+      "explanation": "Alertmanager aynı alarmı aldı ve staging-oncall alıcısına yönlendirdi. Teslimatı alıcı tarafında doğrula.",
+      "verification": "Alertmanager'da seçilen alıcıyı gördün."
+    },
+    {
+      "type": "answer",
+      "question": "Hangi alıcının teslimat kaydını incelemelisin?",
+      "acceptedCommands": ["staging-oncall", "receiver=staging-oncall"],
+      "hint": "Alarm adının altındaki değeri oku.",
+      "explanation": "Staging alıcısına ait kaydı kontrol etmek üretim ekibine deneme bildirimi gönderilmediğini değerlendirmene de yardımcı olur."
+    },
+    {
+      "question": "Tatbikata ait receiver.log dosyasında HostDown içeren son satırı grep ve tail ile getir.",
+      "acceptedCommands": ["grep HostDown receiver.log | tail -n 1", "grep -F 'HostDown' receiver.log | tail -1"],
+      "expectedOutput": "2026-05-12T08:02:38Z receiver=staging-oncall alert=HostDown instance=probe-lab:9100 state=firing delivered=true",
+      "hint": "grep HostDown receiver.log çıktısını tail -n 1 ile sınırla.",
+      "explanation": "Deneme kanalında teslimat görülüyor. Hedef döndüğünde çözülme bildirimi etkinse onu da kontrol et.",
+      "verification": "Uçtan uca teslimatı alıcının kendi kaydıyla doğruladın."
+    }
+  ],
+  "verification": "Tatbikat sonrasında curl -fsS http://127.0.0.1:9090/api/v1/alerts ile HostDown kaydının düştüğünü ve grep HostDown receiver.log ile beklenen çözülme bildirimini kontrol et.",
+  "quiz": {
+    "question": "Kuraldaki for: 2m neyi belirler?",
+    "choices": ["Bildirim tekrar aralığını", "Alarmın firing olması için koşulun kesintisiz sağlanacağı süreyi", "Metriklerin saklama süresini"],
+    "correct": 1,
+    "explanation": "Kural, ilgili etiket kümesi için koşul değerlendirmelerde devam ederse bekleme süresi sonunda etkinleşir."
+  }
+}

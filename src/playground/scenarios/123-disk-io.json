@@ -1,0 +1,66 @@
+{
+  "id": "disk-io-wait",
+  "title": "Yedekleme sırasında disk gecikmesini ölçme",
+  "description": "Her gece 02.00’de raporlar yavaşlıyor. Normalde /srv üzerinde ortalama I/O bekleme süresi 5 ms altında. sysstat kurulu, saatler UTC ve ölçüm dili İngilizce.",
+  "category": "Performans",
+  "difficulty": "İleri",
+  "relatedGuide": ["runbooks/disk-io", "troubleshooting/performance", "reference/commands/disk", "how-to/backups"],
+  "steps": [
+    {
+      "question": "findmnt ile /srv/reports yolunu içeren dosya sisteminin kaynağını başlıksız göster.",
+      "acceptedCommands": ["findmnt -n -o SOURCE -T /srv/reports", "findmnt -no SOURCE -T /srv/reports", "findmnt -T /srv/reports -no SOURCE"],
+      "expectedOutput": "/dev/vdb1",
+      "hint": "-T yolun ait olduğu dosya sistemini seçer. -n -o SOURCE ile yalnızca kaynağı al.",
+      "explanation": "Rapor dizini vdb diskinin ilk bölümünde. Gecikmeyi ilgili blok aygıtında ölç.",
+      "verification": "Uygulama dizininden blok aygıtına ulaştın."
+    },
+    {
+      "question": "sar ile diskleri aygıt adlarıyla iki kez birer saniye arayla örnekle. grep -E ile DEV başlığı ve vdb satırlarını al.",
+      "acceptedCommands": ["sar -d -p 1 2 | grep -E 'DEV|vdb'", "sar -dp 1 2 | grep -E 'DEV|vdb'", "sar -d -p 1 2 | grep -E 'vdb|DEV'"],
+      "table": true,
+      "expectedOutput": "02:01:00  DEV      tps   rkB/s    wkB/s  dkB/s  areq-sz  aqu-sz  await  %util\n02:01:01  vdb   400.00    0.00 51200.00   0.00   128.00   32.00  80.00  99.60\n02:01:02  vdb   400.00    0.00 51200.00   0.00   128.00   36.00  90.00 100.00\nAverage:  vdb   400.00    0.00 51200.00   0.00   128.00   34.00  85.00  99.80",
+      "hint": "sar -d -p ardından 1 2 ve | grep -E 'DEV|vdb' kullan.",
+      "explanation": "Yazma trafiği baskın. Yüksek kuyruk uzunluğu ve artan gecikme birlikte değerlendirilmeli. %util tek başına sanal diskin kapasite sınırını göstermez.",
+      "verification": "Kısa örneklemde yazma hızını, kuyruk boyunu ve beklemeyi okudun."
+    },
+    {
+      "type": "answer",
+      "question": "İki örneğin ortalama I/O bekleme süresi kaç milisaniye?",
+      "acceptedCommands": ["85", "85 ms", "85.00", "85,00"],
+      "hint": "Average satırının await sütununa bak.",
+      "explanation": "85 ms, olağan 5 ms üst sınırının 17 katı. Aynı zaman aralığındaki yazıcı süreçleri araştır."
+    },
+    {
+      "question": "pidstat ile bir saniyelik tek disk örneği al. grep ile yalnızca Average satırlarını göster.",
+      "acceptedCommands": ["pidstat -d 1 1 | grep Average", "pidstat -d 1 1 | grep '^Average'", "pidstat -d 1 1 | grep 'Average:'"],
+      "table": true,
+      "expectedOutput": "Average:  UID    PID   kB_rd/s   kB_wr/s kB_ccwr/s iodelay  Command\nAverage:  993   2172      0.00   1024.00      0.00       3  reports\nAverage:  996   4510      0.00  50176.00      0.00       0  archive",
+      "hint": "pidstat -d ile başla. Aralık ve adet için 1 1, süzmek için | grep Average kullan.",
+      "explanation": "archive en yoğun yazıcı. pidstat süreç başına toplamı verdiği için çıktının gerçekten vdb üzerinde olduğunu ayrıca araştır.",
+      "verification": "Yüksek yazma hacmine sahip sürecin PID değerini buldun."
+    },
+    {
+      "question": "lsof ile PID 4510’un açık dosyaları arasında /srv/ altındaki yolları grep ile süz.",
+      "acceptedCommands": ["sudo lsof -p 4510 | grep /srv/", "sudo lsof -p 4510 | grep '/srv/'", "sudo lsof -p 4510 | grep -F /srv/"],
+      "expectedOutput": "archive  4510  backup  4w  REG  252,17  3145728000  9021  /srv/staging/nightly.tar",
+      "hint": "sudo lsof -p ardından PID ve | grep /srv/ kullan.",
+      "explanation": "Arşiv dosyası yazma modunda açık. Staging dizini için de aygıtı doğrulayarak paylaşılan disk varsayımını sına.",
+      "verification": "Yazıcı süreci arşiv dosyasına kadar izledin."
+    },
+    {
+      "question": "Arşiv dosyasının bulunduğu aygıtı findmnt ile başlıksız göster.",
+      "acceptedCommands": ["findmnt -no SOURCE -T /srv/staging/nightly.tar", "findmnt -n -o SOURCE -T /srv/staging/nightly.tar", "findmnt -T /srv/staging/nightly.tar -no SOURCE"],
+      "expectedOutput": "/dev/vdb1",
+      "hint": "İlk sorgudaki hedefi arşivin tam yoluyla değiştir.",
+      "explanation": "Raporlar ve staging aynı bölümde. İşin tamamlanmasından sonra ya da onaylı zamanlama değişikliğiyle aynı ölçümleri karşılaştır.",
+      "verification": "İki iş yükünün ortak diski kullandığını doğruladın."
+    }
+  ],
+  "verification": "Benzer rapor yükünde sar -d -p 1 5 ve pidstat -d 1 5 ile tekrar ölç. await değerinin 5 ms altına indiğini, raporların hızlandığını ve yedekleme hedefinin hâlâ sağlandığını kontrol et.",
+  "quiz": {
+    "question": "Yedekleme bitince de gecikme yüksek ve çekirdek günlüğünde I/O hataları var. Sonraki adım nedir?",
+    "choices": ["Hataları zaman damgalarıyla depolama ekibine iletmek", "Paralel arşiv sayısını artırmak", "Raporların CPU sınırını artırmak"],
+    "correct": 0,
+    "explanation": "Süren gecikmeyle birlikte aygıt hataları varsa depolama katmanını ayrıca incelemek gerekir."
+  }
+}

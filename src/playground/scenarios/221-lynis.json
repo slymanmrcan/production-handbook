@@ -1,0 +1,57 @@
+{
+  "id": "lynis-index-trend",
+  "title": "Lynis puanı yükselirken açık kalan kontrolü bulma",
+  "description": "Aynı Lynis sürümü ve profiliyle yapılan iki taramanın raporları özel dizine alındı. Yeni rapor daha iyi puan aldı. Yayın için UFW etkin olmalı ve varsayılan gelen trafik reddedilmeli.",
+  "category": "Güvenlik denetimi",
+  "difficulty": "Başlangıç",
+  "directory": "/srv/audit",
+  "relatedGuide": ["security/lynis", "security/firewall", "security/advanced-tools"],
+  "steps": [
+    {
+      "question": "Önce before.dat ardından after.dat içindeki hardening_index satırlarını grep ile dosya adlarıyla birlikte göster.",
+      "acceptedCommands": ["grep '^hardening_index=' before.dat after.dat", "grep -H '^hardening_index=' before.dat after.dat", "grep hardening_index before.dat after.dat"],
+      "expectedOutput": "before.dat:hardening_index=70\nafter.dat:hardening_index=78",
+      "hint": "grep arama kalıbından sonra iki dosyayı sırayla yaz.",
+      "explanation": "Endeks sekiz puan yükselmiş. Zorunlu kontrollerden biri hâlâ eksik olabilir.",
+      "verification": "Eş koşullarda üretilmiş iki taramanın endeksini karşılaştırdın."
+    },
+    {
+      "question": "Yeni raporda warning[] metninin geçtiği satırları say. Köşeli parantezleri olduğu gibi aramak için grep -F kullan.",
+      "acceptedCommands": ["grep -Fc 'warning[]' after.dat", "grep -F -c 'warning[]' after.dat", "grep -F 'warning[]' after.dat | wc -l"],
+      "expectedOutput": "1",
+      "hint": "grep -Fc ile sabit metin eşleşmelerinin satır sayısını al.",
+      "explanation": "Rapor bir uyarı içeriyor. Denetim kodunu ayrı alarak ayrıntılı loga geçebilirsin.",
+      "verification": "Uyarıları önerilerden ayrı saydın."
+    },
+    {
+      "question": "Aynı uyarının ilk alanını yazdır. grep -F ile eşleşmeyi cut komutuna aktar ve ayraç olarak | kullan.",
+      "acceptedCommands": ["grep -F 'warning[]' after.dat | cut -d'|' -f1", "grep -F 'warning[]' after.dat | cut -d '|' -f 1"],
+      "expectedOutput": "warning[]=FIRE-4512",
+      "hint": "Önceki grep komutundan -c seçeneğini çıkar. Ardından | cut -d'|' -f1 ekle.",
+      "explanation": "FIRE-4512 güvenlik duvarı incelemesini gerektiriyor. Bu sunucunun politikasını UFW üzerinden de doğrula.",
+      "verification": "Takip edilecek denetim kodunu aldın."
+    },
+    {
+      "question": "UFW durumunu sudo ile ayrıntılı olarak göster.",
+      "acceptedCommands": ["sudo ufw status verbose", "sudo ufw status"],
+      "expectedOutput": "Status: inactive",
+      "hint": "sudo ufw status komutuna verbose ekle.",
+      "explanation": "UFW etkin değil. Başka bir katmanda filtreleme olsa bile bu sunucunun zorunlu UFW koşulu eksik.",
+      "verification": "Denetim bulgusunu yerel güvenlik duvarının durumuyla karşılaştırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Yayın kararı için Go veya No-Go yaz.",
+      "acceptedCommands": ["No-Go", "no go", "nogo"],
+      "hint": "UFW bu sunucuda zorunlu.",
+      "explanation": "Yayın beklemeli. Yönetim erişimini koruyacak kurallar ve konsol erişimi hazırlanmadan UFW etkinleştirilmemeli."
+    }
+  ],
+  "verification": "Onaylı düzeltme sonrası sudo ufw status verbose çıktısında active ve deny (incoming) ara. sudo lynis audit system -Q ile aynı denetimi yinele ve yönetim erişimini ikinci oturumda doğrula.",
+  "quiz": {
+    "question": "Lynis endeksi hangi karşılaştırma için uygundur?",
+    "choices": ["Aynı profille zaman içindeki değişim", "Bir mevzuata kesin uyum", "Anlık bağlantı sayısı"],
+    "correct": 0,
+    "explanation": "Endeks değişimi incelemeye yön verir. Yayın kararında gerekli kontrolleri tek tek doğrula."
+  }
+}

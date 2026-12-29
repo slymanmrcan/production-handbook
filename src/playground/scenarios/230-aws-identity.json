@@ -1,0 +1,56 @@
+{
+  "id": "aws-identity-check",
+  "title": "AWS CLI ile doğru hesabı ve rolü seçme",
+  "description": "EC2 envanteri için 123456789012 numaralı eğitim hesabında InventoryReader rolüyle çalışacaksın. Operatör terminalinde iki kısa ömürlü SSO oturumu açık. Hedef bölge eu-central-1.",
+  "category": "Bulut",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["cloud/aws/cli", "cloud/aws/concepts", "cloud/shared/iam-guardrails", "cloud/shared"],
+  "steps": [
+    {
+      "question": "AWS CLI için yapılandırılan profil adlarını listele.",
+      "acceptedCommands": ["aws configure list-profiles", "aws configure list-profiles --no-cli-pager"],
+      "expectedOutput": "default\nlab-reader",
+      "hint": "aws configure altında list-profiles kullan.",
+      "explanation": "İki profil var. İsimleri hangi hesaba bağlı olduklarını tek başına doğrulamaz.",
+      "verification": "Kayıtlı AWS profillerini kimlik bilgisi yazdırmadan listeledin."
+    },
+    {
+      "question": "Varsayılan oturumdaki hesabın numarasını STS get-caller-identity çağrısında yalnız Account alanını text olarak seçerek göster.",
+      "acceptedCommands": ["aws sts get-caller-identity --query Account --output text", "aws sts get-caller-identity --output text --query Account", "aws sts get-caller-identity --query 'Account' --output text"],
+      "expectedOutput": "111122223333",
+      "hint": "aws sts get-caller-identity komutuna --query Account --output text ekle.",
+      "explanation": "Varsayılan oturum başka hesaba ait. Bu oturumla envanter sorgusuna geçme.",
+      "verification": "Varsayılan hesaptaki uyuşmazlığı buldun."
+    },
+    {
+      "question": "lab-reader profilinde aynı STS sorgusuyla Arn alanını text olarak getir.",
+      "acceptedCommands": ["aws sts get-caller-identity --profile lab-reader --query Arn --output text", "aws --profile lab-reader sts get-caller-identity --query Arn --output text", "aws sts get-caller-identity --query Arn --output text --profile lab-reader"],
+      "expectedOutput": "arn:aws:sts::123456789012:assumed-role/InventoryReader/ops-lab",
+      "hint": "--profile lab-reader --query Arn --output text seçeneklerini kullan.",
+      "explanation": "ARN beklenen hesap numarasını, üstlenilen rolü ve oturum adını içeriyor. Rolün gerçek izinlerini IAM politikasından incele.",
+      "verification": "Oturumun hesap ve rol kimliğini STS ile doğruladın."
+    },
+    {
+      "type": "answer",
+      "question": "ARN içinde assumed-role sonrasında hangi rol adı görünüyor?",
+      "acceptedCommands": ["InventoryReader"],
+      "hint": "Rol adı iki eğik çizgi arasında.",
+      "explanation": "InventoryReader beklenen rol. Son bölüm olan ops-lab oturumun adı."
+    },
+    {
+      "question": "lab-reader profilinde kayıtlı region değerini aws configure get ile doğrula.",
+      "acceptedCommands": ["aws configure get region --profile lab-reader", "aws --profile lab-reader configure get region", "aws configure get profile.lab-reader.region"],
+      "expectedOutput": "eu-central-1",
+      "hint": "aws configure get region ardından profil seçeneğini ekle.",
+      "explanation": "Kayıtlı bölge hedefle uyuşuyor. Komutta açıkça --region vererek çalışma bölgesini de sabitleyebilirsin.",
+      "verification": "Profildeki kayıtlı AWS bölgesini kontrol ettin."
+    }
+  ],
+  "verification": "aws ec2 describe-instances --profile lab-reader --region eu-central-1 --query 'Reservations[].Instances[].InstanceId' ile izin verilen envanteri doğrula. Kimlik veya bölge uyuşmazlığında işlemi durdur.",
+  "quiz": {
+    "question": "STS yanıtındaki ARN tek başına hangi bilgiyi vermez?",
+    "choices": ["Rolün adını", "Gerçek izinlerin yalnızca okumayla sınırlı olduğunu", "Oturum ARN’sindeki hesap numarasını"],
+    "correct": 1,
+    "explanation": "Adlandırma bir ipucudur. Etkin izinler ilgili politikalara ve erişim sınırlarına bağlıdır."
+  }
+}

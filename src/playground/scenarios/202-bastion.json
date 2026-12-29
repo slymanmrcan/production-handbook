@@ -1,0 +1,56 @@
+{
+  "id": "bastion-config",
+  "title": "Bastion üzerinden özel hedefe giden yolu okuma",
+  "description": "web-01 üzerindeki onaylı bakım istemcisinde db-lab ve jump takma adları tanımlı. Bağlantı kurmadan OpenSSH’nin hangi yolu seçeceğini incele.",
+  "category": "SSH",
+  "difficulty": "Orta",
+  "relatedGuide": ["security/bastion", "security/ssh"],
+  "steps": [
+    {
+      "question": "Kullanıcı SSH yapılandırmasının izinlerini uzun liste biçiminde göster.",
+      "acceptedCommands": ["ls -l ~/.ssh/config", "ls -la ~/.ssh/config", "ls -l /home/ops/.ssh/config"],
+      "expectedOutput": "-rw------- 1 ops ops 248 May 12 08:40 /home/ops/.ssh/config",
+      "hint": "ls -l ile ~/.ssh/config dosyasına bak.",
+      "explanation": "Yalnızca ops okuyup yazabiliyor. İstemci ayarlarını bu hesapla değerlendir.",
+      "verification": "Kullanıcı ayar dosyasının sahibini doğruladın."
+    },
+    {
+      "question": "ssh -G ile db-lab için hesaplanan hostname, user ve port satırlarını birlikte süz.",
+      "acceptedCommands": ["ssh -G db-lab | grep -E '^(hostname|user|port) '", "ssh -G db-lab | grep -E '^(user|hostname|port) '"],
+      "expectedOutput": "user ops\nhostname 10.0.0.5\nport 2222",
+      "hint": "grep -E için ^(hostname|user|port) deseninin sonuna tek boşluk koy.",
+      "explanation": "Özel adres ve SSH portu hedef sunucuya ait. -G ayarları hesaplayıp çıkar.",
+      "verification": "Hedef hesabı ve özel IP’yi buldun."
+    },
+    {
+      "question": "Aynı takma ad için proxyjump ayarını tek satırda getir.",
+      "acceptedCommands": ["ssh -G db-lab | grep proxyjump", "ssh -G db-lab | grep '^proxyjump '"],
+      "expectedOutput": "proxyjump jump",
+      "hint": "ssh -G db-lab çıktısında grep ile proxyjump ara.",
+      "explanation": "İstemci önce ayrı bir geçiş sunucusu kullanacak. Onun hedef ayarları bağımsızdır.",
+      "verification": "ProxyJump ile ara sunucu takma adını öğrendin."
+    },
+    {
+      "type": "answer",
+      "question": "Ara sunucu için hangi takma adı sorgulayacaksın?",
+      "acceptedCommands": ["jump"],
+      "hint": "proxyjump sözcüğünün sağındaki değeri kullan.",
+      "explanation": "jump bir istemci profili. Bu profilin kendi kullanıcı adı ve portu olabilir."
+    },
+    {
+      "question": "Ara sunucunun hostname ve port satırlarını bağlantı kurmadan doğrula.",
+      "acceptedCommands": ["ssh -G jump | grep -E '^(hostname|port) '", "ssh -G jump | grep -E '^(port|hostname) '"],
+      "expectedOutput": "hostname bastion.example.com\nport 22",
+      "hint": "ssh -G jump kullan. grep -E ile ^(hostname|port) ve ardından boşluk ara.",
+      "explanation": "Bastion 22, hedef 2222 kullanıyor. Ağ izinlerini her bağlantı ayağı için ayrı incele.",
+      "verification": "İki sunucunun farklı portlarını eşleştirdin."
+    }
+  ],
+  "verification": "ssh -G db-lab | grep forwardagent ile ajan iletiminin kapalı olduğunu kontrol et. Ağ kuralında 10.0.0.5 üzerindeki yönetim portuna yalnızca bastion kaynağından izin verildiğini doğrula.",
+  "quiz": {
+    "question": "ssh -G kontrolü hangi bilgiyi tek başına kanıtlar?",
+    "choices": ["İstemcinin seçtiği hedefi", "Bastion’ın erişilebilir olduğunu", "Hedefteki anahtarın kabul edildiğini"],
+    "correct": 0,
+    "explanation": "İstemci ayarları yerelde değerlendirilir. Erişim ve kimlik doğrulama ayrıca test edilir."
+  }
+}

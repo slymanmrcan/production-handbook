@@ -1,0 +1,59 @@
+{
+  "id": "swapfile-boot",
+  "title": "Swap dosyasının açılışta etkinleşmesini denetleme",
+  "description": "İki GiB swap dosyası hazırlanan küçük bir sunucuda ilk bakım penceresi yaklaşıyor. Dosyayı yeniden oluşturmadan mevcut kullanımı, izinleri ve sonraki açılış ayarını denetle.",
+  "category": "Performans",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["how-to/swap", "reference/commands/disk", "checklists/server-first-setup"],
+  "steps": [
+    {
+      "question": "free ile RAM ve swap durumunu okunur birimlerle göster.",
+      "acceptedCommands": ["free -h", "free --human"],
+      "table": true,
+      "expectedOutput": "               total        used        free      shared  buff/cache   available\nMem:           1.9Gi       1.2Gi       210Mi        12Mi       610Mi       710Mi\nSwap:          2.0Gi       128Mi       1.9Gi",
+      "hint": "free komutunun -h seçeneğini kullan.",
+      "explanation": "Swap kullanılıyor. Tek ölçümde görülen 128 MiB kullanım, şu anda yoğun takas yapıldığını göstermez.",
+      "verification": "Toplam ve kullanılan swap miktarlarını okudun."
+    },
+    {
+      "question": "swapon ile etkin alanların adını, türünü, boyutunu ve kullanımını göster. Öncelik sütununu gösterme.",
+      "acceptedCommands": ["swapon --show=NAME,TYPE,SIZE,USED", "swapon --show=NAME,TYPE,SIZE,USED --noheadings"],
+      "table": true,
+      "expectedOutput": "NAME      TYPE SIZE USED\n/swapfile file   2G 128M",
+      "outputByCommand": {"swapon --show=NAME,TYPE,SIZE,USED --noheadings": "/swapfile file   2G 128M"},
+      "hint": "swapon --show= ardından NAME,TYPE,SIZE,USED alanlarını yaz.",
+      "explanation": "Etkin alan /swapfile dosyası. Bir sonraki açılışta bu dosyanın kullanılması ayrıca yapılandırılmalı.",
+      "verification": "Etkin swap alanının yolunu ve türünü belirledin."
+    },
+    {
+      "question": "stat ile /swapfile için sahip, grup ve sayısal izinleri bu sırayla göster.",
+      "acceptedCommands": ["stat -c '%U %G %a' /swapfile", "stat --format='%U %G %a' /swapfile"],
+      "expectedOutput": "root root 600",
+      "hint": "stat -c ile '%U %G %a' biçimini seç.",
+      "explanation": "Dosya yalnızca root tarafından okunup yazılabiliyor. Swap bellekteki hassas verileri içerebilir.",
+      "verification": "Dosyanın sahipliğini ve erişim izinlerini kontrol ettin."
+    },
+    {
+      "question": "grep ile /etc/fstab içinde swap geçen tüm satırları, yorumlar dahil göster.",
+      "acceptedCommands": ["grep swap /etc/fstab", "grep 'swap' /etc/fstab", "grep -F swap /etc/fstab"],
+      "expectedOutput": "# /swapfile none swap sw 0 0",
+      "hint": "grep için arama metni swap, hedef /etc/fstab.",
+      "explanation": "Dosyada tek eşleşme var. Satır başındaki işarete dikkat et.",
+      "verification": "Çalışan sistemdeki alanla açılış yapılandırmasını karşılaştırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Bu fstab satırının yorum olarak okunmasına hangi karakter yol açıyor?",
+      "acceptedCommands": ["#", "kare", "diyez"],
+      "hint": "Dosya yolundan önceki ilk karakteri yaz.",
+      "explanation": "Satır # ile başladığı için etkin bir tanım yok. Başka bir etkinleştirme mekanizması yoksa yeniden başlatma sonrasında bu swap alanı gelmez."
+    }
+  ],
+  "verification": "Onaylı düzenlemeden sonra sudo findmnt --verify ile yapılandırmayı denetle. Planlı açılışın ardından swapon --show ile /swapfile kaydını ve free -h ile kapasiteyi doğrula.",
+  "quiz": {
+    "question": "Şu anda yoğun takas olup olmadığını hangi ölçüm gösterir?",
+    "choices": ["vmstat 1 5 çıktısındaki ardışık si ve so değerleri", "Dosyanın sahibi", "fstab satırının sırası"],
+    "correct": 0,
+    "explanation": "İlk rapordan sonraki si ve so sütunları örnekleme aralığındaki swap giriş ve çıkış hızlarını gösterir."
+  }
+}

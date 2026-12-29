@@ -1,0 +1,56 @@
+{
+  "id": "docker-runtime-hardening",
+  "title": "Konteynerin etkin yetkilerini doğrula",
+  "description": "Görsel dönüştüren thumb servisi yalnızca /tmp altında ara dosya üretiyor. Yeni sürümde kullanıcı, yetki ve dosya sistemi sınırlarını çalışan örnekten doğrula.",
+  "category": "Docker",
+  "difficulty": "Orta",
+  "relatedGuide": ["security/docker", "checklists/app-launch", "how-to/docker-compose"],
+  "steps": [
+    {
+      "question": "thumb içinde çalışan id komutuyla sayısal kullanıcı kimliğini öğren.",
+      "acceptedCommands": ["docker exec thumb id -u", "docker container exec thumb id -u"],
+      "expectedOutput": "1001",
+      "hint": "docker exec için konteyner adından sonra id -u kullan.",
+      "explanation": "Varsayılan kullanıcı UID 1001. Sürecin ek ayrıcalıklarını ayrıca kontrol et.",
+      "verification": "Varsayılan çalıştırma kimliğini ölçtün."
+    },
+    {
+      "question": "Kaldırılan ve eklenen capability listelerini JSON olarak yan yana göster.",
+      "acceptedCommands": ["docker inspect -f '{{json .HostConfig.CapDrop}} {{json .HostConfig.CapAdd}}' thumb", "docker inspect --format '{{json .HostConfig.CapDrop}} {{json .HostConfig.CapAdd}}' thumb"],
+      "expectedOutput": "[\"ALL\"] null",
+      "hint": "Şablonunda json .HostConfig.CapDrop, ardından json .HostConfig.CapAdd kullan.",
+      "explanation": "Varsayılan yetkilerin tamamı kaldırılmış ve açık bir ekleme yapılmamış.",
+      "verification": "Kaldırılan ve geri eklenen yetkileri karşılaştırdın."
+    },
+    {
+      "question": "Ana sürecin /proc/1/status dosyasında NoNewPrivs satırını getir.",
+      "acceptedCommands": ["docker exec thumb grep NoNewPrivs /proc/1/status", "docker exec thumb cat /proc/1/status | grep NoNewPrivs"],
+      "expectedOutput": "NoNewPrivs:\t1",
+      "hint": "docker exec thumb ile grep NoNewPrivs /proc/1/status komutunu çalıştır.",
+      "explanation": "1, ana sürecin yeni program çalıştırarak ek ayrıcalık kazanmasının kısıtlandığını gösterir.",
+      "verification": "NoNewPrivs durumunu çalışan ana süreçten doğruladın."
+    },
+    {
+      "question": "Kök dosya sisteminin salt okunur bayrağını ve tmpfs haritasını göster.",
+      "acceptedCommands": ["docker inspect -f '{{.HostConfig.ReadonlyRootfs}} {{json .HostConfig.Tmpfs}}' thumb", "docker inspect --format '{{.HostConfig.ReadonlyRootfs}} {{json .HostConfig.Tmpfs}}' thumb"],
+      "expectedOutput": "true {\"/tmp\":\"rw,noexec,nosuid,size=64m\"}",
+      "hint": "Alanları .HostConfig.ReadonlyRootfs ve json .HostConfig.Tmpfs sırasıyla yaz.",
+      "explanation": "Salt okunur kökün yanında sınırlı ve geçici bir yazma alanı tanımlı.",
+      "verification": "Geçici yazma alanının boyut ve çalıştırma sınırlarını okudun."
+    },
+    {
+      "type": "answer",
+      "question": "Dönüştürücü ara dosyalar için hangi dizini kullanmalı?",
+      "acceptedCommands": ["/tmp", "/tmp/"],
+      "hint": "Haritadaki rw seçeneğinin ait olduğu yolu oku.",
+      "explanation": "64 MiB sınırındaki /tmp geçici dosyalara uygun. Kalıcı sonuçlar ayrı depoya aktarılmalı."
+    }
+  ],
+  "verification": "Örnek dönüşüm sonrası docker logs --tail 10 thumb ile yazma hatalarını ve docker inspect -f '{{.State.Health.Status}}' thumb ile sağlığı denetle.",
+  "quiz": {
+    "question": "Konteyner yeniden oluşturulduğunda tmpfs içindeki çıktı neden kaybolur?",
+    "choices": ["tmpfs geçici depolamadır", "UID 1001 olduğu için", "noexec yazmayı engellediği için"],
+    "correct": 0,
+    "explanation": "tmpfs kalıcı depolama sağlamaz. noexec program çalıştırma davranışını sınırlar."
+  }
+}

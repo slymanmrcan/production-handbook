@@ -1,0 +1,56 @@
+{
+  "id": "apparmor-denial",
+  "title": "AppArmor dosya erişimi reddini çözümleme",
+  "description": "portal hizmeti yeni dizindeki tema dosyasını açamıyor. Unix izinleri ile AppArmor profilini karşılaştır. Koruma modunu değiştirme.",
+  "category": "Güvenlik",
+  "difficulty": "İleri",
+  "relatedGuide": ["security/apparmor", "how-to/file-permissions", "troubleshooting/common-issues"],
+  "steps": [
+    {
+      "question": "portal.service ana süreç numarasını yalnız değer olarak getir.",
+      "acceptedCommands": ["systemctl show portal.service -p MainPID --value", "systemctl show portal -p MainPID --value", "systemctl show -p MainPID --value portal"],
+      "expectedOutput": "3712",
+      "hint": "systemctl show içinde -p MainPID ve --value kullan.",
+      "explanation": "Bu PID ile hem profili hem çekirdek kaydını eşleştirebilirsin.",
+      "verification": "Servisi canlı süreciyle eşleştirdin."
+    },
+    {
+      "question": "Sürecin /proc altındaki attr/current dosyasından geçerli güvenlik profilini oku.",
+      "acceptedCommands": ["sudo cat /proc/3712/attr/current", "sudo head /proc/3712/attr/current"],
+      "expectedOutput": "/opt/portal/bin/portal (enforce)",
+      "hint": "sudo cat /proc/PID/attr/current içinde PID yerine sayıyı yaz.",
+      "explanation": "Profil enforce modunda. Politika ihlalleri işlemi engelleyebilir.",
+      "verification": "Sürecin uygulanan AppArmor profilini buldun."
+    },
+    {
+      "question": "Bu açılışın çekirdek günlüğünden pid=3712 içeren satırı getir.",
+      "acceptedCommands": ["sudo journalctl -k -b --no-pager | grep 'pid=3712'", "sudo journalctl -k -b | grep pid=3712", "sudo journalctl -k | grep pid=3712"],
+      "expectedOutput": "May 12 10:20:00 web-01 kernel: audit: type=1400 audit(1778581200.123:284): apparmor=\"DENIED\" operation=\"open\" profile=\"/opt/portal/bin/portal\" name=\"/srv/theme/main.css\" pid=3712 comm=\"portal\" requested_mask=\"r\" denied_mask=\"r\" fsuid=1004 ouid=0",
+      "hint": "sudo journalctl -k -b çıktısını grep pid=3712 ile süz.",
+      "explanation": "DENIED satırındaki profil, yol ve PID aynı işlemle ilişkili. denied_mask hangi erişimin engellendiğini verir.",
+      "verification": "Engelin yolunu ve erişim türünü çekirdek kaydında buldun."
+    },
+    {
+      "type": "answer",
+      "question": "Reddedilen erişim okuma mı yazma mı?",
+      "acceptedCommands": ["okuma", "r", "read"],
+      "hint": "denied_mask içindeki r harfini yorumla.",
+      "explanation": "Okuma reddedilmiş. Yazma yetkisi talep edilmemiş."
+    },
+    {
+      "question": "Günlükteki dosyanın sahiplik ve izinlerini uzun biçimde göster.",
+      "acceptedCommands": ["ls -l /srv/theme/main.css", "ls -la /srv/theme/main.css"],
+      "expectedOutput": "-rw-r--r-- 1 root root 824 May 12 10:16 /srv/theme/main.css",
+      "hint": "ls -l için name alanındaki dosya yolunu kullan.",
+      "explanation": "Dosyanın kendi izinleri okumaya açık olsa da profil engel koymuş. Yalnızca gereken yolun okuma iznini incelemeye gönder.",
+      "verification": "Klasik dosya izinleriyle profil kısıtını ayırdın."
+    }
+  ],
+  "verification": "Onaylı profil güncellemesinden sonra aynı isteği tekrarla. sudo journalctl -k --since '2 minutes ago' | grep DENIED ile yeni ret olup olmadığına bak ve profilin enforce kaldığını doğrula.",
+  "quiz": {
+    "question": "Tema dosyası için en dar kapsamlı düzeltme hangisi?",
+    "choices": ["Tüm profilleri kaldırmak", "Tüm dizini yazılabilir yapmak", "İhtiyaç doğrulanırsa tek dosyaya profil içinde okuma izni tanımlamak"],
+    "correct": 2,
+    "explanation": "İzin değişikliği uygulamanın gerçekten ihtiyaç duyduğu kaynak ve işlemle sınırlanır."
+  }
+}

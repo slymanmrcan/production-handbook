@@ -1,0 +1,56 @@
+{
+  "id": "host-inventory",
+  "title": "İlk oturumda sunucuyu tanıma",
+  "description": "İki yeni makinenin konsolu açık. Kurulum kaydına web-01 için kullanıcı, işletim sistemi, çekirdek ve mimari bilgilerini geçir.",
+  "category": "Linux",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["how-to/base-os", "getting-started/roadmap", "how-to", "reference", "reference/commands/system"],
+  "steps": [
+    {
+      "question": "Etkin kullanıcı adını göster.",
+      "acceptedCommands": ["whoami", "id -un", "id -nu", "id --user --name"],
+      "expectedOutput": "ops",
+      "hint": "İngilizce 'ben kimim' sorusunu tek kelime yaz.",
+      "explanation": "ops hesabındasın. Yetki isteyen işler için ayrı ayrı sudo kullanabilirsin.",
+      "verification": "whoami ile işlem yapacak hesabı kontrol ettin."
+    },
+    {
+      "question": "Makinenin adını tek satırda göster.",
+      "acceptedCommands": ["hostname", "hostnamectl --static", "uname -n", "hostname -s"],
+      "expectedOutput": "web-01",
+      "hint": "hostname komutunu tek başına kullanabilirsin.",
+      "explanation": "Ad, kurulum kaydındaki web-01 ile eşleşiyor. Aynı isim birden çok ortamda varsa sağlayıcıdaki makine kimliğini de karşılaştır.",
+      "verification": "Kurulum hedefinin adını doğruladın."
+    },
+    {
+      "question": "/etc/os-release içinden yalnızca PRETTY_NAME satırını getir.",
+      "acceptedCommands": ["grep '^PRETTY_NAME=' /etc/os-release", "grep PRETTY_NAME /etc/os-release", "grep '^PRETTY_NAME' /etc/os-release", "grep PRETTY_NAME= /etc/os-release"],
+      "expectedOutput": "PRETTY_NAME=\"Ubuntu 24.04.2 LTS\"",
+      "hint": "grep komutuna önce PRETTY_NAME desenini, sonra dosya yolunu ver.",
+      "explanation": "Dağıtım sürümü hangi paket deposunu ve kurulum yönergelerini seçeceğini belirler.",
+      "verification": "Dağıtımın Ubuntu 24.04 LTS olduğunu öğrendin."
+    },
+    {
+      "question": "Çalışan çekirdeğin sürümünü ve makine mimarisini uname ile birlikte yazdır.",
+      "acceptedCommands": ["uname -rm", "uname -mr", "uname -r -m", "uname --kernel-release --machine"],
+      "expectedOutput": "6.8.0-55-generic x86_64",
+      "hint": "Sürüm için -r, makine için -m kullan.",
+      "explanation": "Bu çıktı çalışan çekirdeği gösterir. Diskte daha yeni bir çekirdek kurulu olabilir.",
+      "verification": "uname ile çalışan çekirdek sürümünü kaydettin."
+    },
+    {
+      "type": "answer",
+      "question": "İzleme ajanının x86_64 ve aarch64 derlemeleri var. Hangisini bu sunucu için seçersin?",
+      "acceptedCommands": ["x86_64", "amd64", "x86-64"],
+      "hint": "uname çıktısının son alanını oku.",
+      "explanation": "x86_64, Ubuntu paketlerinde amd64 adıyla karşılaşacağın mimaridir."
+    }
+  ],
+  "verification": "dpkg --print-architecture ile amd64 çıktısını kontrol et. Kurulum kaydında hostname ve uname -r sonuçlarını ayrı alanlara yaz.",
+  "quiz": {
+    "question": "Çekirdek paketi güncellendi. Şu anda hangi sürüm çalışıyor?",
+    "choices": ["uname -r ile görünen", "Depodaki en yeni sürüm", "PRETTY_NAME içindeki sürüm"],
+    "correct": 0,
+    "explanation": "uname çalışan çekirdeğe sorar. Paket envanteri birden fazla sürüm içerebilir."
+  }
+}

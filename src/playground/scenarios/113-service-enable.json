@@ -1,0 +1,65 @@
+{
+  "id": "service-first-start",
+  "title": "Yeni systemd servisini etkinleştirme",
+  "description": "Önceden test edilmiş rapor işçisinin birim dosyası web-01 üzerine kuruldu. Onaylı devreye alma sırasında birimi denetle, çalıştır ve ilk işi aldığını doğrula.",
+  "category": "systemd",
+  "difficulty": "Orta",
+  "relatedGuide": ["how-to/systemd-service", "file-templates/systemd", "reference/commands/system"],
+  "directory": "/etc/systemd/system",
+  "steps": [
+    {
+      "question": "report-worker.service içinden User ve ExecStart satırlarını grep -E ile seç.",
+      "acceptedCommands": ["grep -E '^(User|ExecStart)=' report-worker.service", "grep -E '^User=|^ExecStart=' report-worker.service", "grep -E 'User=|ExecStart=' report-worker.service"],
+      "expectedOutput": "User=reports\nExecStart=/opt/reports/bin/worker",
+      "hint": "Satır başında (User|ExecStart) grubunu ve ardından eşittir işaretini ara.",
+      "explanation": "İşçi kendi hesabıyla ve mutlak bir program yoluyla çalışacak. Dosyanın tamamını denetlemeye geçebilirsin.",
+      "verification": "Çalıştırılacak programı ve servis hesabını gözden geçirdin."
+    },
+    {
+      "question": "systemd-analyze ile birim dosyasını doğrula. Başarılıysa echo OK yazdır.",
+      "acceptedCommands": ["sudo systemd-analyze verify ./report-worker.service && echo OK", "systemd-analyze verify report-worker.service && echo OK", "systemd-analyze verify /etc/systemd/system/report-worker.service && echo OK", "systemd-analyze verify ./report-worker.service && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "verify alt komutuna ./report-worker.service ver ve && echo OK ekle.",
+      "explanation": "Doğrulayıcı hata bildirmedi. Uygulamanın kuyruk bağlantısı ancak çalışma sırasında sınanabilir.",
+      "verification": "Birim dosyasını başlatmadan doğruladın."
+    },
+    {
+      "question": "Birim dosyalarını systemd’ye yeniden okut. Başarıda echo OK yazdır.",
+      "acceptedCommands": ["sudo systemctl daemon-reload && echo OK", "sudo systemctl --system daemon-reload && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "systemctl daemon-reload için sudo kullan ve && echo OK ekle.",
+      "explanation": "systemd yeni tanımı yükledi. Bu adım çalışan uygulamaları yeniden başlatmaz.",
+      "verification": "systemd yöneticisine yeni tanımı okuttun."
+    },
+    {
+      "question": "report-worker servisini açılışta çalışacak biçimde etkinleştir ve aynı komutla şimdi de başlat.",
+      "acceptedCommands": ["sudo systemctl enable --now report-worker", "sudo systemctl enable --now report-worker.service", "sudo systemctl --now enable report-worker.service"],
+      "expectedOutput": "Created symlink /etc/systemd/system/multi-user.target.wants/report-worker.service → /etc/systemd/system/report-worker.service.",
+      "hint": "enable kalıcı etkinleştirir. --now mevcut oturumda da başlatır.",
+      "explanation": "Oluşturulan bağlantı açılış bağımlılığını gösterir. İşçinin gerçek durumunu günlüğünden kontrol et.",
+      "verification": "Açılış bağlantısını oluşturup servisi başlattın."
+    },
+    {
+      "question": "journalctl ile report-worker biriminin son iki kaydını getir.",
+      "acceptedCommands": ["journalctl -u report-worker -n 2 --no-pager", "journalctl -u report-worker.service -n 2", "journalctl -u report-worker -n 2"],
+      "expectedOutput": "May 12 11:50:12 web-01 worker[2861]: connected queue=reports\nMay 12 11:50:13 web-01 worker[2861]: accepted job=842",
+      "hint": "-u report-worker birimi, -n 2 kayıt sayısını seçer.",
+      "explanation": "İşçi kuyruğa bağlanmış ve bir iş almış. İşin tamamlanıp tamamlanmadığını ayrıca izle.",
+      "verification": "Uygulamanın iş aldığını günlükten doğruladın."
+    },
+    {
+      "type": "answer",
+      "question": "Sonuç kaydını arayacağın iş numarası kaç?",
+      "acceptedCommands": ["842", "job=842"],
+      "hint": "Köşeli parantezdeki süreç numarasından sonra gelen job alanına bak.",
+      "explanation": "İş kimliği 842, sürecin PID değeri 2861. Aynı süreç birçok işi işleyebilir."
+    }
+  ],
+  "verification": "systemctl is-active report-worker ve systemctl is-enabled report-worker sırasıyla active ve enabled dönmeli. journalctl -u report-worker -g 'job=842' ile bitiş kaydını kontrol et.",
+  "quiz": {
+    "question": "Bir servisi yalnızca bu açılışta çalıştırmak için hangi işlem yeterli?",
+    "choices": ["daemon-reload", "enable", "start"],
+    "correct": 2,
+    "explanation": "start o anda çalıştırır. enable açılış bağlantılarını yönetir."
+  }
+}

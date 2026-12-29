@@ -1,0 +1,56 @@
+{
+  "id": "service-task-budget",
+  "title": "systemd görev sınırının dolduğunu kanıtlama",
+  "description": "reports.service yeni iş parçacığı oluşturamıyor. Makinede boş bellek var. cgroup v2 sayaçlarıyla birim sınırını incele.",
+  "category": "Güvenlik",
+  "difficulty": "İleri",
+  "relatedGuide": ["security/resource-limits", "how-to/systemd-service", "troubleshooting/performance"],
+  "steps": [
+    {
+      "question": "systemctl show ile reports.service için yalnızca ControlGroup değerini al.",
+      "acceptedCommands": ["systemctl show reports.service -p ControlGroup --value", "systemctl show -p ControlGroup --value reports", "systemctl show reports -p ControlGroup --value"],
+      "expectedOutput": "/system.slice/reports.service",
+      "hint": "Özelliği -p ControlGroup ile seç, --value ekle.",
+      "explanation": "Bu göreli yolu /sys/fs/cgroup sonuna ekleyerek birimin sayaçlarına ulaşabilirsin.",
+      "verification": "Hizmetin cgroup yolunu buldun."
+    },
+    {
+      "question": "Birim dizinindeki pids.max dosyasını oku.",
+      "acceptedCommands": ["cat /sys/fs/cgroup/system.slice/reports.service/pids.max", "head /sys/fs/cgroup/system.slice/reports.service/pids.max"],
+      "expectedOutput": "100",
+      "hint": "cat ile /sys/fs/cgroup altında bulduğun dizine pids.max ekle.",
+      "explanation": "Birimde aynı anda 100 göreve izin var. İş parçacıkları da sayılır.",
+      "verification": "Yapılandırılmış görev tavanını okudun."
+    },
+    {
+      "question": "Aynı dizinde pids.current dosyasını oku.",
+      "acceptedCommands": ["cat /sys/fs/cgroup/system.slice/reports.service/pids.current", "head /sys/fs/cgroup/system.slice/reports.service/pids.current"],
+      "expectedOutput": "100",
+      "hint": "Önceki dosya adını pids.current ile değiştir.",
+      "explanation": "Anlık sayı sınırla eşleşti. Önceden reddedilen görevleri olay sayacından doğrula.",
+      "verification": "Mevcut görev sayısını sınırla karşılaştırdın."
+    },
+    {
+      "question": "pids.events dosyasını getir.",
+      "acceptedCommands": ["cat /sys/fs/cgroup/system.slice/reports.service/pids.events", "head /sys/fs/cgroup/system.slice/reports.service/pids.events"],
+      "expectedOutput": "max 17",
+      "hint": "Aynı cgroup dizininde cat ile pids.events oku.",
+      "explanation": "max sayacı limit nedeniyle engellenen oluşturma girişimlerini kaydeder. Bu sayı birikimlidir.",
+      "verification": "Görev oluşturma reddine ilişkin çekirdek sayacını inceledin."
+    },
+    {
+      "type": "answer",
+      "question": "Şu anda bu sınır içinde kaç yeni görev için boş yer var?",
+      "acceptedCommands": ["0", "sıfır", "sifir", "0 görev"],
+      "hint": "pids.max değerinden pids.current değerini çıkar.",
+      "explanation": "100 görev hakkı dolmuş. Havuz büyüklüğünü ve bekleyen işleri incelemeden limiti yükseltme."
+    }
+  ],
+  "verification": "Yük dengelendikten sonra systemctl show reports -p TasksCurrent -p TasksMax ile pay kaldığını ve ardışık pids.events okumalarında max sayacının artmadığını doğrula.",
+  "quiz": {
+    "question": "Bir süreç birçok iş parçacığı açarsa hangi sınır tükenebilir?",
+    "choices": ["CPUWeight", "TasksMax", "MemoryLow"],
+    "correct": 1,
+    "explanation": "TasksMax iş parçacıklarını da kapsar. Yalnızca süreç sayısını izlemek eksik kalır."
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "id": "package-install",
+  "title": "APT ile aracı kontrollü kurma",
+  "description": "web-01 üzerindeki dosya raporu için tree gerekiyor. İmzalı Ubuntu aynasını kullanan bu test makinesinde kurulacak paketi, etkisini ve son durumu doğrula.",
+  "category": "Linux",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["how-to/package-management", "how-to/base-os"],
+  "steps": [
+    {
+      "question": "Paket dizinini apt-get ile yenile. Yalnız hata mesajlarını göster ve başarıda echo OK yazdır.",
+      "acceptedCommands": ["sudo apt-get -qq update && echo OK", "sudo apt-get update -qq && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "apt-get için -qq sessiz kipini sadece update ile kullan. Sonuna && echo OK ekle.",
+      "explanation": "update yerel paket dizinini yeniler. Kurulu programların sürümleri bu adımda değişmez.",
+      "verification": "Paket dizinini güncelledin."
+    },
+    {
+      "question": "apt-cache ile tree paketinin kurulu ve aday sürümlerini kaynaklarıyla göster.",
+      "acceptedCommands": ["apt-cache policy tree", "apt-cache policy 'tree'"],
+      "expectedOutput": "tree:\n  Installed: (none)\n  Candidate: 2.1.1-2ubuntu3\n  Version table:\n     2.1.1-2ubuntu3 500\n        500 https://mirror.example.com/ubuntu noble/universe amd64 Packages",
+      "hint": "apt-cache policy ardından paket adını yaz.",
+      "explanation": "Installed boş. Candidate satırı ve alttaki depo, kurulumda seçilecek sürümü ve kaynağı gösteriyor.",
+      "verification": "Aday sürümü ve Ubuntu aynasını kontrol ettin."
+    },
+    {
+      "question": "apt-get ile tree kurulumunu simüle et. Henüz yükleme yapma.",
+      "acceptedCommands": ["sudo apt-get -s install tree", "sudo apt-get --simulate install tree", "sudo apt-get install -s tree"],
+      "expectedOutput": "Reading package lists... Done\nBuilding dependency tree... Done\nReading state information... Done\nThe following NEW packages will be installed:\n  tree\n0 upgraded, 1 newly installed, 0 to remove and 0 not upgraded.\nInst tree (2.1.1-2ubuntu3 Ubuntu:24.04/noble [amd64])\nConf tree (2.1.1-2ubuntu3 Ubuntu:24.04/noble [amd64])",
+      "hint": "sudo apt-get için -s ardından install ve paket adını ver.",
+      "explanation": "Inst ve Conf satırları planlanan kurulum ve yapılandırma işlemleridir.",
+      "verification": "Paket değişikliklerini önceden simüle ettin."
+    },
+    {
+      "type": "answer",
+      "question": "Plan kaç mevcut paketi kaldırıyor?",
+      "acceptedCommands": ["0", "sıfır", "0 paket"],
+      "hint": "to remove ifadesinin hemen önündeki sayıya bak.",
+      "explanation": "Kaldırılacak paket yok ve tek yeni paket tree. Bu plan onaylı değişiklikle uyumlu."
+    },
+    {
+      "question": "tree paketini apt-get ile kur. Normal çıktıyı /dev/null hedefine yönlendir ve && command -v tree ile yolu doğrula.",
+      "acceptedCommands": ["sudo apt-get install tree >/dev/null && command -v tree", "sudo apt-get install tree > /dev/null && command -v tree", "sudo apt-get install -y tree >/dev/null && command -v tree"],
+      "expectedOutput": "/usr/bin/tree",
+      "hint": "sudo apt-get install tree ardından > /dev/null ve && command -v tree ekle.",
+      "explanation": "Kabuk programı artık /usr/bin içinde buluyor. Yönlendirme standart hata akışını açık bıraktı.",
+      "verification": "Onaylanan paketi kurup programın yolunu buldun."
+    }
+  ],
+  "verification": "dpkg-query -W tree ile kurulu sürümü adayla karşılaştır. tree -L 1 /srv ile tek seviyelik örnek raporu kontrol et.",
+  "quiz": {
+    "question": "Bir paketin yeni sürümü beklediğin halde önerilmiyor. Hangi komut beklemeye alınmış paketleri listeler?",
+    "choices": ["apt-get clean", "dpkg --print-architecture", "apt-mark showhold"],
+    "correct": 2,
+    "explanation": "showhold bekleyen paketleri gösterir. Kısıtın nedenini ve bakım planını öğrenmeden kaldırma."
+  }
+}

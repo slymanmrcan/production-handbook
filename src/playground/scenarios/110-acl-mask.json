@@ -1,0 +1,57 @@
+{
+  "id": "acl-mask",
+  "title": "ACL maskesinin sınırladığı erişimi bulma",
+  "description": "deniz hesabına yalnız haftalık raporu okuma izni tanımlandı. Buna rağmen dosya açılamıyor. Mevcut ACL girdilerini ve maske değişikliğinin etkisini incele.",
+  "category": "Linux",
+  "difficulty": "İleri",
+  "relatedGuide": ["how-to/file-permissions", "how-to/user-management"],
+  "directory": "/srv/reports",
+  "steps": [
+    {
+      "question": "ls ile week.csv dosyasının uzun liste kaydını göster.",
+      "acceptedCommands": ["ls -l week.csv", "ls -ld week.csv"],
+      "expectedOutput": "-rw-------+ 1 ops reports 862 May 12 07:00 week.csv",
+      "hint": "ls -l kullan ve izin dizisinin sonuna bak.",
+      "explanation": "Artı işareti ek erişim kayıtlarına işaret eder. Standart grup bitlerini tek başına okumak yanıltabilir.",
+      "verification": "Genişletilmiş izinlerin işaretini tanıdın."
+    },
+    {
+      "question": "getfacl ile başlıkları atlayarak week.csv erişim listesini göster.",
+      "acceptedCommands": ["getfacl -c week.csv", "getfacl --omit-header week.csv"],
+      "expectedOutput": "user::rw-\nuser:deniz:r--                  #effective:---\ngroup::---\nmask::---\nother::---",
+      "hint": "getfacl için -c seçeneği açıklama başlığını kaldırır.",
+      "explanation": "deniz için r tanımlanmış ama effective alanı boş. Sahip gruba ve başkalarına ayrıca izin verilmemiş.",
+      "verification": "Tanımlı ve etkin ACL izinlerini karşılaştırdın."
+    },
+    {
+      "type": "answer",
+      "question": "deniz kaydının okuma yetkisini kısıtlayan ACL satırının alan adı nedir?",
+      "acceptedCommands": ["mask", "mask::---", "maske"],
+      "hint": "Adlandırılmış kullanıcı ve grup girdileri için üst sınırı belirleyen satırı bul.",
+      "explanation": "mask::--- okuma dahil bütün grup sınıfı izinlerini sınırlıyor. Kapsamı genişletmeden önce etkilenecek tüm girdileri kontrol ettin."
+    },
+    {
+      "question": "Değişiklik yapmadan setfacl --test ile maskeyi yalnız okumaya açmanın sonucunu önizle.",
+      "acceptedCommands": ["setfacl --test -m m::r-- week.csv", "setfacl --test -m mask::r-- week.csv", "setfacl --test -m m:r week.csv"],
+      "expectedOutput": "week.csv: u::rw-,u:deniz:r--,g::---,m::r--,o::---",
+      "hint": "Değişiklik ifadesi -m m::r-- biçiminde. --test seçeneğini unutma.",
+      "explanation": "Başka adlandırılmış girdi yok. Grup ve diğer kullanıcılar hâlâ yetkisiz. Değişiklik yalnız istenen okuma iznini etkinleştirecek.",
+      "verification": "Maske değişikliğinin kapsamını önceden hesapladın."
+    },
+    {
+      "question": "Onaylanan maskeyi bu dosyaya uygula ve && getfacl -c week.csv ile listeyi tekrar oku.",
+      "acceptedCommands": ["setfacl -m m::r-- week.csv && getfacl -c week.csv", "setfacl -m mask::r-- week.csv && getfacl -c week.csv", "setfacl -m m:r week.csv && getfacl -c week.csv"],
+      "expectedOutput": "user::rw-\nuser:deniz:r--\ngroup::---\nmask::r--\nother::---",
+      "hint": "Önizlemedeki --test seçeneğini çıkar, sonuna denetim komutunu ekle.",
+      "explanation": "Maskede r etkin ve deniz girdisi artık sınırlanmıyor. Dosya sahibinin izni değişmedi.",
+      "verification": "Diğer girdileri koruyarak maskeyi düzelttin."
+    }
+  ],
+  "verification": "sudo -u deniz test -r /srv/reports/week.csv && echo OK ile gerçek erişimi ve sudo -u deniz test ! -w /srv/reports/week.csv && echo OK ile yazma engelini doğrula.",
+  "quiz": {
+    "question": "Aynı dosyada başka adlandırılmış kullanıcılar olsaydı neye dikkat ederdin?",
+    "choices": ["Maske yalnız dosya sahibini etkiler", "Maske yalnız son değişen girdiye aittir", "Yeni maske onların etkin izinlerini de artırabilir"],
+    "correct": 2,
+    "explanation": "ACL maskesi adlandırılmış kullanıcıların ve grup sınıfının ortak üst sınırıdır."
+  }
+}

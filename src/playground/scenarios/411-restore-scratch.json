@@ -1,0 +1,65 @@
+{
+  "id": "restore-scratch",
+  "title": "PostgreSQL yedeğini boş test veritabanına yükleme",
+  "description": "Üretime erişimi olmayan bir laboratuvardasın. Yerel PostgreSQL kümesinde yalnız restore_test yazılabilir. Güvenilir, bütünlüğü doğrulanmış orders.sql.gz tek bir tablo ve 3240 sipariş içeriyor. Bash pipefail açık. Hazır restore betiğini çalıştırmadan önce etkisini incele.",
+  "category": "Yedekleme ve kurtarma",
+  "difficulty": "İleri",
+  "directory": "/srv/dr",
+  "relatedGuide": ["scripts/library/restore", "how-to/disaster-recovery-drill", "runbooks/backup-restore-fail"],
+  "steps": [
+    {
+      "question": "restore-db.sh içindeki veritabanı silme komutunu bulmak için /usr/local/bin altındaki betikte --if-exists geçen satırı ara.",
+      "acceptedCommands": ["grep -- '--if-exists' /usr/local/bin/restore-db.sh", "grep -F -- '--if-exists' /usr/local/bin/restore-db.sh", "grep -e '--if-exists' /usr/local/bin/restore-db.sh"],
+      "expectedOutput": "docker exec \"$CONTAINER_NAME\" dropdb -U \"$DB_USER\" --if-exists \"$DB_NAME\"",
+      "hint": "grep komutuna -- ekleyerek desenin seçenek olarak yorumlanmasını önle.",
+      "explanation": "Bu betik hedefi silip yeniden oluşturuyor. Burada veritabanı silme yetkisi yok, önceden hazırlanmış boş hedefle ilerle.",
+      "verification": "Betiğin veri silen adımını çalıştırmadan belirledin."
+    },
+    {
+      "question": "psql ile restore_test üzerinde SELECT current_database(), current_user; sorgusunu başlıksız, hizalamasız ve kullanıcı ayarlarını okumadan çalıştır.",
+      "acceptedCommands": ["psql -XAt -d restore_test -c 'SELECT current_database(), current_user;'", "psql -d restore_test -XAtc 'SELECT current_database(), current_user;'"],
+      "expectedOutput": "restore_test|dr_loader",
+      "hint": "psql -XAt -d restore_test -c ardından sorguyu tek tırnak içine yaz.",
+      "explanation": "Bağlantı doğru veritabanı ve kısıtlı yükleme rolüyle kuruldu. Hedefin gerçekten boş olduğunu da sınamalısın.",
+      "verification": "Hedef veritabanı ve rolü doğruladın."
+    },
+    {
+      "question": "Aynı psql seçenekleriyle SELECT count(*) FROM pg_tables WHERE schemaname = 'public'; sorgusunu çalıştır.",
+      "acceptedCommands": ["psql -XAt -d restore_test -c \"SELECT count(*) FROM pg_tables WHERE schemaname = 'public';\"", "psql -d restore_test -XAtc \"SELECT count(*) FROM pg_tables WHERE schemaname = 'public';\""],
+      "expectedOutput": "0",
+      "hint": "Sorgunun kendi içinde tek tırnak bulunduğu için -c argümanını çift tırnakla sar.",
+      "explanation": "Arşivin yazacağı public şemasında mevcut tablo bulunmuyor. Bu kontrol diğer şemaların içeriğini kapsamaz.",
+      "verification": "Hedef şemada önceden kalmış tablo bulunmadığını gördün."
+    },
+    {
+      "question": "orders.sql.gz içindeki düz SQL'i diske açmadan psql -X ile restore_test hedefine aktar. İlk SQL hatasında durması için ON_ERROR_STOP=1 ayarla.",
+      "acceptedCommands": ["gzip -dc orders.sql.gz | psql -X -v ON_ERROR_STOP=1 -d restore_test", "gunzip -c orders.sql.gz | psql -X -v ON_ERROR_STOP=1 -d restore_test", "gzip -dc orders.sql.gz | psql -X -d restore_test -v ON_ERROR_STOP=1"],
+      "expectedOutput": "BEGIN\nCREATE TABLE\nCOPY 3240\nCOMMIT",
+      "hint": "gzip -dc orders.sql.gz çıktısını | psql -X -v ON_ERROR_STOP=1 -d restore_test ile işle.",
+      "explanation": "Bu eğitim arşivi işlemi BEGIN ve COMMIT ile çevreliyor. ON_ERROR_STOP ilk SQL hatasında istemciyi durdurur. Tek başına işlem bütünlüğü sağlamaz.",
+      "verification": "Doğrulanmış düz SQL arşivini ayrı hedefe aktardın."
+    },
+    {
+      "type": "answer",
+      "question": "COPY satırına göre kaç sipariş aktarıldı?",
+      "acceptedCommands": ["3240", "3240 sipariş"],
+      "hint": "COPY sonrasındaki sayıyı oku.",
+      "explanation": "Aktarılan satır sayısı 3240. Kalıcı sonucu ayrı bir bağlantıda kontrol et."
+    },
+    {
+      "question": "psql -XAt ile yeni bağlantıda SELECT count(*) FROM public.orders; sorgusunu çalıştır.",
+      "acceptedCommands": ["psql -XAt -d restore_test -c 'SELECT count(*) FROM public.orders;'", "psql -d restore_test -XAtc 'SELECT count(*) FROM public.orders;'"],
+      "expectedOutput": "3240",
+      "hint": "Hedefi -d restore_test ile belirt ve sorguyu -c ile ilet.",
+      "explanation": "Yeni bağlantı da beklenen satır sayısını görüyor. İçerik doğruluğu için iş kurallarını ve son sipariş zamanını da karşılaştır.",
+      "verification": "Yüklemeyi bağımsız bağlantıda kayıt sayısıyla doğruladın."
+    }
+  ],
+  "verification": "psql -XAt -d restore_test -c 'SELECT count(*) FROM public.orders;' sonucu 3240 olmalı. İzole uygulamada örnek bir siparişi okuyarak testi tamamla.",
+  "quiz": {
+    "question": "Bash pipefail bu akışta neden açık?",
+    "choices": ["SQL izinlerini otomatik verdiği için", "Veritabanını otomatik yedeklediği için", "psql başarılı görünse bile gzip hatasının işlem sonucuna yansıması için"],
+    "correct": 2,
+    "explanation": "Boru hattında bir komut başarısız olduğunda pipefail hatayı çağıran sürece iletir. SQL hataları ayrıca ON_ERROR_STOP ile ele alınır."
+  }
+}

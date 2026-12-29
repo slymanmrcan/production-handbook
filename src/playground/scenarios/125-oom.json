@@ -1,0 +1,56 @@
+{
+  "id": "worker-cgroup-oom",
+  "title": "İşçinin bellek sınırına çarptığını doğrulama",
+  "description": "render.service ana süreci çalışıyor fakat bir alt süreç saat 14.20’de kayboldu. cgroup v2 kullanılan web-01 üzerinde görevin neden yarıda kaldığını araştır.",
+  "category": "Performans",
+  "difficulty": "İleri",
+  "relatedGuide": ["runbooks/oom-kill", "troubleshooting/performance", "security/resource-limits", "how-to/systemd-service"],
+  "steps": [
+    {
+      "question": "Bu açılışın çekirdek günlüğünde Killed process geçen son satırı getir.",
+      "acceptedCommands": ["sudo journalctl -k -b --no-pager | grep 'Killed process' | tail -n 1", "sudo journalctl -k -b | grep 'Killed process' | tail -1", "sudo journalctl -k -b --no-pager | grep 'Killed process' | tail -1"],
+      "expectedOutput": "May 12 14:20:03 web-01 kernel: Memory cgroup out of memory: Killed process 8421 (renderer) total-vm:1421024kB, anon-rss:442368kB, file-rss:4096kB, shmem-rss:0kB, UID:996 pgtables:1024kB oom_score_adj:0",
+      "hint": "sudo journalctl -k -b --no-pager ardından grep ve tail -n 1 kullan.",
+      "explanation": "Çekirdek bir bellek grubu içinde OOM bildirmiş. Sonlandırılan PID 8421. Hangi birimin sınırına ulaşıldığını önceki satırdan araştır.",
+      "verification": "Sürecin kaybolduğu anda çekirdeğin OOM kaydını buldun."
+    },
+    {
+      "question": "Aynı çekirdek günlüğünde oom-kill: ve pid=8421 ifadelerini bu sırayla içeren satırı grep ile seç.",
+      "acceptedCommands": ["sudo journalctl -k -b --no-pager | grep 'oom-kill:.*pid=8421'", "sudo journalctl -k -b | grep 'oom-kill:' | grep 'pid=8421'"],
+      "expectedOutput": "May 12 14:20:03 web-01 kernel: oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=render.service,mems_allowed=0,oom_memcg=/system.slice/render.service,task_memcg=/system.slice/render.service,task=renderer,pid=8421,uid=996",
+      "hint": "grep deseninde iki ifadeyi .* ile birleştir.",
+      "explanation": "CONSTRAINT_MEMCG ve oom_memcg alanları sınırın render.service grubunda aşıldığını gösteriyor.",
+      "verification": "Olayı doğru cgroup ve PID ile eşleştirdin."
+    },
+    {
+      "question": "systemctl show ile render.service için yalnızca MemoryMax değerini al.",
+      "acceptedCommands": ["systemctl show render.service -p MemoryMax --value", "systemctl show -p MemoryMax --value render.service", "systemctl show render -p MemoryMax --value"],
+      "expectedOutput": "536870912",
+      "hint": "-p MemoryMax ile özelliği seç ve --value ekle.",
+      "explanation": "Değer bayt cinsinden. Birimdeki ana süreç ile alt süreçler bu bellek bütçesini paylaşıyor.",
+      "verification": "Birim için tanımlanmış üst sınırı okudun."
+    },
+    {
+      "type": "answer",
+      "question": "536870912 baytlık sınır kaç MiB eder?",
+      "acceptedCommands": ["512", "512 MiB", "512MiB"],
+      "hint": "Bayt değerini iki kez 1024’e böl.",
+      "explanation": "512 MiB toplam bütçe, tek işçinin RSS değeri daha küçükken de tükenebilir."
+    },
+    {
+      "question": "Servisin /sys/fs/cgroup altındaki memory.events dosyasından oom ve oom_kill sayaçlarını seç.",
+      "acceptedCommands": ["grep -E '^(oom|oom_kill) ' /sys/fs/cgroup/system.slice/render.service/memory.events", "grep -E '^oom |^oom_kill ' /sys/fs/cgroup/system.slice/render.service/memory.events", "grep -E '^oom(_kill)? ' /sys/fs/cgroup/system.slice/render.service/memory.events"],
+      "expectedOutput": "oom 2\noom_kill 1",
+      "hint": "grep -E '^(oom|oom_kill) ' ile satır başını seç. /sys/fs/cgroup yoluna oom_memcg değerini ve /memory.events ekle.",
+      "explanation": "Grup iki kez OOM durumuna girmiş ve bir süreç OOM nedeniyle öldürülmüş. Sayaçlar birikimlidir. Yalnız bu değerlerden bellek sızıntısı sonucu çıkarılamaz.",
+      "verification": "OOM durumlarıyla öldürülen süreç sayısını ayırdın."
+    }
+  ],
+  "verification": "Eşzamanlılık azaltıldıktan sonra aynı iş yükünde systemctl show render.service -p MemoryCurrent -p MemoryMax ile payı izle. memory.events sayaçları sabit kalmalı ve bekleyen işler tamamlanmalı.",
+  "quiz": {
+    "question": "Olaydan hemen sonra free -h çıktısında 4 GiB kullanılabilir RAM olması ne anlama gelir?",
+    "choices": ["Kernel kaydı geçersizdir", "Birim kendi sınırına ulaşırken host üzerinde boş RAM kalabilir", "Servis otomatik olarak 4 GiB daha kullanabilir"],
+    "correct": 1,
+    "explanation": "Host genelindeki kapasite, cgroup için yapılandırılmış üst sınırı kaldırmaz."
+  }
+}

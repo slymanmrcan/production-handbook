@@ -1,0 +1,56 @@
+{
+  "id": "docker-log-trace",
+  "title": "Bir isteği iki konteynerin loglarında izle",
+  "description": "Saat 11.20 UTC’de ödeme onayı gecikti. checkout ve ledger servislerinde aynı istek kimliğini takip et. İstemcinin yeniden denemesinin güvenli olup olmadığını değerlendir.",
+  "category": "Docker",
+  "difficulty": "Orta",
+  "relatedGuide": ["reference/commands/docker", "how-to/centralized-logging", "checklists/app-launch"],
+  "steps": [
+    {
+      "question": "checkout için 11.20 ile 11.21 UTC arasındaki kayıtları getir. Tarih 12 Mayıs 2026.",
+      "acceptedCommands": ["docker logs --since 2026-05-12T11:20:00Z --until 2026-05-12T11:21:00Z checkout", "docker logs --since=2026-05-12T11:20:00Z --until=2026-05-12T11:21:00Z checkout"],
+      "expectedOutput": "11:20:03 req=p21 GET /healthz 200\n11:20:09 req=p22 POST /pay 504 upstream=ledger duration_ms=3000\n11:20:14 req=p23 GET /healthz 200",
+      "hint": "docker logs ile --since ve --until kullan. Zaman biçimi 2026-05-12T11:20:00Z.",
+      "explanation": "Sağlık yolu yanıt verirken ödeme çağrısının süre sınırı aşılmış.",
+      "verification": "UTC zaman penceresiyle ilgili kayıtları ayırdın."
+    },
+    {
+      "type": "answer",
+      "question": "ledger tarafında hangi istek kimliğini ararsın?",
+      "acceptedCommands": ["p22", "req=p22"],
+      "hint": "504 dönen satırın req alanını bul.",
+      "explanation": "İstek kimliği iki serviste aynı işlemi zaman yakınlığından daha güvenilir biçimde eşler."
+    },
+    {
+      "question": "ledger’ın son 100 satırında iki çıktı akışını birleştir ve req=p22 kalıbını ara.",
+      "acceptedCommands": ["docker logs --tail 100 ledger 2>&1 | grep req=p22", "docker logs --tail 100 ledger 2>&1 | grep 'req=p22'", "docker logs -n 100 ledger 2>&1 | grep req=p22"],
+      "expectedOutput": "11:20:06 req=p22 write started\n11:20:10 req=p22 write committed",
+      "hint": "docker logs --tail 100 ledger sonuna 2>&1 | grep req=p22 ekle.",
+      "explanation": "Yazma, 504 yanıtından bir saniye sonra tamamlanmış. İşlemi yinelemeden önce kalıcı kaydı kontrol et.",
+      "verification": "Hata ve standart çıktıyı aynı istek kimliğiyle süzdün."
+    },
+    {
+      "question": "checkout konteynerinin log sürücüsü adını inspect ile öğren.",
+      "acceptedCommands": ["docker inspect -f '{{.HostConfig.LogConfig.Type}}' checkout", "docker inspect --format '{{.HostConfig.LogConfig.Type}}' checkout"],
+      "expectedOutput": "json-file",
+      "hint": "Şablonun alanı .HostConfig.LogConfig.Type.",
+      "explanation": "Bu sürücünün yerel dosya rotasyonunu da kontrol et.",
+      "verification": "Yerel kayıt sürücüsünü belirledin."
+    },
+    {
+      "question": "Aynı sürücünün ayarlarını JSON olarak getir.",
+      "acceptedCommands": ["docker inspect -f '{{json .HostConfig.LogConfig.Config}}' checkout", "docker inspect --format '{{json .HostConfig.LogConfig.Config}}' checkout"],
+      "expectedOutput": "{\"max-file\":\"3\",\"max-size\":\"10m\"}",
+      "hint": "Şablon içinde json .HostConfig.LogConfig.Config kullan.",
+      "explanation": "Yoğun trafikte üç dosyalık geçmiş hızla dönebilir. Olay kayıtlarını yetkili merkezi depoda koru.",
+      "verification": "Geçmişin ne kadar geriye gidebileceğini sınırlayan ayarları okudun."
+    }
+  ],
+  "verification": "Merkezi loglarda req=p22 için aynı iki zamanı ara. Ödeme kaydının yalnız bir kez oluştuğunu yetkili işlem ekranından doğrula.",
+  "quiz": {
+    "question": "504 sonrası ödeme yeniden gönderilmeden önce hangi kanıt gerekir?",
+    "choices": ["İşlem kimliğine ait kalıcı sonuç", "Sağlık kontrolünden 200", "Konteynerin çalışma süresi"],
+    "correct": 0,
+    "explanation": "İstemcinin bekleme süresi dolsa da arka plandaki yazma tamamlanabilir."
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "id": "nginx-site-enable",
+  "title": "Yeni Nginx sitesini kesintisiz etkinleştir",
+  "description": "TLS sertifikası ve DNS’i hazır olan status.example.com için onaylı site dosyası var. sites-enabled içinde aynı ad yok. Değişiklik penceresinde siteyi etkinleştir ve yönlendirmeyi doğrula.",
+  "category": "Nginx",
+  "difficulty": "Orta",
+  "directory": "/etc/nginx",
+  "relatedGuide": ["how-to/nginx", "how-to/reverse-proxy", "file-templates/nginx", "recipes/nginx"],
+  "steps": [
+    {
+      "question": "sites-available/status.conf içindeki server_name satırlarını görüntüle.",
+      "acceptedCommands": ["grep server_name sites-available/status.conf", "grep 'server_name' sites-available/status.conf", "grep server_name /etc/nginx/sites-available/status.conf"],
+      "expectedOutput": "    server_name status.example.com;\n    server_name status.example.com;",
+      "hint": "grep ile yönerge adını ara.",
+      "explanation": "HTTP ve HTTPS blokları aynı alan adını kullanıyor.",
+      "verification": "Site tanımındaki alan adını kontrol ettin."
+    },
+    {
+      "question": "Bu dosyaya sites-enabled/status.conf altında sembolik bağ oluştur. Mutlak kaynak yolu kullan ve başarıda OK yazdır.",
+      "acceptedCommands": ["sudo ln -s /etc/nginx/sites-available/status.conf sites-enabled/status.conf && echo OK", "sudo ln -s /etc/nginx/sites-available/status.conf /etc/nginx/sites-enabled/status.conf && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "sudo ln -s ile önce kaynak, sonra hedef yolu yaz. Sonuna && echo OK ekle.",
+      "explanation": "Bağ oluştu. Çalışan Nginx henüz yeni ayarları yüklemedi.",
+      "verification": "Kaynağı kopyalamadan siteyi etkin dizine bağladın."
+    },
+    {
+      "question": "Tüm Nginx yapılandırmasını test et. Yalnızca başarılı olursa systemctl ile yeniden yükle.",
+      "acceptedCommands": ["sudo nginx -t && sudo systemctl reload nginx", "sudo nginx -t && sudo systemctl reload nginx.service"],
+      "expectedOutput": "nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\nnginx: configuration file /etc/nginx/nginx.conf test is successful",
+      "hint": "sudo nginx -t ve sudo systemctl reload nginx arasına && koy.",
+      "explanation": "Testin başarılı olması reload isteğinin gönderilmesini sağladı. Sonucu gerçek bir istekle kontrol et.",
+      "verification": "Yeniden yüklemeyi başarılı doğrulamaya bağladın."
+    },
+    {
+      "question": "HTTP üzerinden /healthz isteğinin durum satırını ve Location başlığını süz.",
+      "acceptedCommands": ["curl -sI http://status.example.com/healthz | grep -Ei '^HTTP|^Location:'", "curl -Is http://status.example.com/healthz | grep -iE '^HTTP|^Location:'", "curl -sI http://status.example.com/healthz | grep -E '^HTTP|^Location:'"],
+      "expectedOutput": "HTTP/1.1 308 Permanent Redirect\nLocation: https://status.example.com/healthz",
+      "hint": "curl -sI çıktısında grep -Ei '^HTTP|^Location:' kullan.",
+      "explanation": "Yönlendirmede hem alan adı hem sağlık yolu korunuyor.",
+      "verification": "HTTP isteğinin HTTPS’e yönlendirildiğini gördün."
+    },
+    {
+      "type": "answer",
+      "question": "Yönlendirme hangi HTTP durum kodunu kullanıyor?",
+      "acceptedCommands": ["308", "308 Permanent Redirect"],
+      "hint": "İlk satırdaki üç basamaklı sayıyı oku.",
+      "explanation": "308 kalıcı yönlendirmedir ve istek yöntemini korur."
+    },
+    {
+      "question": "Location başlığındaki adresin yanıt gövdesini sertifika doğrulaması açıkken al.",
+      "acceptedCommands": ["curl -fsS https://status.example.com/healthz", "curl -sSf https://status.example.com/healthz"],
+      "expectedOutput": "ok",
+      "hint": "curl -fsS sonrasında HTTPS adresini kullan.",
+      "explanation": "TLS bağlantısı kuruldu ve beklenen sağlık yanıtı geldi.",
+      "verification": "Yeni siteyi HTTPS üzerinden doğruladın."
+    }
+  ],
+  "verification": "sudo journalctl -u nginx -n 5 ile yükleme kaydına bak. curl -fsS https://status.example.com/healthz sonucunu bir dış istemciden de doğrula.",
+  "quiz": {
+    "question": "Yeni site bağlandıktan sonra nginx -t hata verirse ne yaparsın?",
+    "choices": ["Çalışan servisi durdururum", "Hatalı dosyayı düzeltip yüklemeden önce tekrar test ederim", "Doğrudan reload gönderirim"],
+    "correct": 1,
+    "explanation": "Geçersiz yapılandırmayla değişikliği ilerletmek yerine mevcut çalışan sürümü koru."
+  }
+}

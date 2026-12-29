@@ -1,0 +1,57 @@
+{
+  "id": "docker-bench-review",
+  "title": "Docker Bench uyarısını yeniden değerlendir",
+  "description": "Aylık denetimde fatura işçisi için bellek uyarısı vardı. Dün onaylı düzenleme yapıldı. Eski rapor, mevcut sınır ve yeni raporun aynı bulguyu anlattığını kontrol et.",
+  "category": "Docker",
+  "difficulty": "Orta",
+  "directory": "/var/log/docker-bench",
+  "relatedGuide": ["security/docker-bench", "security/docker", "checklists/app-launch"],
+  "steps": [
+    {
+      "question": "Brifing için önce report.log içindeki WARN satırlarını getir.",
+      "acceptedCommands": ["grep WARN report.log", "grep 'WARN' report.log", "grep -F '[WARN]' report.log"],
+      "expectedOutput": "[WARN] 5.10 - Ensure memory usage for container is limited (Automated)\n[WARN]      * Container running without memory restrictions: invoice",
+      "hint": "grep ile WARN sözcüğünü ara.",
+      "explanation": "Uyarı, rapor anında invoice için bellek sınırı bulunmadığını söylüyor.",
+      "verification": "Önceki denetimde etkilenen konteyneri buldun."
+    },
+    {
+      "question": "Güncel invoice konteyneri için bellek tavanını bayt cinsinden sorgula.",
+      "acceptedCommands": ["docker inspect -f '{{.HostConfig.Memory}}' invoice", "docker inspect --format '{{.HostConfig.Memory}}' invoice"],
+      "expectedOutput": "268435456",
+      "hint": "docker inspect ile .HostConfig.Memory alanını kullan.",
+      "explanation": "Sıfırdan büyük etkin bir tavan var. 1 MiB, 1.048.576 bayttır.",
+      "verification": "Eski bulguyu güncel ayarla karşılaştırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Bu sınır kaç MiB? Sayı olarak yaz.",
+      "acceptedCommands": ["256", "256 MiB", "256MiB"],
+      "hint": "Bayt değerini 1024’e iki kez böl.",
+      "explanation": "İstenen 256 MiB tavanı çalışan örnekte uygulanmış."
+    },
+    {
+      "question": "İki raporu değişiklik zamanına göre en yeni üstte olacak biçimde uzun listele.",
+      "acceptedCommands": ["ls -lt report.log verify.log", "ls -lt verify.log report.log", "ls -tl report.log verify.log"],
+      "expectedOutput": "-rw-r----- 1 root ops 6224 May 12 09:00 verify.log\n-rw-r----- 1 root ops 6331 May  1 09:00 report.log",
+      "hint": "ls -lt ardından report.log ve verify.log yaz.",
+      "explanation": "12 Mayıs tarihli kontrol, 11 Mayıs değişikliğinden sonra alınmış.",
+      "verification": "Raporun değişiklik sonrası üretildiğini zaman çizelgesine yerleştirdin."
+    },
+    {
+      "question": "Yeni raporda 5.10 maddesini sabit metin olarak ara.",
+      "acceptedCommands": ["grep -F '5.10 -' verify.log", "grep -F '5.10' verify.log", "grep -F 5.10 verify.log"],
+      "expectedOutput": "[PASS] 5.10 - Ensure memory usage for container is limited (Automated)",
+      "hint": "grep -F ile noktayı sabit karakter olarak eşleştir.",
+      "explanation": "Yeni rapor bu kontrolü geçti. 256 MiB değerinin iş yüküne yetip yetmediği ayrıca ölçülür.",
+      "verification": "Aynı maddenin yeni denetimdeki sonucunu doğruladın."
+    }
+  ],
+  "verification": "docker stats --no-stream invoice ile olağan yükte kullanımı kontrol et. İki raporu ve ayar değişikliğini denetim kaydında sakla.",
+  "quiz": {
+    "question": "Bellek maddesinin PASS olması hangi sonucu destekler?",
+    "choices": ["İmajda güvenlik açığı kalmadığını", "Kapasitenin her yük için yeterli olduğunu", "Denetlenen konteynerlerde bellek sınırlamasının bulunduğunu"],
+    "correct": 2,
+    "explanation": "Denetim belirli bir yapılandırma maddesini ölçer. Paket güvenliği ve kapasite ayrı değerlendirilir."
+  }
+}

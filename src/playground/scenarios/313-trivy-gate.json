@@ -1,0 +1,65 @@
+{
+  "id": "trivy-release-gate",
+  "title": "Trivy raporuyla yayın kararını doğrula",
+  "description": "Sipariş API’sinde CI, düzeltmesi bulunan HIGH ve CRITICAL paket bulgularını engelliyor. jq kurulu inceleme ortamında iki sürümün kayıtlı raporlarını karşılaştır.",
+  "category": "Docker",
+  "difficulty": "İleri",
+  "directory": "/srv/ci/reports",
+  "relatedGuide": ["security/trivy", "security/docker", "how-to/cicd-deploy"],
+  "steps": [
+    {
+      "question": "Trivy’ın old.json ve new.json raporlarındaki ArtifactName değerlerini sırayla, tırnaksız oku.",
+      "acceptedCommands": ["jq -r '.ArtifactName' old.json new.json", "jq --raw-output '.ArtifactName' old.json new.json"],
+      "expectedOutput": "orders:4.8.1\norders:4.8.2",
+      "hint": "jq -r '.ArtifactName' sonrasına iki dosyayı yaz.",
+      "explanation": "Eski ve yeni dosyalar iki farklı imaj sürümüne ait.",
+      "verification": "Raporları doğru yayın adaylarıyla eşleştirdin."
+    },
+    {
+      "question": "Önceki CI kaydının son iki satırını old.log dosyasından getir.",
+      "acceptedCommands": ["tail -n 2 old.log", "tail -2 old.log", "tail -n2 old.log"],
+      "expectedOutput": "trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --format json -o old.json orders:4.8.1\nscan_exit=1",
+      "hint": "tail ile satır sayısını ikiye sınırla.",
+      "explanation": "Çıkış 1, bu denetimde bulguya ya da araç hatasına işaret edebilir. Rapor içeriğini de incele.",
+      "verification": "CI’ın eşiklerini ve önceki tarama durumunu okudun."
+    },
+    {
+      "question": "Eski raporda sonuçların altındaki bulguların önem seviyelerini sırayla yazdır. Eksik listeleri atla.",
+      "acceptedCommands": ["jq -r '.Results[].Vulnerabilities[]?.Severity' old.json", "jq -r '.Results[] | .Vulnerabilities[]? | .Severity' old.json"],
+      "expectedOutput": "HIGH\nCRITICAL\nHIGH",
+      "hint": "jq -r filtresi .Results[].Vulnerabilities[]?.Severity olsun.",
+      "explanation": "Rapor iki yüksek ve bir kritik bulgu içeriyor. Eski sürüm yayın ölçütünü karşılamıyor.",
+      "verification": "Engelin rapordaki bulgularla tutarlı olduğunu gördün."
+    },
+    {
+      "type": "answer",
+      "question": "Bu politikaya göre eski sürümde toplam kaç engelleyici bulgu var?",
+      "acceptedCommands": ["3", "üç"],
+      "hint": "HIGH ve CRITICAL satırlarını birlikte say.",
+      "explanation": "Her iki seviye de filtreye dahil. new.json için aynı kapsamın kullanıldığını doğrula."
+    },
+    {
+      "question": "Yeni koşunun komutunu ve sonucunu new.log sonundan getir.",
+      "acceptedCommands": ["tail -n 2 new.log", "tail -2 new.log", "tail -n2 new.log"],
+      "expectedOutput": "trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --format json -o new.json orders:4.8.2\nscan_exit=0",
+      "hint": "İkinci adımda dosyayı new.log yap.",
+      "explanation": "Aynı politika yeni sürümde başarılı olmuş. Kapsam dışında kalan riskler ayrı izlenmeli.",
+      "verification": "Yeni koşunun aynı filtrelerle başarılı olduğunu doğruladın."
+    },
+    {
+      "question": "new.json içindeki tüm sonuçların bulgularını tek bir dizide toplayıp sayısını göster.",
+      "acceptedCommands": ["jq '[.Results[].Vulnerabilities[]?] | length' new.json", "jq '[.Results[] | .Vulnerabilities[]?] | length' new.json"],
+      "expectedOutput": "0",
+      "hint": "jq filtresinde [.Results[].Vulnerabilities[]?] dizisini | length ile say.",
+      "explanation": "Yayın adayı bu tarama politikasını geçti. İmajın tamamı için sıfır risk sonucu çıkarılamaz.",
+      "verification": "Yeni rapordaki bulgu sayısını çıkış koduyla karşılaştırdın."
+    }
+  ],
+  "verification": "jq -r '.ArtifactName' new.json ile CI imaj kaydını eşleştir. Yayına girecek digest’in denetlenen imaja ait olduğunu doğrula.",
+  "quiz": {
+    "question": "--ignore-unfixed nedeniyle hangi kayıtlar bu rapora girmeyebilir?",
+    "choices": ["Düzeltme sürümü bulunmayan bulgular", "Tüm kritik bulgular", "Yalnızca düzeltilmiş paketler"],
+    "correct": 0,
+    "explanation": "Düzeltme bekleyen açıklar ayrı bir risk takibi gerektirir."
+  }
+}

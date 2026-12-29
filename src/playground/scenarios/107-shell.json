@@ -1,0 +1,56 @@
+{
+  "id": "shell-resolution",
+  "title": "Bash komutu hangi yoldan buluyor?",
+  "description": "ops terminalinde rapor komutu çalışıyor. Zamanlanmış iş aynı adla komutu bulamıyor. Kabuk ayarlarını ve gerçek çalıştırılabilir dosyayı karşılaştır.",
+  "category": "Linux",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["how-to/shell-config", "how-to/cron"],
+  "steps": [
+    {
+      "question": "Bash’in rapor adına verdiği anlamı type ile görüntüle.",
+      "acceptedCommands": ["type rapor", "type -a rapor"],
+      "expectedOutput": "rapor is aliased to `reportctl summary'",
+      "hint": "type komutundan sonra takma adı yaz.",
+      "explanation": "rapor bir alias. Etkileşimli Bash bu kısayolu reportctl summary olarak genişletiyor.",
+      "verification": "type ile takma adın hangi komutu çağırdığını çözdün."
+    },
+    {
+      "question": "grep ile ~/.bashrc içindeki rapor takma adının tanımını bul.",
+      "acceptedCommands": ["grep '^alias rapor=' ~/.bashrc", "grep 'alias rapor=' ~/.bashrc", "grep rapor ~/.bashrc"],
+      "expectedOutput": "alias rapor='reportctl summary'",
+      "hint": "grep komutunda 'alias rapor=' desenini ara.",
+      "explanation": "Bu tanım kullanıcı kabuğunda yükleniyor. Cron işi aynı etkileşimli başlangıç dosyasını okuyacağını varsayamaz.",
+      "verification": "Kısayolun kaynağını buldun."
+    },
+    {
+      "question": "Geçerli kabuğun PATH değişkenini tek satırda yazdır.",
+      "acceptedCommands": ["echo \"$PATH\"", "printenv PATH", "echo $PATH"],
+      "expectedOutput": "/usr/local/bin:/usr/bin:/bin:/opt/reports/bin",
+      "hint": "printenv ile değişken adını dolar işareti olmadan verebilirsin.",
+      "explanation": "Kabuk çalıştırılabilir dosyayı soldan sağa arar. Cron farklı ve daha kısa bir PATH ile başlayabilir.",
+      "verification": "Arama sırasını ve özel dizini belirledin."
+    },
+    {
+      "question": "reportctl komutunun seçilen tam yolunu yazdır.",
+      "acceptedCommands": ["command -v reportctl", "type -P reportctl", "which reportctl"],
+      "expectedOutput": "/opt/reports/bin/reportctl",
+      "hint": "command -v ile asıl program adını sorgula.",
+      "explanation": "Tam yol kullanmak bu programın seçimini PATH sırasından bağımsız hale getirir.",
+      "verification": "Programın mutlak yolunu doğruladın."
+    },
+    {
+      "type": "answer",
+      "question": "Cron satırında rapor yerine yazacağın komutun tamamını, alt komutu da içerecek şekilde yaz.",
+      "acceptedCommands": ["/opt/reports/bin/reportctl summary"],
+      "hint": "Son çıktının sonuna alias tanımındaki summary sözcüğünü ekle.",
+      "explanation": "Takma adın yaptığı çağrıyı tam yol ve argümanla açıkça tanımladın. İşin kullanıcı ve ortam gereksinimlerini ayrıca doğrula."
+    }
+  ],
+  "verification": "test -x /opt/reports/bin/reportctl && echo OK ile çalıştırma iznini kontrol et. Görevin kendi kullanıcısıyla ürettiği özeti ve çıkış durumunu incele.",
+  "quiz": {
+    "question": "Yeni bir .bashrc değişikliğini kabuğa yüklemeden önce sözdizimini nasıl denetlersin?",
+    "choices": ["bash -n ~/.bashrc", "source ~/.bashrc", "alias rapor"],
+    "correct": 0,
+    "explanation": "bash -n komutları çalıştırmadan dosyayı okur. source ise içeriği o anki kabukta çalıştırır."
+  }
+}

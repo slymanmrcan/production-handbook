@@ -1,0 +1,57 @@
+{
+  "id": "mariadb-settings",
+  "title": "MariaDB kurulumunda karakter kümesini doğrulama",
+  "description": "Yeni mağaza ürün adlarında emoji kullanacak. MariaDB 11.4 konteyneri için host üzerindeki bağlantıyı, sunucuyu ve mevcut products tablosunu karşılaştır. İstemci profili hazır.",
+  "category": "Veritabanı",
+  "difficulty": "Orta",
+  "directory": "/opt/mariadb",
+  "relatedGuide": ["file-templates/mariadb", "recipes/mysql"],
+  "steps": [
+    {
+      "question": "mariadb servisinin 3306 numaralı portu için yayımlanan adresi Compose ile bul.",
+      "acceptedCommands": ["docker compose port mariadb 3306", "docker compose port --protocol tcp mariadb 3306", "docker port production_mariadb 3306/tcp"],
+      "expectedOutput": "127.0.0.1:13306",
+      "hint": "docker compose port ardından servis adını ve iç portu yaz.",
+      "explanation": "Bağlantı yalnızca loopback üzerinden 13306 portuna yayımlanmış. Yerel istemcinin TCP bağlantısında bu portu kullan.",
+      "verification": "Konteynerin 3306 portunu yerel erişim adresiyle eşleştirdin."
+    },
+    {
+      "question": "mariadb ile bu TCP adresindeki app_db veritabanına bağlan. Başlıksız olarak sunucu ve veritabanı karakter kümelerini birlikte sor.",
+      "acceptedCommands": ["mariadb -h 127.0.0.1 -P 13306 app_db -NBe 'SELECT @@character_set_server, @@character_set_database;'", "mariadb -h 127.0.0.1 -P 13306 -D app_db -NBe 'SELECT @@character_set_server, @@character_set_database;'"],
+      "expectedOutput": "utf8mb4\tutf8mb4",
+      "hint": "Büyük -P ile portu seç. -NBe 'SELECT @@character_set_server, @@character_set_database;' ekle.",
+      "explanation": "Her iki varsayılan da dört baytlı UTF-8 destekliyor. Mevcut bir tablo daha eski bir ayarı taşıyabilir.",
+      "verification": "Sunucu ve veritabanı varsayılanlarını SQL üzerinden okudun."
+    },
+    {
+      "question": "Aynı bağlantıda SHOW FULL COLUMNS ile products tablosunun yalnızca name sütununu başlıksız incele.",
+      "acceptedCommands": ["mariadb -h 127.0.0.1 -P 13306 app_db -NBe \"SHOW FULL COLUMNS FROM products LIKE 'name';\"", "mariadb -h 127.0.0.1 -P 13306 -D app_db -NBe \"SHOW FULL COLUMNS FROM products LIKE 'name';\""],
+      "expectedOutput": "name\tvarchar(180)\tutf8mb3_general_ci\tNO\t\tNULL\t\tselect\t",
+      "hint": "Önceki bağlantı komutunun sonuna -NBe \"SHOW FULL COLUMNS FROM products LIKE 'name';\" koy.",
+      "explanation": "Sütunun karşılaştırma düzeni utf8mb3_general_ci. Başındaki ad depolama karakter kümesini verir.",
+      "verification": "Mevcut sütunun karşılaştırma düzenini öğrendin."
+    },
+    {
+      "type": "answer",
+      "question": "Ürün adı sütununda dört baytlık emojiyi engelleyen karakter kümesi hangisi?",
+      "acceptedCommands": ["utf8mb3", "utf8mb3_general_ci"],
+      "hint": "Sütun çıktısındaki general_ci bölümünden önceki ada bak.",
+      "explanation": "utf8mb3 en fazla üç bayt kullanır. Varsayılanı değiştirmek eski sütunun tanımını dönüştürmez."
+    },
+    {
+      "question": "Planlanan geçiş için aynı TCP bağlantısında istemci oturumunun character_set_client değerini başlıksız doğrula.",
+      "acceptedCommands": ["mariadb -h 127.0.0.1 -P 13306 app_db -NBe 'SELECT @@character_set_client;'", "mariadb -h 127.0.0.1 -P 13306 -D app_db -NBe 'SELECT @@character_set_client;'"],
+      "expectedOutput": "utf8mb4",
+      "hint": "Aynı -NBe seçeneğiyle SELECT @@character_set_client; çalıştır.",
+      "explanation": "Bu istemci dört baytlı veriyi gönderebilir. Uygulamanın kendi sürücüsünde de bağlantı ayarını sınamak gerekir.",
+      "verification": "İstemci kodlamasını depolama ayarından ayırdın."
+    }
+  ],
+  "verification": "Yedek ve staging geçişi sonrasında SHOW FULL COLUMNS FROM products LIKE 'name' sonucunda utf8mb4 ailesini doğrula. Uygulama üzerinden örnek bir emojiyi yazıp geri oku.",
+  "quiz": {
+    "question": "Canlı tabloda dönüşümden önce hangi riski sınarsın?",
+    "choices": ["SSH anahtarının değişmesi", "İndeks boyutu ve tablo kilidi", "Host portunun otomatik değişmesi"],
+    "correct": 1,
+    "explanation": "Karakter başına bayt sayısı artabilir. Dönüşümün tabloyu nasıl etkilediğini gerçekçi büyüklükte bir kopyada ölç."
+  }
+}

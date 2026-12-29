@@ -1,0 +1,57 @@
+{
+  "id": "sysctl-forwarding",
+  "title": "Docker sunucusu için sysctl profili seçme",
+  "description": "Konteynerler köprü ağından dış servislere çıkıyor. Aday 99-hardening.conf dosyasını uygulamadan önce yönlendirme ihtiyacını doğrula.",
+  "category": "Güvenlik",
+  "difficulty": "İleri",
+  "relatedGuide": ["security/sysctl", "security/sysctl-glossary", "security/docker-gateway"],
+  "directory": "/srv/review",
+  "steps": [
+    {
+      "question": "Docker servisinin anlık durumunu sorgula.",
+      "acceptedCommands": ["systemctl is-active docker", "systemctl is-active docker.service"],
+      "expectedOutput": "active",
+      "hint": "systemctl is-active ile docker birimini sorgula.",
+      "explanation": "Bu makinede kapsayıcı ağı için yönlendirme ihtiyacını hesaba katmalısın.",
+      "verification": "Makinenin Docker iş yükü çalıştırdığını dikkate aldın."
+    },
+    {
+      "question": "sysctl ile net.ipv4.conf.all.forwarding değerini adıyla oku.",
+      "acceptedCommands": ["sysctl net.ipv4.conf.all.forwarding", "sysctl -e net.ipv4.conf.all.forwarding"],
+      "expectedOutput": "net.ipv4.conf.all.forwarding = 1",
+      "hint": "sysctl sonrasında doğrudan anahtarı yaz. -w kullanma.",
+      "explanation": "Etkin durumda IPv4 paket iletimi açık.",
+      "verification": "Çekirdeğin çalışan yönlendirme ayarını aldın."
+    },
+    {
+      "question": "Aday dosyada forwarding geçen satırı bul.",
+      "acceptedCommands": ["grep forwarding 99-hardening.conf", "grep -F forwarding 99-hardening.conf"],
+      "expectedOutput": "net.ipv4.conf.all.forwarding = 0",
+      "hint": "grep ile bulunduğun dizindeki 99-hardening.conf dosyasını tara.",
+      "explanation": "Dosyada iletimi kapatan bir değer bulunuyor. Mevcut ağ akışı bu değişiklikten etkilenebilir.",
+      "verification": "Aday dosyanın çalışan değerle çeliştiğini saptadın."
+    },
+    {
+      "type": "answer",
+      "question": "Bu köprü ağı için forwarding hangi değerde kalmalı?",
+      "acceptedCommands": ["1", "açık", "acik"],
+      "hint": "Dış servislere erişimde sunucu paket iletiyor.",
+      "explanation": "1 korunmalı. Docker profiline geçip çakışan satırı incelemeye gönder."
+    },
+    {
+      "question": "Bağımsız iki kontrolü birlikte oku. Önce net.ipv4.tcp_syncookies, ardından kernel.dmesg_restrict değerini göster.",
+      "acceptedCommands": ["sysctl net.ipv4.tcp_syncookies kernel.dmesg_restrict", "sysctl -e net.ipv4.tcp_syncookies kernel.dmesg_restrict"],
+      "expectedOutput": "net.ipv4.tcp_syncookies = 1\nkernel.dmesg_restrict = 1",
+      "hint": "sysctl sonrasında iki anahtarı boşlukla ayır.",
+      "explanation": "SYN kuyruğu taştığında çerez desteği ve çekirdek günlüğü erişim kısıtı etkin. Her anahtar kendi anlamıyla değerlendirilir.",
+      "verification": "Ağ ve çekirdek denetimlerini yönlendirmeden ayrı yorumladın."
+    }
+  ],
+  "verification": "Onaylanan profil uygulandıktan sonra sysctl net.ipv4.conf.all.forwarding ile 1 değerini ve uygulamanın bağımlılıklarına erişimini sağlık kontrolüyle doğrula.",
+  "quiz": {
+    "question": "Aday dosyanın tamamını uygulamadan karşılaştırmak neden önemli?",
+    "choices": ["sysctl yalnızca açılışta çalışır", "Bir değer ağ akışını anında etkileyebilir", "Her sıfır varsayılan olarak güvenlidir"],
+    "correct": 1,
+    "explanation": "Birçok sysctl değişikliği çalışan çekirdeğe hemen yansır. Profil makinenin rolüne uygun olmalıdır."
+  }
+}

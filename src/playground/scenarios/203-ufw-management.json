@@ -1,0 +1,56 @@
+{
+  "id": "ufw-management",
+  "title": "UFW ile yönetim erişimini geri getirme",
+  "description": "Ofis çıkışı 203.0.113.10 oldu. Bulut kuralı güncel ama SSH zaman aşımına uğruyor. Sağlayıcı konsolunda yalnızca onaylı yeni IPv4 adresi için izin ekle.",
+  "category": "UFW",
+  "difficulty": "Orta",
+  "relatedGuide": ["security/firewall", "runbooks/ssh-lockout", "how-to/port-checks"],
+  "steps": [
+    {
+      "question": "ss ile dinleyen TCP soketlerini süreçleriyle getir ve sshd satırını süz.",
+      "acceptedCommands": ["sudo ss -lntp | grep sshd", "sudo ss -tlnp | grep sshd", "sudo ss -ltnp | grep sshd"],
+      "expectedOutput": "LISTEN 0 128 10.0.0.5:2222 0.0.0.0:* users:((\"sshd\",pid=810,fd=3))",
+      "hint": "sudo ss -lntp çıktısını grep ile filtrele.",
+      "explanation": "sshd, sunucunun özel IPv4 adresinde bağlantı bekliyor. UFW kuralını bu dinleyicinin portuna göre yaz.",
+      "verification": "Çalışan SSH sürecinin portunu belirledin."
+    },
+    {
+      "question": "UFW’nin varsayılan politikasını ve kurallarını ayrıntılı görüntüle.",
+      "acceptedCommands": ["sudo ufw status verbose"],
+      "expectedOutput": "Status: active\nLogging: on (low)\nDefault: deny (incoming), allow (outgoing), deny (routed)\nNew profiles: skip\n\nTo                         Action      From\n--                         ------      ----\n2222/tcp                   ALLOW IN    203.0.113.9",
+      "hint": "sudo ufw status komutuna verbose ekle.",
+      "explanation": "Eşleşmeyen yeni bağlantılar reddediliyor. Mevcut istisna tek bir IPv4 adresiyle sınırlı.",
+      "verification": "UFW varsayılanını ve yönetim istisnasını karşılaştırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Şu anda hangi eski ofis adresine izin veriliyor?",
+      "acceptedCommands": ["203.0.113.9", "203.0.113.9/32"],
+      "hint": "ALLOW IN satırındaki From değerini oku.",
+      "explanation": "203.0.113.9 izni yeni çıkış adresini kapsamıyor. Kuralları sıfırlamak gerekmiyor."
+    },
+    {
+      "question": "203.0.113.10 kaynağından SSH portuna TCP izni ekle. Hedef için any kullan.",
+      "acceptedCommands": ["sudo ufw allow from 203.0.113.10 to any port 2222 proto tcp", "sudo ufw allow proto tcp from 203.0.113.10 to any port 2222"],
+      "expectedOutput": "Rule added",
+      "hint": "sudo ufw allow from ile başla, to any port ve proto tcp ile tamamla.",
+      "explanation": "Yeni izin yalnızca yönetim kaynağını kapsıyor. Henüz eski kuralı silme.",
+      "verification": "Yalnızca onaylı adres için giriş izni ekledin."
+    },
+    {
+      "question": "Kuralların son halini sıra numaralarıyla doğrula.",
+      "acceptedCommands": ["sudo ufw status numbered"],
+      "expectedOutput": "Status: active\n\n     To                         Action      From\n     --                         ------      ----\n[ 1] 2222/tcp                   ALLOW IN    203.0.113.9\n[ 2] 2222/tcp                   ALLOW IN    203.0.113.10",
+      "hint": "sudo ufw status için numbered görünümünü iste.",
+      "explanation": "Yeni kaynak için 2 numaralı izin var. Erişim testi için yönetim istemcisinden bağımsız bir oturum gerekir.",
+      "verification": "Yeni kaynağın portu ve protokolüyle listelendiğini gördün."
+    }
+  ],
+  "verification": "Konsolu kapatmadan yeni ofisten anahtarlı erişimi sına. sudo journalctl -u ssh -n 10 ile kaynak adresini doğrula. Yetkisi biten eski izni onayla kaldırıp sudo ufw status numbered ile tekrar kontrol et.",
+  "quiz": {
+    "question": "Yeni adresi kapsayan bir DENY kuralı ilk sırada olsaydı neden sona izin eklemek yetmezdi?",
+    "choices": ["İlk eşleşen engel önce uygulanır", "Her izin için yeniden başlatma gerekir", "UFW tek kaynağı destekler"],
+    "correct": 0,
+    "explanation": "Kural sırasını inceleyip yalnızca onaylı dar istisnayı ilgili engelden önce yerleştirmek gerekir."
+  }
+}

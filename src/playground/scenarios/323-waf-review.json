@@ -1,0 +1,58 @@
+{
+  "id": "waf-detection-review",
+  "title": "WAF engellemeye geçmeden önce yanlış alarmı bul",
+  "description": "Hazırlık ortamında ModSecurity ve OWASP CRS gözlem modunda. Test ekibi normal ödeme ve destek akışlarını tamamladı. Kişisel veri içermeyen, doğrulanmış test raporlarını incele. Kurallara dokunmadan yayın kararı ver.",
+  "category": "Nginx",
+  "difficulty": "İleri",
+  "directory": "/srv/qa/waf",
+  "relatedGuide": ["recipes/nginx", "checklists/prod-ready", "security/monitoring"],
+  "steps": [
+    {
+      "question": "Testte kullanılan modsecurity.conf içinde satır başındaki SecRuleEngine ayarını göster.",
+      "acceptedCommands": ["grep '^SecRuleEngine ' modsecurity.conf", "grep '^SecRuleEngine' modsecurity.conf"],
+      "expectedOutput": "SecRuleEngine DetectionOnly",
+      "hint": "grep kalıbını ^ işaretiyle başlat.",
+      "explanation": "Kurallar çalışıp eşleşmeleri kaydediyor. Bu kipteki HTTP başarısı ileride engelleme olmayacağını göstermez.",
+      "verification": "WAF denetim kipini belirledin."
+    },
+    {
+      "question": "Test ekibinin flows.tsv dosyasındaki akış, istek kimliği ve HTTP kodlarını oku.",
+      "acceptedCommands": ["cat flows.tsv", "cat ./flows.tsv"],
+      "expectedOutput": "flow\trequest\tstatus\ncheckout\tqa31\t200\nsupport\tqa32\t201",
+      "table": true,
+      "hint": "cat ile dosyayı görüntüle.",
+      "explanation": "Destek kaydı açılmış ve ödeme denemesi tamamlanmış. Kimlikler iki raporu kullanıcı verisi olmadan birleştiriyor.",
+      "verification": "Başarılı normal akışların istek kimliklerini çıkardın."
+    },
+    {
+      "question": "Ekip tarafından sadeleştirilen alerts.jsonl dosyasında jq ile request, rule ve field alanlarını sekmeyle ayır.",
+      "acceptedCommands": ["jq -r '[.request, .rule, .field] | @tsv' alerts.jsonl", "jq --raw-output '[.request,.rule,.field] | @tsv' alerts.jsonl"],
+      "expectedOutput": "qa32\t941100\tARGS:message",
+      "hint": "jq -r ile üç alanı köşeli paranteze al, ardından | @tsv kullan.",
+      "explanation": "Eşleşme belirli bir mesaj alanına ait. Gerçek istek gövdesini veya kişisel veriyi rapora taşımaya gerek kalmadı.",
+      "verification": "Alarmı istek kimliği, kural numarası ve alanla sınırladın."
+    },
+    {
+      "type": "answer",
+      "question": "Hangi normal akış için engelleme riskini ayrıca incelemelisin?",
+      "acceptedCommands": ["support", "destek", "destek kaydı", "destek kaydi"],
+      "hint": "qa32 kimliğini flows.tsv içinde bul.",
+      "explanation": "Normal destek mesajı eşleşmiş. Tek bir eşleşme, toplam puanın engelleme eşiğini aştığını tek başına göstermez."
+    },
+    {
+      "question": "scores.log içinde ilgili istek kimliğiyle başlayan puan özetini getir.",
+      "acceptedCommands": ["grep '^qa32 ' scores.log", "grep -w qa32 scores.log", "grep '^qa32' scores.log"],
+      "expectedOutput": "qa32 inbound_score=5 threshold=5",
+      "hint": "grep ile satır başında qa32 ara.",
+      "explanation": "Normal örnek engelleme eşiğine ulaşmış. Genel geçişi beklet. Alan ve yol kapsamını doğrulayarak düzeltme sonrası testi tekrarla.",
+      "verification": "Normal bir işlemin engellenme riskini puan eşiğiyle doğruladın."
+    }
+  ],
+  "verification": "Tekrar testinde cat flows.tsv ve cat scores.log ile normal akışlarda eşiğin aşılmadığını, beklenen HTTP kodlarının korunduğunu ve onaylı kontrol örneklerinin hâlâ algılandığını doğrula.",
+  "quiz": {
+    "question": "Bir destek mesajı yanlış alarm ürettiğinde hangi adım en dar değişikliği hedefler?",
+    "choices": ["Tüm WAF kurallarını kapatmak", "Tüm sitenin puan eşiğini yükseltmek", "İlgili yol ve alanı yeniden test edip yalnız doğrulanmış eşleşmeyi ele almak"],
+    "correct": 2,
+    "explanation": "Dar kapsamlı inceleme diğer yolların mevcut korumasını muhafaza eder."
+  }
+}

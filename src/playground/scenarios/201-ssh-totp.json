@@ -1,0 +1,56 @@
+{
+  "id": "ssh-totp",
+  "title": "SSH için anahtar ve TOTP ön kontrolü",
+  "description": "Pilot yönetici ops için ikinci faktör hazırlandı. Konsolu açık tutarak zaman, dosya izni ve PAM zincirini incele. Kurtarma kodlarını ekrana yazdırma.",
+  "category": "SSH",
+  "difficulty": "İleri",
+  "relatedGuide": ["security/2fa", "security/ssh"],
+  "steps": [
+    {
+      "question": "timedatectl ile NTPSynchronized özelliğini adıyla birlikte göster.",
+      "acceptedCommands": ["timedatectl show -p NTPSynchronized", "timedatectl show --property=NTPSynchronized"],
+      "expectedOutput": "NTPSynchronized=yes",
+      "hint": "show ardından -p ve özellik adını yaz.",
+      "explanation": "Zamana dayalı kodlarda saat kayması giriş hatalarına yol açabilir. Bu sunucu eşzamanlı görünüyor.",
+      "verification": "Saat eşzamanlamasını kontrol ettin."
+    },
+    {
+      "question": "stat ile ~/.google_authenticator dosyasının yalnızca sahibini ve sayısal iznini yazdır.",
+      "acceptedCommands": ["stat -c '%U %a' ~/.google_authenticator", "stat -c '%U %a' /home/ops/.google_authenticator"],
+      "expectedOutput": "ops 600",
+      "hint": "Biçim dizisinde %U ve %a arasında bir boşluk bırak.",
+      "explanation": "Kodları üretmeye yarayan dosyayı yalnızca ops okuyup yazabiliyor.",
+      "verification": "Gizli içeriği açmadan erişim izinlerini değerlendirdin."
+    },
+    {
+      "question": "SSH PAM dosyasında pam_google_authenticator.so geçen satırı bul.",
+      "acceptedCommands": ["sudo grep pam_google_authenticator.so /etc/pam.d/sshd", "sudo grep -F pam_google_authenticator.so /etc/pam.d/sshd"],
+      "expectedOutput": "auth required pam_google_authenticator.so",
+      "hint": "grep ile /etc/pam.d/sshd içinde modülün adını ara.",
+      "explanation": "Bu satırda modül zorunlu. Tüm doğrulama akışını anlamak için diğer PAM kurallarını da gözden geçir.",
+      "verification": "PAM modülünün kontrol bayrağını okudun."
+    },
+    {
+      "question": "sshd -T çıktısında yalnızca authenticationmethods satırını göster.",
+      "acceptedCommands": ["sudo sshd -T | grep '^authenticationmethods '", "sudo sshd -T | grep authenticationmethods"],
+      "expectedOutput": "authenticationmethods publickey,keyboard-interactive",
+      "hint": "Yapılandırmayı büyük -T ile oku, satırı grep ile süz.",
+      "explanation": "Virgül, iki yöntemin aynı zincirde sırayla isteneceğini belirtir. İkinci yöntemi burada PAM karşılıyor.",
+      "verification": "Kimlik doğrulama yöntemlerinin sırasını çözdün."
+    },
+    {
+      "type": "answer",
+      "question": "Anahtarın kabulünden sonra SSH hangi yöntemi isteyecek? Çıktıdaki adını yaz.",
+      "acceptedCommands": ["keyboard-interactive"],
+      "hint": "Virgülden sonraki terimi oku.",
+      "explanation": "keyboard-interactive aşaması birden fazla soru içerebilir. Pilot kullanıcıyla tüm akışı sınamadan yaygınlaştırma."
+    }
+  ],
+  "verification": "sudo sshd -t ve sudo sshd -T | grep -E '^(usepam|kbdinteractiveauthentication|passwordauthentication) ' ile sırasıyla yes, yes, no hedeflerini alan adına göre karşılaştır. Konsolu koruyarak ayrı bir oturumda iki faktörü de sına.",
+  "quiz": {
+    "question": "Pilot girişinde kod reddedilirse hangi bilgiyi paylaşmak güvenlidir?",
+    "choices": ["TOTP başlangıç anahtarı", "Tek kullanımlık kurtarma kodu", "Saat eşzamanlama durumu"],
+    "correct": 2,
+    "explanation": "Zaman eşzamanlaması incelemeye yardımcı olur. Kodlar ve başlangıç anahtarı kullanıcıda kalmalıdır."
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "id": "deployer-boundary",
+  "title": "CI kullanıcısının deploy yetkisini denetle",
+  "description": "Yeni bir runner için deployer hesabı hazırlandı. SSH oturumu açmadan sunucudaki grup üyeliklerini, deploy betiğini ve izin tanımını kontrol et.",
+  "category": "CI/CD",
+  "difficulty": "İleri",
+  "relatedGuide": ["how-to/cicd-deploy", "security/ssh", "how-to/user-management", "scripts/automation"],
+  "steps": [
+    {
+      "question": "id ile deployer kullanıcısının grup adlarını tek satırda göster.",
+      "acceptedCommands": ["id -nG deployer", "id -Gn deployer", "id --groups --name deployer"],
+      "expectedOutput": "deployer docker",
+      "hint": "id için -G grupları, -n ise numaralar yerine adları gösterir.",
+      "explanation": "Kullanıcı kendi grubunun yanında ikinci bir gruba üye. Bu makinede Docker daemon root yetkisiyle çalışıyor.",
+      "verification": "CI hesabının ek grup üyeliklerini belirledin."
+    },
+    {
+      "question": "stat ile /var/run/docker.sock için sahip, grup ve sayısal izinleri göster.",
+      "acceptedCommands": ["stat -c '%U %G %a' /var/run/docker.sock", "stat --format='%U %G %a' /var/run/docker.sock"],
+      "expectedOutput": "root docker 660",
+      "hint": "stat -c biçimi için '%U %G %a' kullan.",
+      "explanation": "Sokete grup üzerinden doğrudan erişilebiliyor. CI kullanıcısı yalnızca tanımlanmış betiğe ihtiyaç duyuyor.",
+      "verification": "Grup üyeliğini gerçek soket izinleriyle eşleştirdin."
+    },
+    {
+      "type": "answer",
+      "question": "Yalnızca kısıtlı deploy betiğini çağıracak hesap için hangi ek grup üyeliği gereksiz?",
+      "acceptedCommands": ["docker", "docker grubu"],
+      "hint": "Grup listesiyle soketin grubunu karşılaştır.",
+      "explanation": "docker üyeliği hesabın yetki kapsamını gereksiz yere genişletiyor. Üyelik düzeltilmeden yayına izin verme."
+    },
+    {
+      "question": "Aynı stat biçimiyle /usr/local/sbin/deploy-app.sh dosyasını denetle.",
+      "acceptedCommands": ["stat -c '%U %G %a' /usr/local/sbin/deploy-app.sh", "stat --format='%U %G %a' /usr/local/sbin/deploy-app.sh"],
+      "expectedOutput": "root root 750",
+      "hint": "Önceki stat komutunun sonundaki yolu değiştir.",
+      "explanation": "Betik root hesabına ait ve standart izinlerle deployer tarafından değiştirilemiyor. Üst dizinleri de korumalı tut.",
+      "verification": "Yetkili betiğin sahipliğini ve izinlerini doğruladın."
+    },
+    {
+      "question": "visudo ile /etc/sudoers.d/deployer dosyasının sözdizimini kontrol et.",
+      "acceptedCommands": ["sudo visudo -cf /etc/sudoers.d/deployer", "sudo visudo -c -f /etc/sudoers.d/deployer"],
+      "expectedOutput": "/etc/sudoers.d/deployer: parsed OK",
+      "hint": "sudo visudo komutunda -c ve -f seçeneklerini kullan.",
+      "explanation": "Dosya ayrıştırılabiliyor. İzin verilen komutları ve diğer kuralları okumadan yetki kapsamına karar verme.",
+      "verification": "Sudoers parçasını düzenlemeden kontrol ettin."
+    },
+    {
+      "question": "Bu dosyada deployer ile başlayan kuralı tam olarak göster.",
+      "acceptedCommands": ["sudo grep '^deployer ' /etc/sudoers.d/deployer", "sudo grep '^deployer' /etc/sudoers.d/deployer"],
+      "expectedOutput": "deployer ALL=(root) NOPASSWD: /usr/local/sbin/deploy-app.sh",
+      "hint": "sudo grep kalıbını ^deployer ile başlat.",
+      "explanation": "Bu kural tek betiğe işaret ediyor. Betik bağımsız değişkenleri doğrulamalı, diğer sudoers tanımları ve Docker grubu da incelenmeli.",
+      "verification": "Sudo kuralını, betik izinlerini ve ek yetkileri birlikte değerlendirdin."
+    }
+  ],
+  "verification": "Onaylı düzeltmeden ve mevcut oturumların yenilenmesinden sonra id -nG deployer, sudo -l -U deployer ve sudo sshd -t ile hesap sınırlarını ve SSH ayarlarını doğrula. Zorunlu komut kısıtını ayrıca denetle.",
+  "quiz": {
+    "question": "visudo -cf tek başına neden yeterli değil?",
+    "choices": ["Yalnızca SSH anahtarını test eder", "Hesabın ek gruplarını kaldırır", "Sözdizimini kontrol eder, hesabın bütün yetkilerini göstermez"],
+    "correct": 2,
+    "explanation": "Hesap farklı gruplar ve başka sudoers kuralları üzerinden de yetki alabilir."
+  }
+}

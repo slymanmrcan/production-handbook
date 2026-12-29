@@ -1,0 +1,57 @@
+{
+  "id": "falco-change-window",
+  "title": "Falco alarmını bakım kaydıyla eşleştirme",
+  "description": "Deneme ortamında 10.00–10.15 UTC arasında yalnızca bakım konteynerinde paket kontrolü onaylandı. Falco bir uyarı gönderdi. Olayın güvenli JSON kopyası, değişiklik listesi ve jobs.tsv iş geçmişi inceleme dizininde.",
+  "category": "Güvenlik",
+  "difficulty": "Orta",
+  "directory": "/srv/review",
+  "relatedGuide": ["security/falco", "security/monitoring", "security/docker"],
+  "steps": [
+    {
+      "question": "modern eBPF kullanan falco-modern-bpf biriminin aktiflik durumunu sor.",
+      "acceptedCommands": ["systemctl is-active falco-modern-bpf", "systemctl is-active falco-modern-bpf.service"],
+      "expectedOutput": "active",
+      "hint": "systemctl is-active komutuna servis adını ekle.",
+      "explanation": "Servis şu anda çalışıyor. Alarmın hangi davranıştan doğduğunu olaydaki kural gösterir.",
+      "verification": "Falco servis durumunu kontrol ettin."
+    },
+    {
+      "question": "alarm.json içinden time, priority ve rule alanlarını jq ile tırnaksız, ayrı satırlarda yazdır.",
+      "acceptedCommands": ["jq -r '.time, .priority, .rule' alarm.json", "jq -r '.time,.priority,.rule' alarm.json", "jq --raw-output '.time, .priority, .rule' alarm.json"],
+      "expectedOutput": "2026-05-12T10:08:20.185000000Z\nWarning\nPackage Manager Launched in Container",
+      "hint": "jq -r için tek tırnak içinde .time, .priority, .rule kullan.",
+      "explanation": "Paket yöneticisi bakım saatinde çalışmış. Zaman tek başına işlemin onaylı olduğunu göstermiyor.",
+      "verification": "Kuralı ve alarm anını UTC bakım aralığıyla karşılaştırdın."
+    },
+    {
+      "question": "Komut satırını ifşa etmeden output_fields altındaki container.name anahtarını jq -r ile getir.",
+      "acceptedCommands": ["jq -r '.output_fields[\"container.name\"]' alarm.json", "jq -r '.output_fields.\"container.name\"' alarm.json"],
+      "expectedOutput": "web-maint-1",
+      "hint": "Nokta anahtarın parçası. .output_fields sonrasında [\"container.name\"] kullan.",
+      "explanation": "Konteyner adı tek bir JSON anahtarında tutuluyor. Tam olay verisinde hassas argümanlar bulunabilir.",
+      "verification": "Alarmdan gereken tek konteyner alanını çıkardın."
+    },
+    {
+      "question": "changes.tsv dosyasında bu konteynerin geçtiği satırı grep ile bul.",
+      "acceptedCommands": ["grep -F web-maint-1 changes.tsv", "grep web-maint-1 changes.tsv", "grep -F 'web-maint-1' changes.tsv"],
+      "expectedOutput": "CHG-412\t2026-05-12\t10:00-10:15Z\tweb-maint-1\tpackage-check\tapproved",
+      "hint": "grep -F ile önce konteyner adını sonra dosya adını ver.",
+      "explanation": "Hedef, zaman ve iş türü kayıtla örtüşüyor. İşi başlatan kimliği ayrıca doğrula.",
+      "verification": "Olayı onaylı bakım işiyle ilişkilendirdin."
+    },
+    {
+      "type": "answer",
+      "question": "Olay kaydına hangi değişiklik numarasını eklersin?",
+      "acceptedCommands": ["CHG-412", "412"],
+      "hint": "İlk sütundaki CHG kodunu kullan.",
+      "explanation": "CHG-412 incelemeyi izlenebilir kılar. Bu tek olay tüm paket işlemlerini istisna saymak için yeterli olmaz."
+    }
+  ],
+  "verification": "grep -F CHG-412 jobs.tsv ile bağımsız iş geçmişindeki aktör ve zamanı karşılaştır. Merkezi logda aynı host, kural ve konteyner görünmeli.",
+  "quiz": {
+    "question": "Aynı saatte web-api-1 için de bu alarm gelirse hangi adım uygundur?",
+    "choices": ["İki alarmı tek kayıtla kapatmak", "API konteynerinin olayını ayrı incelemek", "Kuralı tüm ortamlarda kapatmak"],
+    "correct": 1,
+    "explanation": "İzin yalnızca web-maint-1 için verildi. API konteyneri farklı bir hedef."
+  }
+}

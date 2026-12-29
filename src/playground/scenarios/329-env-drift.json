@@ -1,0 +1,57 @@
+{
+  "id": "config-env-drift",
+  "title": "Yayın sonrası eksik ortam değişkenini bul",
+  "description": "Hazırlık ortamında katalog API’si yapılandırma değişikliğinden sonra başlamıyor. Değerleri göstermeden sürümle gelen .env.example şemasını .env.staging ile karşılaştır. Dosyalarda yalnızca KEY=value satırları var.",
+  "category": "Uygulama yayını",
+  "difficulty": "Orta",
+  "directory": "/opt/catalog-staging",
+  "relatedGuide": ["runbooks/config-deploy-fail", "file-templates/env-example", "security/secrets"],
+  "steps": [
+    {
+      "question": "stat ile .env.staging sahibini ve sayısal dosya izinlerini göster.",
+      "acceptedCommands": ["stat -c '%U %a' .env.staging", "stat --format='%U %a' .env.staging"],
+      "expectedOutput": "ops 600",
+      "hint": "Kullanıcı adı için %U, izinler için %a kullan.",
+      "explanation": "Dosya yalnızca ops tarafından okunup yazılabiliyor. Değerleri ekrana basmadan anahtar adlarıyla devam et.",
+      "verification": "Ortam dosyasının sahibini ve erişim izinlerini denetledin."
+    },
+    {
+      "question": "cut ile .env.example içindeki anahtar adlarını al ve sırala.",
+      "acceptedCommands": ["cut -d= -f1 .env.example | sort", "cut -d '=' -f 1 .env.example | sort", "cut -d'=' -f1 .env.example | sort"],
+      "expectedOutput": "APP_ENV\nAPP_PORT\nDB_HOST\nDB_PASSWORD_FILE\nREDIS_HOST",
+      "hint": "cut için = ayırıcısını ve birinci alanı kullan, sonucu sort ile sırala.",
+      "explanation": "Yeni şema veritabanı parolasının dosya yolunu bekliyor. Önce gerçek ayarlardaki adlarla karşılaştır.",
+      "verification": "Örnek şemadaki beklenen anahtarları belirledin."
+    },
+    {
+      "question": "Aynı anahtar listesini .env.staging için çıkar.",
+      "acceptedCommands": ["cut -d= -f1 .env.staging | sort", "cut -d '=' -f 1 .env.staging | sort", "cut -d'=' -f1 .env.staging | sort"],
+      "expectedOutput": "APP_ENV\nAPP_PORT\nDB_HOST\nDB_PASS_FILE\nREDIS_HOST",
+      "hint": "↑ ile önceki komutu çağırıp yalnız dosya adını değiştir.",
+      "explanation": "İki listede de beş alan var. Bir anahtarın adı sürümle gelen örnekten farklı.",
+      "verification": "Gerçek yapılandırmanın anahtarlarını değerleri ifşa etmeden okudun."
+    },
+    {
+      "type": "answer",
+      "question": "Yeni uygulamanın beklediği hangi anahtar hazırlık dosyasında eksik?",
+      "acceptedCommands": ["DB_PASSWORD_FILE", "DB_PASSWORD_FILE="],
+      "hint": "Şablonda PASS sözcüğünün daha uzun yazıldığı satırı bul.",
+      "explanation": "DB_PASS_FILE eski ad. Yeni anahtarı mevcut secret dosyasının yolu ile eşleştirmek gerekir."
+    },
+    {
+      "question": "Katalog uygulamasının yalnızca anahtar adı kaydeden validation.log dosyasındaki son satırı göster.",
+      "acceptedCommands": ["tail -n 1 validation.log", "tail -1 validation.log", "tail --lines=1 validation.log"],
+      "expectedOutput": "2026-05-12T09:14:00Z catalog config_error missing_key=DB_PASSWORD_FILE",
+      "hint": "tail -n 1 ile dosyanın son satırını oku.",
+      "explanation": "Uygulamanın doğrulama hatası farkı doğruluyor. Parolayı dosyaya kopyalamadan sürümün beklediği yol değişkenini düzelt.",
+      "verification": "Yapılandırma farkını uygulama hatasıyla ilişkilendirdin."
+    }
+  ],
+  "verification": "Onaylı düzeltmeden sonra docker compose --env-file .env.staging config --quiet ile modeli doğrula. Yeni dağıtımda curl -fsS http://127.0.0.1:4400/readyz ile veritabanı erişimini sınayan hazırlık kontrolünü çalıştır.",
+  "quiz": {
+    "question": "Anahtar adı düzeldikten sonra uygulama hâlâ dosyayı okuyamıyorsa neyi kontrol edersin?",
+    "choices": ["Gizli dosyanın bağlandığı yolu ve uygulama kullanıcısının okuma iznini", "Tarayıcının çerez süresini", "Alan adının CAA kaydını"],
+    "correct": 0,
+    "explanation": "Dosya yolunun tanımlı olması, dosyanın doğru yerde ve erişilebilir olduğunu garanti etmez."
+  }
+}

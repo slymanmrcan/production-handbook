@@ -1,0 +1,65 @@
+{
+  "id": "compose-release-rollback",
+  "title": "Başarısız Compose yayınını geri al",
+  "description": "İzole prova ortamında payments-api yeni sürümden sonra sağlıksız. Dağıtım durduruldu, trafik kesildi. Önceki imajın kaynağı ve yerel kopyası doğrulandı. Geri dönüş onayı yalnızca uygulama servisini kapsıyor.",
+  "category": "CI/CD",
+  "difficulty": "İleri",
+  "directory": "/opt/payments-rehearsal",
+  "relatedGuide": ["runbooks/deploy-rollback", "how-to/cicd-deploy", "how-to/docker-compose", "checklists/app-launch"],
+  "steps": [
+    {
+      "question": "docker inspect ile payments-api için imaj adını ve sağlık durumunu yan yana göster.",
+      "acceptedCommands": ["docker inspect -f '{{.Config.Image}} {{.State.Health.Status}}' payments-api", "docker inspect payments-api --format '{{.Config.Image}} {{.State.Health.Status}}'"],
+      "expectedOutput": "ghcr.io/example/payments:v2.8.1 unhealthy",
+      "hint": "Şablonda .Config.Image ve .State.Health.Status alanlarını ayrı çift süslü parantezlere yaz.",
+      "explanation": "Çalışan konteyner v2.8.1 sürümünde sağlık denetimini geçemiyor. Sıradaki karar için önceki başarılı dağıtımı belirle.",
+      "verification": "Başarısız sürümü çalışma zamanında belirledin."
+    },
+    {
+      "question": "Sırayla .last-good-release ve onaylı migration raporu schema.txt içeriğini tek cat çağrısıyla oku.",
+      "acceptedCommands": ["cat .last-good-release schema.txt", "cat ./.last-good-release ./schema.txt"],
+      "expectedOutput": "v2.8.0\nrelease=v2.8.1 migrations=none compatible_with=v2.8.0",
+      "hint": "cat komutundan sonra iki dosya adını boşlukla ayır.",
+      "explanation": "Bu geçişte veritabanı değişmemiş ve uyumluluk doğrulanmış. Geri dönüşü yalnızca API üzerinde planlayabilirsin.",
+      "verification": "Son sağlam sürümle veri şemasının uyumunu kontrol ettin."
+    },
+    {
+      "type": "answer",
+      "question": "Geri dönüş için IMAGE_TAG değerini ne seçersin?",
+      "acceptedCommands": ["v2.8.0", "IMAGE_TAG=v2.8.0"],
+      "hint": "İlk satır son sağlam dağıtım kaydı.",
+      "explanation": "v2.8.0 hem sağlıklı kayıtta hem uyumluluk raporunda yer alıyor."
+    },
+    {
+      "question": "IMAGE_TAG değişkenini yalnızca bu komuta vererek docker compose config ile çözümlenen imajları listele.",
+      "acceptedCommands": ["IMAGE_TAG=v2.8.0 docker compose config --images", "IMAGE_TAG='v2.8.0' docker compose config --images"],
+      "expectedOutput": "ghcr.io/example/payments:v2.8.0\nredis:7.4.2-alpine",
+      "hint": "IMAGE_TAG=v2.8.0 ile başla. config sonuna --images ekle.",
+      "explanation": "Compose hedef imajı seçti. Değişken bir sonraki komutta yeniden verilmeli.",
+      "verification": "Geri dönüş öncesinde Compose’un seçtiği imajı kontrol ettin."
+    },
+    {
+      "question": "Prova ortamında aynı etiketi vererek yalnızca api servisini docker compose up ile güncelle. Bağımlılıkları başlatmadan sağlık kontrolünü bekle.",
+      "acceptedCommands": ["IMAGE_TAG=v2.8.0 docker compose up --no-deps --wait api", "IMAGE_TAG=v2.8.0 docker compose up --wait --no-deps api", "IMAGE_TAG=v2.8.0 docker compose up -d --no-deps --wait api"],
+      "expectedOutput": " Container payments-api  Recreate\n Container payments-api  Recreated\n Container payments-api  Starting\n Container payments-api  Started\n Container payments-api  Waiting\n Container payments-api  Healthy",
+      "hint": "IMAGE_TAG=v2.8.0 docker compose up ardından --no-deps --wait ve servis adını kullan.",
+      "explanation": "API sağlıklı duruma döndü. Sonucu istek yolundan da doğrulamadan trafiği açma.",
+      "verification": "Geri dönüşü tek servise uygulayıp sağlık kontrolünü bekledin."
+    },
+    {
+      "question": "Host üzerinde 127.0.0.1:4300 adresindeki /readyz yanıt gövdesini getir.",
+      "acceptedCommands": ["curl -fsS http://127.0.0.1:4300/readyz", "curl -sSf http://127.0.0.1:4300/readyz"],
+      "expectedOutput": "{\"version\":\"v2.8.0\",\"ready\":true}",
+      "hint": "curl -fsS ile yerel HTTP adresini kullan.",
+      "explanation": "Yanıt hem seçilen sürümü hem trafik almaya hazır durumu doğruluyor. Otomasyonun hedef sürüm kaydını da önceki sürümle eşleştir.",
+      "verification": "Geri dönen uygulamanın sürüm ve hazırlık bilgisini doğruladın."
+    }
+  ],
+  "verification": "docker logs --tail 30 payments-api ile yeni hata olmadığını kontrol et. Trafiği kademeli açarken /readyz yanıtını, kullanıcı akışını ve hata oranını izle. Başarısız v2.8.1 dağıtımını olay kaydında tut.",
+  "quiz": {
+    "question": "Yeni sürüm eski uygulamanın beklediği bir sütunu kaldırmış olsaydı nasıl ilerlerdin?",
+    "choices": ["Yalnız imajı geri alırdım", "Uyumluluk ve veri kurtarma planı doğrulanana kadar geri dönüşü bekletirdim", "Sağlık kontrolünü kapatırdım"],
+    "correct": 1,
+    "explanation": "Şemayla uyumsuz uygulamayı geri getirmek kesintiyi uzatabilir. Veri değişikliği ayrı bir karar gerektirir."
+  }
+}

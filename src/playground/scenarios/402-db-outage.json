@@ -1,0 +1,56 @@
+{
+  "id": "db-outage",
+  "title": "Veritabanı kesintisinde bağlantı havuzunu inceleme",
+  "description": "Sipariş servisi aralıklı 503 veriyor. Yeni dağıtımlar durduruldu. web-01 üzerindeki PostgreSQL 16 için ayrılmış yönetim oturumun var.",
+  "category": "Veritabanı",
+  "difficulty": "Orta",
+  "relatedGuide": ["runbooks/db-down", "troubleshooting/common-issues", "recipes/postgres"],
+  "steps": [
+    {
+      "question": "main kümesinin systemd biriminin anlık durumunu tek kelimeyle sorgula.",
+      "acceptedCommands": ["systemctl is-active postgresql@16-main", "systemctl is-active postgresql@16-main.service"],
+      "expectedOutput": "active",
+      "hint": "Birim adı postgresql@16-main. systemctl is-active kullan.",
+      "explanation": "Bu örnekte küme süreci etkin. Uygulamanın yeni bir bağlantı açabildiğini henüz bilmiyoruz.",
+      "verification": "PostgreSQL kümesinin gerçek birimini kontrol ettin."
+    },
+    {
+      "question": "orders servisine ait son iki journal kaydını getir.",
+      "acceptedCommands": ["journalctl -u orders -n 2 --no-pager", "journalctl -u orders -n 2", "journalctl -u orders.service -n2"],
+      "expectedOutput": "May 12 11:00:04 web-01 orders[3122]: SQLSTATE 53300 FATAL: remaining connection slots are reserved for roles with the SUPERUSER attribute\nMay 12 11:00:04 web-01 orders[3122]: GET /readyz 503",
+      "hint": "journalctl komutunda -u orders ve -n 2 kullan.",
+      "explanation": "Sunucu bağlantıya yanıt vermiş. Normal uygulama rolleri için kullanılabilir yuva kalmamış.",
+      "verification": "503 yanıtını SQLSTATE 53300 ile ilişkilendirdin."
+    },
+    {
+      "question": "Yerel yönetim profiliyle psql üzerinden max_connections, superuser_reserved_connections ve reserved_connections değerlerini sırayla göster.",
+      "acceptedCommands": ["psql -Atc 'SHOW max_connections; SHOW superuser_reserved_connections; SHOW reserved_connections;'", "psql -Atc \"SHOW max_connections; SHOW superuser_reserved_connections; SHOW reserved_connections;\""],
+      "expectedOutput": "100\n3\n0",
+      "hint": "psql -Atc içinde her ayar için ayrı SHOW ifadesi yaz.",
+      "explanation": "100 yuvanın üçü süper kullanıcıya ayrılmış. Normal roller toplam 97 eşzamanlı bağlantıya ulaşabilir.",
+      "verification": "Yönetim için ayrılan bağlantı payını hesapladın."
+    },
+    {
+      "question": "pg_stat_activity içindeki client backend oturumlarını application_name ve state alanlarına göre grupla. Sayıyı üçüncü sütunda azalan sırada göster.",
+      "acceptedCommands": ["psql -Atc \"SELECT application_name, state, count(*) FROM pg_stat_activity WHERE backend_type='client backend' GROUP BY 1,2 ORDER BY 3 DESC;\"", "psql -Atc \"SELECT application_name, state, count(*) FROM pg_stat_activity WHERE backend_type='client backend' GROUP BY 1, 2 ORDER BY 3 DESC;\""],
+      "expectedOutput": "exporter|idle|85\norders|active|12\npsql|active|1",
+      "hint": "psql -Atc ile SELECT application_name, state, count(*) kullan. Filtre sonrası GROUP BY 1,2 ORDER BY 3 DESC yaz.",
+      "explanation": "85 boşta bağlantı da kapasite tüketiyor. Son satırdaki yönetim bağlantısı dahil 98 oturum görülüyor.",
+      "verification": "Bağlantıları uygulama adına ve durumuna göre ayırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Önce hangi uygulamanın havuz boyutunu ve işçi sayısını incelemelisin?",
+      "acceptedCommands": ["exporter", "exporter havuzu"],
+      "hint": "En çok idle bağlantı tutan uygulamanın adını yaz.",
+      "explanation": "exporter havuzu çok sayıda bağlantı tutuyor. İş sahibine danışarak yeni işi sınırla ve havuzu kontrollü küçült. Oturumları topluca sonlandırma."
+    }
+  ],
+  "verification": "Oturum dağılımını yeniden ölç. curl -fsS http://127.0.0.1:4000/readyz ile orders hazır yanıtını ve journalctl -u orders --since '5 min ago' ile yeni 53300 hatası olmadığını doğrula.",
+  "quiz": {
+    "question": "Yönetici hesabıyla SELECT 1 başarılıyken uygulama neden reddedilebilir?",
+    "choices": ["idle oturumlar otomatik kapanır", "Yönetici ayrılmış bağlantı yuvasını kullanabilir", "SELECT 1 daima ağ hatası verir"],
+    "correct": 1,
+    "explanation": "Yönetim erişimi için tutulan pay normal rollere açık olmayabilir. Son testi uygulama yolu üzerinden yap."
+  }
+}

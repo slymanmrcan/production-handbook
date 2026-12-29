@@ -1,0 +1,56 @@
+{
+  "id": "docker-state",
+  "title": "Tamamlanan işi duran servisten ayır",
+  "description": "Gece aktarımından sonra iki konteynerin durduğu bildirildi. Tek seferlik içe aktarımın sonucunu ve sürekli çalışması gereken işçinin durumunu belirle.",
+  "category": "Docker",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["reference/commands/docker", "how-to/docker", "runbooks/service-down"],
+  "steps": [
+    {
+      "question": "Çalışan konteynerlerin yalnızca adlarını listele.",
+      "acceptedCommands": ["docker ps --format '{{.Names}}'", "docker container ls --format '{{.Names}}'"],
+      "expectedOutput": "catalog-api",
+      "hint": "docker ps için --format '{{.Names}}' kullan.",
+      "explanation": "API çalışıyor. Biten işler varsayılan listede yer almaz.",
+      "verification": "Çalışan konteynerleri listeledin."
+    },
+    {
+      "question": "Durmuş olanlar dahil hepsinin adını ve durumunu yan yana getir.",
+      "acceptedCommands": ["docker ps -a --format '{{.Names}} {{.Status}}'", "docker ps --all --format '{{.Names}} {{.Status}}'", "docker container ls -a --format '{{.Names}} {{.Status}}'"],
+      "expectedOutput": "catalog-import Exited (0) 3 minutes ago\ncatalog-worker Exited (1) 4 minutes ago\ncatalog-api Up 2 days (healthy)",
+      "hint": "-a ile kapsamı genişlet. Şablon '{{.Names}} {{.Status}}' olmalı.",
+      "explanation": "Exited sonrasındaki parantez, ana sürecin çıkış kodunu gösterir.",
+      "verification": "Tamamlanan işleri son çıkış kodlarıyla karşılaştırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Hangi konteyner sıfırdan farklı bir kodla çıkmış?",
+      "acceptedCommands": ["catalog-worker"],
+      "hint": "Exited (1) görünen satıra bak.",
+      "explanation": "Önce sürekli çalışması beklenen catalog-worker için hata kaydını incele."
+    },
+    {
+      "question": "İşçinin son iki günlük satırını getir.",
+      "acceptedCommands": ["docker logs --tail 2 catalog-worker", "docker logs -n 2 catalog-worker", "docker container logs --tail=2 catalog-worker"],
+      "expectedOutput": "02:10:00 INFO  opening job queue\n02:10:01 ERROR queue unavailable after 5 attempts",
+      "hint": "docker logs --tail 2 sonrasında konteyner adını yaz.",
+      "explanation": "İşçi kuyruğa ulaşamamış. Bağımlılığın durumu ve adresi kontrol edilmeli.",
+      "verification": "İşçinin çıkışını kuyruk hatasına kadar izledin."
+    },
+    {
+      "question": "Beklenen 240 ürünün işlendiğini doğrulamak için içe aktarımın son kaydını oku.",
+      "acceptedCommands": ["docker logs --tail 1 catalog-import", "docker logs -n 1 catalog-import", "docker logs --tail=1 catalog-import"],
+      "expectedOutput": "02:11:03 INFO  import complete processed=240 skipped=0",
+      "hint": "Aynı komutta satır sayısını 1, adı catalog-import yap.",
+      "explanation": "İşlenen sayı hedefi karşılıyor. Tamamlanmış işi yeniden çalıştırmak yinelenen kayıtlara neden olabilir.",
+      "verification": "Başarılı çıkışı işlenen kayıt sayısıyla doğruladın."
+    }
+  ],
+  "verification": "Kuyruk erişimi düzeldikten sonra docker ps -a ile işçiyi ve docker logs --tail 5 catalog-worker ile yeni iş tüketimini doğrula.",
+  "quiz": {
+    "question": "Tek seferlik bir iş Exited (0) gösteriyor. İş sonucunu ne doğrular?",
+    "choices": ["Sürekli yeniden başlaması", "Adının docker ps içinde olması", "Hedefteki kayıtların beklenen sayıyla eşleşmesi"],
+    "correct": 2,
+    "explanation": "Başarılı süreç çıkışı tek başına verinin eksiksiz işlendiğini kanıtlamaz."
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "id": "gcp-vpc-tags",
+  "title": "Google Cloud’da HTTPS kuralının hedef etiketini denetleme",
+  "description": "handbook-lab projesinin tek VPC ağında iki edge VM var. edge-01 HTTPS trafiği alıyor, aynı zone içindeki edge-02 alamıyor. Etkin allow-https kuralı yalnızca belirli ağ etiketlerini hedefliyor.",
+  "category": "Bulut",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["cloud/google/networking", "cloud/google/overview", "cloud/google/cli", "cloud/google/compute"],
+  "steps": [
+    {
+      "question": "gcloud config get-value ile etkin projenin kimliğini oku.",
+      "acceptedCommands": ["gcloud config get-value project", "gcloud config get-value core/project"],
+      "expectedOutput": "handbook-lab",
+      "hint": "Proje seçeneğinin adı project.",
+      "explanation": "Aynı adla başka projede de bir VM bulunabilir. Bu oturum eğitim projesine bağlı.",
+      "verification": "GCP proje kapsamını kontrol ettin."
+    },
+    {
+      "question": "allow-https kuralını gcloud compute firewall-rules describe ile incele. Yalnız targetTags dizisinin ilk elemanını value biçiminde al.",
+      "acceptedCommands": ["gcloud compute firewall-rules describe allow-https --format='value(targetTags[0])'", "gcloud compute firewall-rules describe allow-https --format=\"value(targetTags[0])\""],
+      "expectedOutput": "public-edge",
+      "hint": "Kural adından sonra --format='value(targetTags[0])' kullan.",
+      "explanation": "Bu laboratuvarda kuralın tek hedef etiketi public-edge. VM tarafında network tag alanına bakmalısın.",
+      "verification": "Kuralın beklediği ağ etiketini belirledin."
+    },
+    {
+      "question": "europe-west1-b içindeki edge-01 için gcloud compute instances describe ile ilk ağ etiketini value(tags.items[0]) biçiminde göster.",
+      "acceptedCommands": ["gcloud compute instances describe edge-01 --zone europe-west1-b --format='value(tags.items[0])'", "gcloud compute instances describe edge-01 --zone=europe-west1-b --format='value(tags.items[0])'"],
+      "expectedOutput": "public-edge",
+      "hint": "VM adından sonra --zone europe-west1-b ve --format='value(tags.items[0])' ekle.",
+      "explanation": "Çalışan sunucunun etiketi HTTPS kuralıyla eşleşiyor.",
+      "verification": "Sağlıklı VM’yi karşılaştırma için kullandın."
+    },
+    {
+      "question": "Aynı zone içinde edge-02 üzerindeki tüm ağ etiketlerini --format=json ve jq -c ile göster.",
+      "acceptedCommands": ["gcloud compute instances describe edge-02 --zone europe-west1-b --format=json | jq -c '.tags.items'", "gcloud compute instances describe edge-02 --zone=europe-west1-b --format=json | jq -c '.tags.items'"],
+      "expectedOutput": "[\"edge-canary\"]",
+      "hint": "Önceki describe komutunda VM adını değiştir ve --format=json | jq -c '.tags.items' kullan.",
+      "explanation": "İkinci VM’de yalnızca edge-canary etiketi var. Bu HTTPS izin kuralı yeni VM’yi kapsamıyor.",
+      "verification": "Hedef etiketinin eksik olduğunu bütün etiket kümesinden doğruladın."
+    },
+    {
+      "type": "answer",
+      "question": "edge-02 için hangi eksik ağ etiketinin eklenmesi değişiklik incelemesine sunulmalı?",
+      "acceptedCommands": ["public-edge"],
+      "hint": "Kuralın hedefi ve edge-01 etiketi aynı.",
+      "explanation": "public-edge etiketini kullanan diğer kuralları da incele. Aynı etiket başka erişimleri etkinleştirebilir."
+    }
+  ],
+  "verification": "gcloud compute firewall-rules list --filter='targetTags:public-edge' ile etkilenen kuralları gözden geçir. Onay sonrası iki edge hedefi için ayrı HTTPS kontrolleri yap.",
+  "quiz": {
+    "question": "Neden kuralı tüm VPC’ye genişletmek sakıncalı?",
+    "choices": ["Tüm VM’lerin diskleri büyür", "İlgisiz VM’ler de izin kapsamına girebilir", "Etiketler silinir"],
+    "correct": 1,
+    "explanation": "Ağ etiketleri aynı ağdaki farklı rolleri ayırır. Yalnızca onaylı edge makineleri kapsamda olmalı."
+  }
+}

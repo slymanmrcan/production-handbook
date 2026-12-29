@@ -1,0 +1,57 @@
+{
+  "id": "mount-identity",
+  "title": "Yeni veri diskinin açılış ayarını doğrulama",
+  "description": "Deneme ortamında /srv/media için yeni bir ext4 disk bağlandı. Sunucuyu yeniden başlatmadan önce diskin kimliğini ve kalıcı ayarı karşılaştır.",
+  "category": "Disk yönetimi",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["how-to/storage-lvm", "reference/commands/disk", "checklists/server-first-setup"],
+  "steps": [
+    {
+      "question": "lsblk ile /dev/vdb diskinin ad, boyut, dosya sistemi, tür ve bağlama noktalarını sırayla göster.",
+      "acceptedCommands": ["lsblk -o NAME,SIZE,FSTYPE,TYPE,MOUNTPOINTS /dev/vdb", "lsblk --output NAME,SIZE,FSTYPE,TYPE,MOUNTPOINTS /dev/vdb"],
+      "table": true,
+      "expectedOutput": "NAME    SIZE FSTYPE TYPE MOUNTPOINTS\nvdb     120G        disk\n└─vdb1  120G ext4   part /srv/media",
+      "hint": "lsblk -o ardından NAME,SIZE,FSTYPE,TYPE,MOUNTPOINTS ve disk yolu gelir.",
+      "explanation": "Dosya sistemi diskin ilk bölümünde. UUID sorgusunu bölüm üzerinde yap.",
+      "verification": "Diski, bölümü ve bağlama noktasını eşleştirdin."
+    },
+    {
+      "question": "blkid ile /dev/vdb1 bölümünün yalnızca UUID değerini yazdır.",
+      "acceptedCommands": ["sudo blkid -s UUID -o value /dev/vdb1", "sudo blkid -o value -s UUID /dev/vdb1"],
+      "expectedOutput": "8cd55226-18cd-42e7-b714-8d4f7be75c95",
+      "hint": "sudo blkid için -s UUID ve -o value kullan.",
+      "explanation": "Bu kimlik, aygıt adı değişse bile dosya sistemini tanımaya yarar.",
+      "verification": "Bağlı bölümün dosya sistemi kimliğini aldın."
+    },
+    {
+      "question": "grep ile /etc/fstab içindeki /srv/media satırını getir.",
+      "acceptedCommands": ["grep /srv/media /etc/fstab", "grep '/srv/media' /etc/fstab", "grep -F /srv/media /etc/fstab"],
+      "expectedOutput": "UUID=8cd55226-18cd-42e7-b714-8d4f7be75c95 /srv/media ext4 defaults,noatime,nofail 0 2",
+      "hint": "Aranacak dizini dosya adından önce yaz.",
+      "explanation": "UUID ile dosya sistemi türü eşleşiyor. Bu diskin yokluğunda da ana sistemin açılması isteniyor.",
+      "verification": "Kalıcı tanımı etkin diskle karşılaştırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Hangi bağlama seçeneği bu ek diski açılış için zorunlu olmaktan çıkarıyor?",
+      "acceptedCommands": ["nofail"],
+      "hint": "Dördüncü alandaki virgülle ayrılmış son seçeneğe bak.",
+      "explanation": "nofail ile makine açılabilir. Uygulama bağlama olmadan başlarsa yanlışlıkla kök diske yazabilir."
+    },
+    {
+      "question": "findmnt ile /srv/media dizininin kendisinin bir bağlama noktası olduğunu doğrula. Başlıksız olarak kaynak ve türü yazdır.",
+      "acceptedCommands": ["findmnt -n -o SOURCE,FSTYPE -M /srv/media", "findmnt -no SOURCE,FSTYPE -M /srv/media", "findmnt --noheadings --output SOURCE,FSTYPE --mountpoint /srv/media"],
+      "expectedOutput": "/dev/vdb1 ext4",
+      "hint": "-n başlığı kapatır. -o SOURCE,FSTYPE sütunları, -M ise tam bağlama noktasını seçer.",
+      "explanation": "Tam eşleşme, üst dizindeki başka bir dosya sistemini yanlışlıkla geçerli saymanı engeller.",
+      "verification": "Bağlama noktasında beklenen ext4 bölümünü doğruladın."
+    }
+  ],
+  "verification": "sudo findmnt --verify ile fstab hatalarını denetle. Planlı açılıştan sonra findmnt -M /srv/media ve df -hT /srv/media ile kaynağı ve kapasiteyi yeniden doğrula.",
+  "quiz": {
+    "question": "Uygulamanın diski beklemesi için systemd biriminde hangi bağımlılık uygun olur?",
+    "choices": ["After=network.target", "RequiresMountsFor=/srv/media", "Restart=always"],
+    "correct": 1,
+    "explanation": "RequiresMountsFor, belirtilen yola erişmek için gerekli mount birimlerini başlatma sırasına dahil eder."
+  }
+}

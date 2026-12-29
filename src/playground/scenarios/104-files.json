@@ -1,0 +1,65 @@
+{
+  "id": "files-workspace",
+  "title": "Çalışma dizini hazırlama ve dosya kopyalama",
+  "description": "Yayın öncesi kontrol için /srv/drop içindeki listeyi inceleyeceksin. Kaynak dosyayı değiştirmeden kendi inceleme dizininde bir kopya hazırla.",
+  "directory": "/srv/drop",
+  "category": "Linux",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["reference/commands/file", "reference"],
+  "steps": [
+    {
+      "question": "Çalışma dizininin tam yolunu yazdır.",
+      "acceptedCommands": ["pwd", "pwd -P", "pwd -L", "echo \"$PWD\""],
+      "expectedOutput": "/srv/drop",
+      "hint": "Print working directory ifadesinin baş harflerini kullan.",
+      "explanation": "Göreli kaynak yolları /srv/drop dizininden başlar. ~ ise ops kullanıcısının ev dizinini gösterir.",
+      "verification": "pwd ile bulunduğun dizini doğruladın."
+    },
+    {
+      "question": "ls ile gizli dosyaları da göster. Nokta ve çift noktayı atlayıp her adı ayrı satıra yazdır.",
+      "acceptedCommands": ["ls -A1", "ls -1A", "ls -A -1", "ls -1 -A"],
+      "expectedOutput": ".release\nmanifest.txt\nportal.tar.gz",
+      "hint": "Büyük -A özel dizin girdilerini atlar. -1 rakamı sütun sayısını belirler.",
+      "explanation": "Noktayla başlayan .release normal ls çıktısında görünmez. Bu dizinde hem bir arşiv hem de içindekilerin listesi var.",
+      "verification": "Gizli adlar dahil dizin içeriğini listeledin."
+    },
+    {
+      "type": "answer",
+      "question": "İnceleyeceğin metin listesinin dosya adı nedir?",
+      "acceptedCommands": ["manifest.txt", "./manifest.txt", "/srv/drop/manifest.txt"],
+      "hint": "Arşiv yerine .txt uzantılı adı seç.",
+      "explanation": "Göreli manifest.txt adı burada /srv/drop/manifest.txt yoluna karşılık gelir."
+    },
+    {
+      "question": "Ev dizininde yalnız kendin erişebileceğin yeni review dizinini mkdir ile oluştur. Başarılıysa echo OK yazdır.",
+      "acceptedCommands": ["mkdir -m 700 ~/review && echo OK", "mkdir -m 0700 ~/review && echo OK", "mkdir --mode=700 ~/review && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "mkdir -m 700 sonrasında ~/review ve && echo OK yaz.",
+      "explanation": "700 sahibine okuma, yazma ve dizine girme izni verir. -p kullanmadığın için önceden var olan bir hedef başarı sayılmaz.",
+      "verification": "Özel bir çalışma dizini oluşturdun."
+    },
+    {
+      "question": "Listeyi cp ile ~/review/ altına kopyala ve başarılıysa ls ile hedef dizini listele.",
+      "acceptedCommands": ["cp manifest.txt ~/review/ && ls ~/review/", "cp manifest.txt ~/review && ls ~/review", "cp manifest.txt ~/review/ && ls ~/review"],
+      "expectedOutput": "manifest.txt",
+      "hint": "cp kaynak hedef sırasını kullan. Ardından && ls ~/review/ ekle.",
+      "explanation": "Kaynak yerinde kaldı. Hedefte beklenen ad var ancak içerik eşitliğini henüz ölçmedin.",
+      "verification": "Listeyi aslına dokunmadan kopyaladın."
+    },
+    {
+      "question": "İki dosyayı cmp ile karşılaştır. Eşitlerse echo OK yazdır.",
+      "acceptedCommands": ["cmp manifest.txt ~/review/manifest.txt && echo OK", "cmp -s manifest.txt ~/review/manifest.txt && echo OK", "cmp ~/review/manifest.txt manifest.txt && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "cmp komutuna iki dosyanın yollarını ver. Sonuna && echo OK ekle.",
+      "explanation": "cmp iki dosyayı bayt bayt karşılaştırır. Eşitlik durumunda başarı koduyla döner.",
+      "verification": "Kopyanın kaynakla aynı olduğunu doğruladın."
+    }
+  ],
+  "verification": "stat -c '%a %n' ~/review ile dizinin 700 olduğunu, cmp manifest.txt ~/review/manifest.txt && echo OK ile dosyaların eşitliğini denetle.",
+  "quiz": {
+    "question": "Hangi ifade her çalışma dizininden ops hesabının ev dizinini gösterir?",
+    "choices": ["./", "~/", "../"],
+    "correct": 1,
+    "explanation": "Bash tırnaksız ~ ifadesini oturumun ev dizinine genişletir. Nokta bulunduğun, çift nokta üst dizindir."
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "id": "docker-network-boundaries",
+  "title": "Proxy ile veritabanı arasındaki ağ sınırını denetle",
+  "description": "Mağazanın proxy ve uygulama projeleri gateway-net ağını paylaşıyor. DB yalnızca özel backend ağında olmalı. Ağ üyeliklerini ve port yayınlarını kontrol et.",
+  "category": "Docker",
+  "difficulty": "Orta",
+  "relatedGuide": ["security/docker-gateway", "architecture/overview", "how-to/docker-compose", "security/docker"],
+  "steps": [
+    {
+      "question": "gateway-net ağına bağlı konteyner adlarını alfabetik sırada listele.",
+      "acceptedCommands": ["docker network inspect -f '{{range .Containers}}{{println .Name}}{{end}}' gateway-net | sort", "docker network inspect --format '{{range .Containers}}{{println .Name}}{{end}}' gateway-net | sort"],
+      "expectedOutput": "edge-proxy\nshop-api",
+      "hint": "docker network inspect için '{{range .Containers}}{{println .Name}}{{end}}' kullan, sonra sort ile sırala.",
+      "explanation": "Proxy ile API aynı ağda. DB bu üyeler arasında görünmüyor.",
+      "verification": "Ortak ağın üyelerini çıkardın."
+    },
+    {
+      "question": "shop_backend ağının dahili olup olmadığını tek değerle sorgula.",
+      "acceptedCommands": ["docker network inspect -f '{{.Internal}}' shop_backend", "docker network inspect --format '{{.Internal}}' shop_backend"],
+      "expectedOutput": "true",
+      "hint": "Ağ şablonu .Internal alanını içersin.",
+      "explanation": "Bu ağ için dış bağlantı izolasyonu etkin. Üyeleri ayrıca kontrol et.",
+      "verification": "Backend ağındaki internal ayarını doğruladın."
+    },
+    {
+      "question": "Şimdi shop_backend üyelerini aynı yöntemle sırala.",
+      "acceptedCommands": ["docker network inspect -f '{{range .Containers}}{{println .Name}}{{end}}' shop_backend | sort", "docker network inspect --format '{{range .Containers}}{{println .Name}}{{end}}' shop_backend | sort"],
+      "expectedOutput": "shop-api\nshop-db",
+      "hint": "İlk komuttaki gateway-net yerine shop_backend yaz.",
+      "explanation": "DB ve API aynı özel ağa bağlı. Proxy burada yok.",
+      "verification": "Proxy’nin veri ağına üye olmadığını gördün."
+    },
+    {
+      "type": "answer",
+      "question": "İki ağdaki tek ortak konteyner hangisi?",
+      "acceptedCommands": ["shop-api"],
+      "hint": "İki üye listesinin kesişimini al.",
+      "explanation": "API proxy’den istek alabiliyor ve ikinci ağdan DB’ye erişebiliyor."
+    },
+    {
+      "question": "shop-db için host port eşlemelerini JSON biçiminde göster.",
+      "acceptedCommands": ["docker inspect -f '{{json .HostConfig.PortBindings}}' shop-db", "docker inspect --format '{{json .HostConfig.PortBindings}}' shop-db"],
+      "expectedOutput": "{}",
+      "hint": "docker inspect şablonunda json .HostConfig.PortBindings kullan.",
+      "explanation": "Boş eşleme, bu konteyner için host portu yayımlanmadığını gösterir.",
+      "verification": "DB’nin Docker port yayını olmadığını denetledin."
+    }
+  ],
+  "verification": "docker inspect -f '{{json .NetworkSettings.Networks}}' shop-db ile başka ağ üyeliği olmadığını, curl -fsS https://shop.example.com/ready ile uygulamanın yanıtını doğrula.",
+  "quiz": {
+    "question": "Aynı Docker ağında servislerin erişimini hangi işlem sınırlar?",
+    "choices": ["Sadece expose listesini kısaltmak", "Servisin adını değiştirmek", "Gereksiz üyelikleri kaldırıp ağları ayırmak"],
+    "correct": 2,
+    "explanation": "expose dinleme portunu belgeler. Ağ üyeliği bağlantı yolunu belirler."
+  }
+}

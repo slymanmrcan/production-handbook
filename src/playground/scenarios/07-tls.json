@@ -1,0 +1,55 @@
+{
+  "id": "tls-expiry",
+  "title": "SSL/TLS sertifikasının süresi",
+  "description": "Certbot yenilemesi başarılı görünüyor ama portal.example.com için süre alarmı sürüyor. web-01 üzerindeki dosya ile Nginx’in HTTPS bağlantısında sunduğu sertifikayı karşılaştır.",
+  "difficulty": "Orta",
+  "category": "SSL/TLS",
+  "relatedGuide": ["how-to/tls", "runbooks/tls-renewal", "runbooks/cert-expired"],
+  "quiz": {
+    "question": "Sertifika yenilendikten sonra istemcilere yeni sertifikanın sunulduğunu hangi kontrol doğrular?",
+    "choices": ["certbot.timer etkinliğine bakmak", "Yalnızca nginx -t çalıştırmak", "Alan adıyla yeni bir TLS bağlantısı kurup sunulan sertifikayı incelemek"],
+    "correct": 2,
+    "explanation": "Yeni bir TLS bağlantısı, o uç noktanın gerçekten sunduğu sertifikayı gösterir. Diskteki dosya ve zamanlayıcı durumu bunu tek başına doğrulamaz."
+  },
+  "steps": [
+    {
+      "question": "Sertifika tarihleriyle aynı zaman diliminde karşılaştırma yapmak için sunucu saatini UTC olarak göster.",
+      "acceptedCommands": ["date -u", "date --utc", "date --universal"],
+      "expectedOutput": "Tue May 12 10:30:00 UTC 2026",
+      "hint": "date komutuna UTC çıktısı veren -u seçeneğini ekle.",
+      "explanation": "Olay anı 12 Mayıs 2026, 10.30 UTC. Geçerlilik tarihlerini bu zamana göre değerlendir.",
+      "verification": "date -u ile sertifika incelemesi için ortak bir zaman referansı belirledin."
+    },
+    {
+      "question": "Certbot’un yönettiği sertifikaları bitiş tarihleri ve dosya yollarıyla listele.",
+      "acceptedCommands": ["sudo certbot certificates"],
+      "expectedOutput": "Saving debug log to /var/log/letsencrypt/letsencrypt.log\nFound the following certs:\n  Certificate Name: portal.example.com\n    Serial Number: 03a1b2c3d4e5f67890123456789abcdef012\n    Key Type: ECDSA\n    Domains: portal.example.com\n    Expiry Date: 2026-08-09 10:00:00+00:00 (VALID: 88 days)\n    Certificate Path: /etc/letsencrypt/live/portal.example.com/fullchain.pem\n    Private Key Path: /etc/letsencrypt/live/portal.example.com/privkey.pem",
+      "hint": "sudo certbot komutunun certificates alt komutunu kullan.",
+      "explanation": "Yerel envanter portal.example.com için yenilenmiş bir sertifika gösteriyor. Şimdi bu kaydın geçerlilik süresini oku.",
+      "verification": "certbot certificates ile yerel sertifikanın alan adını ve bitiş tarihini kontrol ettin."
+    },
+    {
+      "type": "answer",
+      "question": "Certbot’a göre diskteki sertifikanın kaç tam gün geçerliliği kalmış?",
+      "acceptedCommands": ["88", "88 gün", "88 gun", "88 days"],
+      "hint": "Expiry Date satırında VALID ifadesinden sonraki sayıya bak.",
+      "explanation": "Diskteki sertifika 9 Ağustos’a kadar geçerli. Alarmı açıklamak için Nginx’in bu alan adına sunduğu sertifikayı da kontrol et."
+    },
+    {
+      "question": "OpenSSL ile 127.0.0.1:443 adresine portal.example.com SNI adıyla bağlan. Standart girdiyi kapat, tanı mesajlarını gizle ve x509 ile yalnızca geçerlilik tarihlerini yazdır.",
+      "acceptedCommands": ["openssl s_client -connect 127.0.0.1:443 -servername portal.example.com </dev/null 2>/dev/null | openssl x509 -noout -dates", "openssl s_client -connect 127.0.0.1:443 -servername portal.example.com < /dev/null 2> /dev/null | openssl x509 -noout -dates", "openssl s_client -connect 127.0.0.1:443 -servername portal.example.com < /dev/null 2>/dev/null | openssl x509 -noout -dates", "openssl s_client -connect 127.0.0.1:443 -servername portal.example.com </dev/null 2>/dev/null | openssl x509 -dates -noout", "openssl s_client -servername portal.example.com -connect 127.0.0.1:443 </dev/null 2>/dev/null | openssl x509 -noout -dates"],
+      "expectedOutput": "notBefore=Feb 13 10:30:00 2026 GMT\nnotAfter=May 14 10:30:00 2026 GMT",
+      "hint": "openssl s_client ile -connect ve -servername seçeneklerini kullan. Ardından </dev/null 2>/dev/null ekle ve çıktıyı | openssl x509 -noout -dates ile işle.",
+      "explanation": "notBefore geçerlilik başlangıcını, notAfter bitişini gösterir. Bu iki satır web-01 üzerindeki TLS dinleyicisinden geldi.",
+      "verification": "OpenSSL ve SNI ile doğru sanal sunucunun sunduğu sertifikanın tarihlerini okudun."
+    },
+    {
+      "type": "answer",
+      "question": "12 Mayıs 10.30 UTC itibarıyla Nginx’in sunduğu sertifikanın süresinin dolmasına kaç gün kaldı?",
+      "acceptedCommands": ["2", "2 gün", "2 gun", "2 days", "iki", "iki gün"],
+      "hint": "Nginx’in sunduğu sertifikanın notAfter değerini ilk adımdaki saatle karşılaştır. Her ikisi de aynı saat diliminde.",
+      "explanation": "Sunulan sertifika 14 Mayıs’ta, diskteki ise 9 Ağustos’ta sona eriyor. Etkin sanal sunucunun sertifika yolunu ve yenileme sonrasında Nginx’in yeni dosyayı yükleyip yüklemediğini incele."
+    }
+  ],
+  "verification": "Sertifika yolunu kontrol et ve sudo nginx -t ile yapılandırmayı doğrula. Düzeltme sonrasında OpenSSL sorgusunu tekrarla. notAfter değerinin 9 Ağustos 2026 olduğunu ve curl -I https://portal.example.com ile doğrulama hatası alınmadığını kontrol et."
+}

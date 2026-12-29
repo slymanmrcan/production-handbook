@@ -1,0 +1,57 @@
+{
+  "id": "nginx-traffic-limit",
+  "title": "Nginx 429 artışını erişim kayıtlarından incele",
+  "description": "Arama servisi alarm verdi. Bir dakikalık anonimleştirilmiş access.log örneğinde standart combined biçimi kullanılıyor. İstemci trafiği doğrudan Nginx’e geliyor. Yeni trafik üretmeden yoğunluğu ve sınırlandırmayı değerlendir.",
+  "category": "Nginx",
+  "difficulty": "İleri",
+  "directory": "/srv/review",
+  "relatedGuide": ["runbooks/ddos-rate-limit", "recipes/nginx", "troubleshooting/network"],
+  "steps": [
+    {
+      "question": "awk ile access.log içindeki istek yollarını yedinci alandan çıkar ve sayıya göre azalan sırada listele.",
+      "acceptedCommands": ["awk '{print $7}' access.log | sort | uniq -c | sort -nr", "awk '{print $7}' access.log | sort | uniq -c | sort -rn"],
+      "expectedOutput": "    840 /search\n    160 /catalog\n     60 /healthz",
+      "hint": "awk '{print $7}' access.log sonrasında sort, uniq -c ve sort -nr komutlarını borularla bağla.",
+      "explanation": "İsteklerin çoğu arama yoluna geliyor. Her arama isteğinin reddedildiğini varsaymadan kodları say.",
+      "verification": "Sabit bir zaman aralığında en yoğun yolu belirledin."
+    },
+    {
+      "question": "Yalnızca /search için dokuzuncu alandaki durum kodlarını awk ile seç. Kodları sıralayıp her birini say.",
+      "acceptedCommands": ["awk '$7 == \"/search\" {print $9}' access.log | sort | uniq -c", "awk '$7==\"/search\" {print $9}' access.log | sort | uniq -c"],
+      "expectedOutput": "    630 200\n    210 429",
+      "hint": "awk içinde $7 == \"/search\" koşulu ve {print $9} kullan. Sonuna | sort | uniq -c ekle.",
+      "explanation": "840 isteğin 210’u 429 aldı. Bu kodun hangi katmandan geldiğini Nginx kayıtlarıyla doğrula.",
+      "verification": "Başarılı isteklerle sınırlanan istekleri ayırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Arama isteklerinin yüzde kaçı 429 aldı?",
+      "acceptedCommands": ["25", "%25", "25%", "yüzde 25"],
+      "hint": "210’u 840’a böl ve 100 ile çarp.",
+      "explanation": "Arama isteklerinin dörtte biri sınırlanmış. Tüm yolların toplamını kullanmak arama üzerindeki etkiyi düşük gösterirdi."
+    },
+    {
+      "question": "Aynı dakikadan alınan error.log içinde limiting requests geçen ilk kaydı bul.",
+      "acceptedCommands": ["grep -m 1 'limiting requests' error.log", "grep 'limiting requests' error.log | head -1", "grep 'limiting requests' error.log | head -n 1"],
+      "expectedOutput": "2026/05/12 14:20:01 [error] 1218#1218: *804 limiting requests, excess: 6.300 by zone \"search_limit\", client: 192.0.2.15, server: shop.example.com, request: \"GET /search HTTP/1.1\", host: \"shop.example.com\"",
+      "hint": "grep -m 1 ile ilk eşleşmeden sonra dur.",
+      "explanation": "En az bir isteğin reddi search_limit bölgesine bağlı. Tek bir adres veya hata kaydı saldırı kanıtı sayılmaz.",
+      "verification": "Nginx’in uyguladığı sınırın adını buldun."
+    },
+    {
+      "question": "Olay sırasındaki nginx.conf kopyasında limit_req geçen satırları göster.",
+      "acceptedCommands": ["grep limit_req nginx.conf", "grep -F 'limit_req' nginx.conf"],
+      "expectedOutput": "    limit_req_zone $binary_remote_addr zone=search_limit:10m rate=5r/s;\n    limit_req_status 429;\n            limit_req zone=search_limit burst=5 nodelay;",
+      "hint": "grep ile limit_req sözcüğünü ara.",
+      "explanation": "Sınır istemci adresi başına uygulanıyor. Kısa taşmalar için beş istek payı var. Paylaşılan IP ve hatalı tekrar deneme davranışını araştır.",
+      "verification": "İstek anahtarını, ortalama hızı ve ret kodunu birlikte okudun."
+    }
+  ],
+  "verification": "Sonraki aynı uzunluktaki örnekte awk '$7 == \"/search\" {print $9}' access.log | sort | uniq -c ile oranı yeniden ölç. curl -fsS https://shop.example.com/healthz ve normal arama akışıyla hizmeti doğrula.",
+  "quiz": {
+    "question": "Ortak bir ofis IP’sinden çok sayıda 429 geliyorsa neden hemen adresi engellemezsin?",
+    "choices": ["Aynı IP birden çok meşru kullanıcıya ait olabilir", "429 her zaman DNS hatasıdır", "Nginx sınırlamayı yalnız alan adına göre uygular"],
+    "correct": 0,
+    "explanation": "Adres başına çalışan kural NAT arkasındaki kullanıcıların isteklerini birlikte sayar."
+  }
+}

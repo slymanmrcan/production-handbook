@@ -1,0 +1,56 @@
+{
+  "id": "pg-memory-budget",
+  "title": "PostgreSQL bellek bütçesini hesaplama",
+  "description": "Raporlama ekibi 24 GiB sunucu için hazırlanmış ayarları daha küçük bir konteynere taşımak istiyor. production_db için etkin değerlerle bir kapasite hesabı yap.",
+  "category": "Veritabanı",
+  "difficulty": "İleri",
+  "relatedGuide": ["recipes/postgres", "file-templates/postgres", "security/resource-limits"],
+  "steps": [
+    {
+      "question": "Docker inspect ile production_db için bellek üst sınırını bayt cinsinden göster.",
+      "acceptedCommands": ["docker inspect -f '{{.HostConfig.Memory}}' production_db", "docker inspect production_db --format '{{.HostConfig.Memory}}'", "docker container inspect -f '{{.HostConfig.Memory}}' production_db"],
+      "expectedOutput": "4294967296",
+      "hint": "Şablon alanı .HostConfig.Memory. -f ile yalnızca değeri yazdır.",
+      "explanation": "4 GiB sınırı tüm PostgreSQL süreçleri için geçerli. Host üzerinde daha fazla RAM bulunması bu sınırı artırmaz.",
+      "verification": "Kapasite hesabını konteynerin 4 GiB sınırına dayandırdın."
+    },
+    {
+      "question": "Yerel psql profilinde üç SHOW komutuyla sırasıyla shared_buffers, work_mem ve max_connections değerlerini başlıksız getir.",
+      "acceptedCommands": ["psql -Atc 'SHOW shared_buffers; SHOW work_mem; SHOW max_connections;'", "psql -Atc 'show shared_buffers; show work_mem; show max_connections;'", "psql -Atc \"SHOW shared_buffers; SHOW work_mem; SHOW max_connections;\""],
+      "expectedOutput": "1GB\n64MB\n100",
+      "hint": "psql -Atc ve tek tırnak içinde noktalı virgülle ayrılmış üç SHOW ifadesi kullan.",
+      "explanation": "shared_buffers ortak bellek alanıdır. work_mem bir sorgudaki her sıralama gibi işlem için ayrı kullanılabilir. 100 bağlantı baştan bu kadar bellek ayırmaz.",
+      "verification": "Ortak bellek ile işlem başına bütçeyi ayırdın."
+    },
+    {
+      "question": "pg_stat_activity içinde etkin rapor oturumlarını say. application_name değeri reports, state değeri active olsun.",
+      "acceptedCommands": ["psql -Atc \"SELECT count(*) FROM pg_stat_activity WHERE application_name='reports' AND state='active';\"", "psql -Atc \"SELECT count(*) FROM pg_stat_activity WHERE state='active' AND application_name='reports';\""],
+      "expectedOutput": "32",
+      "hint": "psql -Atc içine çift tırnakla SELECT count(*) FROM pg_stat_activity WHERE ... koşullarını yaz.",
+      "explanation": "Aynı anda etkin 32 oturum görüldü. Bellek tüketimini tahmin etmek için sorgu planı ve eşzamanlı işlem sayısı da gerekir.",
+      "verification": "Gerçek eşzamanlı oturum sayısını ölçtün."
+    },
+    {
+      "type": "answer",
+      "question": "Her etkin raporda aynı anda iki sıralama 64 MiB bütçesini tam kullanırsa yalnızca sıralamalar kaç MiB ister?",
+      "acceptedCommands": ["4096", "4096 MiB", "4096MiB", "4 GiB", "4GiB"],
+      "hint": "32 oturum × 2 işlem × 64 MiB. Ortak belleği henüz ekleme.",
+      "explanation": "Sıralamalar tek başına 4096 MiB isteyebilir. Bu varsayımda ortak alan ve diğer süreçler için pay kalmaz. Ölçümle sınanacak bir risk hesapladın."
+    },
+    {
+      "question": "Geçici dosyaya taşmayı izlemek için pg_stat_database içinden reports veritabanının temp_files ve temp_bytes sayaçlarını al.",
+      "acceptedCommands": ["psql -Atc \"SELECT temp_files, temp_bytes FROM pg_stat_database WHERE datname='reports';\"", "psql -Atc \"SELECT temp_files,temp_bytes FROM pg_stat_database WHERE datname='reports';\""],
+      "expectedOutput": "48|268435456",
+      "hint": "psql -Atc ile iki sütunu seç. WHERE datname='reports' filtresini kullan.",
+      "explanation": "Sayaçlarda 48 dosya ve 256 MiB görünüyor. Bunlar birikimli değerler. Ayar veya eşzamanlılık değişiminden önce aynı iş yükünde bir başlangıç ölçümü al.",
+      "verification": "Bellek planını geçici dosya sayaçlarıyla birlikte değerlendirdin."
+    }
+  ],
+  "verification": "Staging üzerinde işçi sayısını düşürüp docker stats --no-stream production_db ile tepe kullanıma yakın örnekler topla. Aynı rapor aralığında temp_bytes artışını ve süreyi karşılaştır.",
+  "quiz": {
+    "question": "work_mem azaltılırsa hangi ek maliyeti izlemen gerekir?",
+    "choices": ["Geçici dosya I/O artışını", "Sunucunun DNS TTL değerini", "Bağlantı portunun değişmesini"],
+    "correct": 0,
+    "explanation": "Belleğe sığmayan sıralamalar diske taşabilir. Bellek kazanımını sorgu gecikmesiyle birlikte ölç."
+  }
+}

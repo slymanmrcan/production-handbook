@@ -1,0 +1,57 @@
+{
+  "id": "maintenance-dry-run",
+  "title": "Haftalık bakımın silme planını denetleme",
+  "description": "Deneme sunucusunda gözden geçirilmiş maintenance.sh kurulu. Journal kayıtları en az yedi gün saklanmalı. Betiği yalnız deneme kipinde incele, temizlik yapma.",
+  "category": "Otomasyon",
+  "difficulty": "İleri",
+  "directory": "/usr/local/bin",
+  "relatedGuide": ["scripts/library/maintenance", "scripts/safety", "scripts/conventions", "scripts"],
+  "steps": [
+    {
+      "question": "maintenance.sh dosyasının sahibini, grubunu ve izinlerini stat ile göster.",
+      "acceptedCommands": ["stat -c '%U %G %a' maintenance.sh", "stat --format='%U %G %a' maintenance.sh"],
+      "expectedOutput": "root root 755",
+      "hint": "stat -c için %U %G %a alanlarını tek tırnakla birleştir.",
+      "explanation": "Dosya root hesabına ait ve standart grup ile diğer kullanıcılar tarafından yazılamıyor. Bu eğitimde üst dizin ve betik kaynağı da doğrulanmış.",
+      "verification": "Ayrıcalıklı bakım betiğinin sahip ve izinlerini okudun."
+    },
+    {
+      "question": "grep ile bakım betiğindeki JOURNAL_RETENTION sabitinin readonly tanımını getir.",
+      "acceptedCommands": ["grep '^readonly JOURNAL_RETENTION=' maintenance.sh", "grep 'readonly JOURNAL_RETENTION' maintenance.sh", "grep 'JOURNAL_RETENTION=' maintenance.sh"],
+      "expectedOutput": "readonly JOURNAL_RETENTION=\"3d\"",
+      "hint": "grep ile 'readonly JOURNAL_RETENTION' metnini ara.",
+      "explanation": "Betik saklama süresini kendi içinde belirliyor. Gerçek bakımda hangi komutun bu değeri kullandığını deneme çıktısından kontrol et.",
+      "verification": "Bakımın saklama parametresini saptadın."
+    },
+    {
+      "question": "DRY_RUN=1 ile /usr/local/bin/maintenance.sh denemesini sudo üzerinden yap. Çıktıda yalnızca 'journal vacuum' ve 'volume prune skipped' satırlarını grep -E ile göster.",
+      "acceptedCommands": ["sudo DRY_RUN=1 /usr/local/bin/maintenance.sh | grep -E 'journal vacuum|volume prune skipped'", "sudo DRY_RUN=1 ./maintenance.sh | grep -E 'volume prune skipped|journal vacuum'", "sudo DRY_RUN=1 ./maintenance.sh | grep -E 'journal vacuum|volume prune skipped'"],
+      "expectedOutput": "[maintenance.sh] docker volume prune skipped; set ALLOW_VOLUME_PRUNE=1 to enable\n[maintenance.sh] journal vacuum: 3d",
+      "hint": "sudo DRY_RUN=1 ardından betiğin tam yolunu yaz. | grep -E 'journal vacuum|volume prune skipped' ekle.",
+      "explanation": "Volume temizliği atlanacak. Betik journal temizliği için üç günlük sınır planlıyor. Deneme kipinde temizleme komutları uygulanmadı.",
+      "verification": "Volume ve journal kararlarını silme işlemi yapmadan kontrol ettin."
+    },
+    {
+      "type": "answer",
+      "question": "Planlanan saklama süresi yedi günlük alt sınırın kaç gün gerisinde?",
+      "acceptedCommands": ["4", "4 gün", "dört"],
+      "hint": "Kuralla deneme çıktısındaki gün sayısını karşılaştır.",
+      "explanation": "Plan dört gün eksik. Betik, saklama politikasıyla uyumlu hale gelip yeniden incelenmeden zamanlayıcıya bağlanmamalı."
+    },
+    {
+      "question": "Journal dosyalarının mevcut disk kullanımını journalctl ile ölç.",
+      "acceptedCommands": ["sudo journalctl --disk-usage", "journalctl --disk-usage", "journalctl --disk-usage --no-pager"],
+      "expectedOutput": "Archived and active journals take up 428.0M in the file system.",
+      "hint": "journalctl komutuna --disk-usage ekle.",
+      "explanation": "428 MiB değeri etkin ve arşivlenmiş dosyaların toplamı. Temizlenebilecek alan doğrudan bu sayıdan çıkarılamaz.",
+      "verification": "Mevcut journal kullanımını ölçerek bakım öncesi referans oluşturdun."
+    }
+  ],
+  "verification": "İncelenmiş yeni sürümde sudo DRY_RUN=1 /usr/local/bin/maintenance.sh ile bütün planı yeniden denetle. Saklama süresi en az 7d olmalı. Paket ve imaj temizliği geri dönüş planına uymalı.",
+  "quiz": {
+    "question": "Volume temizliğinin kapalı olması hangi riski hâlâ açık bırakır?",
+    "choices": ["Zamanlayıcı saat dilimi değişir", "Bütün bağlı volume’lar silinir", "Kullanılmayan geri dönüş imajları kaldırılabilir"],
+    "correct": 2,
+    "explanation": "İmaj temizliği ayrı bir işlemdir. Bakım öncesinde önceki sürümün yeniden temin edilebildiğini doğrula."
+  }
+}

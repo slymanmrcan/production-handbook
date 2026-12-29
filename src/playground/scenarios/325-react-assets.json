@@ -1,0 +1,56 @@
+{
+  "id": "react-spa-assets",
+  "title": "React yayınında derin bağlantıyı ve önbelleği sına",
+  "description": "Yeni React sürümü Nginx arkasında panel.example.com alanından sunuluyor. Kullanıcı bir bağlantıyı doğrudan açtığında doğru HTML belgesinin ve ona ait JavaScript paketinin geldiğini kontrol et.",
+  "category": "Uygulama yayını",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["recipes/react", "file-templates/nginx", "ai-dev/app-contracts", "checklists/app-launch"],
+  "steps": [
+    {
+      "question": "curl ile https://panel.example.com/orders/42 adresine HEAD isteği gönder. Durum, Content-Type ve Cache-Control satırlarını süz.",
+      "acceptedCommands": ["curl -sI https://panel.example.com/orders/42 | grep -Ei '^HTTP|^Content-Type:|^Cache-Control:'", "curl -Is https://panel.example.com/orders/42 | grep -iE '^http|^content-type:|^cache-control:'"],
+      "expectedOutput": "HTTP/2 200\ncontent-type: text/html\ncache-control: no-cache",
+      "hint": "curl -sI çıktısına grep -Ei '^HTTP|^Content-Type:|^Cache-Control:' uygula.",
+      "explanation": "Doğrudan istek HTML döndürüyor. no-cache, kayıtlı kopyanın yeniden kullanılmadan önce doğrulanmasını ister.",
+      "verification": "İç sayfayı doğrudan açıp durum ve önbellek başlıklarını okudun."
+    },
+    {
+      "question": "Aynı yolun HTML gövdesinde script etiketi içeren satırı bul.",
+      "acceptedCommands": ["curl -fsS https://panel.example.com/orders/42 | grep '<script'", "curl -sSf https://panel.example.com/orders/42 | grep -F '<script'"],
+      "expectedOutput": "    <script type=\"module\" src=\"/assets/app-B3t82.js\"></script>",
+      "hint": "curl -fsS ile içeriği al, grep '<script' ile ilgili satırı seç.",
+      "explanation": "Dönen sayfa belirli bir derleme paketine başvuruyor. HTML isteğinin başarısı paketin de mevcut olduğunu kanıtlamaz.",
+      "verification": "HTML içinden sürüme özgü dosya yolunu çıkardın."
+    },
+    {
+      "type": "answer",
+      "question": "Tarayıcı hangi JavaScript paketini isteyecek? Dosya yolunu veya tam URL’yi yaz.",
+      "acceptedCommands": ["/assets/app-B3t82.js", "https://panel.example.com/assets/app-B3t82.js"],
+      "hint": "src değerini çift tırnaklar olmadan yaz.",
+      "explanation": "Dosya adı içerik değişince yenilenir. Böylece önceki sürümle aynı önbellek anahtarını paylaşmaz."
+    },
+    {
+      "question": "Bulduğun dosya için ilk adımdaki üç yanıt başlığını aynı alan adında kontrol et.",
+      "acceptedCommands": ["curl -sI https://panel.example.com/assets/app-B3t82.js | grep -Ei '^HTTP|^Content-Type:|^Cache-Control:'", "curl -Is https://panel.example.com/assets/app-B3t82.js | grep -iE '^http|^content-type:|^cache-control:'"],
+      "expectedOutput": "HTTP/2 200\ncontent-type: application/javascript\ncache-control: public, max-age=31536000, immutable",
+      "hint": "İlk curl komutunda /orders/42 yerine script yolunu kullan.",
+      "explanation": "Sunucu JavaScript içeriğini bir yıl önbelleğe uygun olarak işaretlemiş. Bu politika, içerik değiştikçe adı değişen dosyalara uygundur.",
+      "verification": "Paketin doğru tür ve uzun önbellek süresiyle geldiğini kontrol ettin."
+    },
+    {
+      "question": "Olmayan /assets/missing.js adresine HEAD isteği gönder ve ilk satırı göster.",
+      "acceptedCommands": ["curl -sI https://panel.example.com/assets/missing.js | head -n 1", "curl -Is https://panel.example.com/assets/missing.js | head -1"],
+      "expectedOutput": "HTTP/2 404",
+      "hint": "curl -sI çıktısını head -n 1 ile sınırla.",
+      "explanation": "Eksik JavaScript isteğine HTML dönülmedi. SPA yönlendirmesi ile statik dosya hatası ayrı işlendi.",
+      "verification": "Eksik dosya yanıtının SPA sayfasıyla karışmadığını sınadın."
+    }
+  ],
+  "verification": "Tarayıcıda /orders/42 sayfasını yenile. Ağ panelinde HTML ve JavaScript isteklerini doğrula, sayfanın doğru siparişi açtığını kontrol et.",
+  "quiz": {
+    "question": "Yeni yayın sonrasında eski paket adlarına yapılan istekleri azaltmak için hangisi uygundur?",
+    "choices": ["index.html için yeniden doğrulama kullanmak", "index.html için bir yıl immutable kullanmak", "Tüm eksik paketlere HTML döndürmek"],
+    "correct": 0,
+    "explanation": "Tarayıcı güncel HTML’i doğruladığında yeni derlemenin dosya adlarını öğrenir."
+  }
+}

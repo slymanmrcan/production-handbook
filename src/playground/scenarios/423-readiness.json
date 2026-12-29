@@ -1,0 +1,56 @@
+{
+  "id": "service-readiness",
+  "title": "Çalışan serviste 503 yanıtının nedenini bulma",
+  "description": "Kuyruk işleyicisi dağıtımdan sonra trafik kabul etmiyor. worker.service için /livez süreç canlılığını, /readyz ise iş kabul edebilmesini denetliyor. İki yol da 127.0.0.1:4200 üzerinde. Sorun çözülene kadar düğümü trafik dışında tut.",
+  "category": "Olay müdahalesi",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["runbooks/service-down", "how-to/monitoring", "troubleshooting/common-issues", "runbooks/incident-response"],
+  "steps": [
+    {
+      "question": "systemctl ile worker servisinin etkin çalışma durumunu kısa biçimde göster.",
+      "acceptedCommands": ["systemctl is-active worker", "systemctl is-active worker.service"],
+      "expectedOutput": "active",
+      "hint": "systemctl is-active sonrasında birim adını yaz.",
+      "explanation": "systemd süreci etkin görüyor. Uygulamanın istek düzeyindeki durumunu kontrol et.",
+      "verification": "Birim durumunu sorguladın."
+    },
+    {
+      "question": "Canlılık yolundan curl ile yalnız HTTP kodunu al.",
+      "acceptedCommands": ["curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:4200/livez", "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4200/livez"],
+      "expectedOutput": "200",
+      "hint": "curl -sS -o /dev/null -w '%{http_code}' ardından /livez ile biten tam URL'yi yaz.",
+      "explanation": "HTTP dinleyicisi ve canlılık denetimi yanıt veriyor.",
+      "verification": "Çalışan sürecin HTTP yanıtı ürettiğini doğruladın."
+    },
+    {
+      "question": "Aynı HTTP kodu ölçümünü iş kabul etme yolu için tekrarla.",
+      "acceptedCommands": ["curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:4200/readyz", "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4200/readyz"],
+      "expectedOutput": "503",
+      "hint": "Önceki komutu ↑ ile getir ve /livez yerine /readyz yaz.",
+      "explanation": "Hazırlık denetimi başarısız. Bu durumda sürecin yeniden başlatılması bağımlılık sorunlarını çözmeyebilir.",
+      "verification": "Canlılık ile trafiğe hazır olma durumunu ayırdın."
+    },
+    {
+      "question": "journalctl ile worker biriminin son iki kaydını sayfalama olmadan oku.",
+      "acceptedCommands": ["journalctl -u worker -n 2 --no-pager", "journalctl -u worker.service -n 2 --no-pager", "journalctl --no-pager -n 2 -u worker"],
+      "expectedOutput": "May 12 10:25:00 web-01 worker[3241]: dependency=queue connect timeout\nMay 12 10:25:01 web-01 worker[3241]: GET /readyz 503 reason=queue_unavailable",
+      "hint": "journalctl -u ile birimi, -n 2 ile kayıt sayısını ver ve --no-pager ekle.",
+      "explanation": "İş kuyruğuna bağlantı zaman aşımına uğramış. Bağımlılığın erişimini ve durumunu ilgili ekiple incele.",
+      "verification": "Hazırlık hatasını bağımlılık kaydıyla eşleştirdin."
+    },
+    {
+      "type": "answer",
+      "question": "Hangi bağımlılık iş kabulünü engelliyor?",
+      "acceptedCommands": ["queue", "kuyruk", "iş kuyruğu", "mesaj kuyruğu"],
+      "hint": "İlk satırdaki dependency alanına bak.",
+      "explanation": "Kuyruğa erişim çözüldükten sonra hazırlık denetimini ve örnek bir işin gerçekten işlendiğini doğrula."
+    }
+  ],
+  "verification": "curl -fsS http://127.0.0.1:4200/readyz başarılı olmalı. journalctl -u worker --since '5 minutes ago' --no-pager içinde yeni timeout olmadığını ve test işinin tüketildiğini doğrulamadan trafik açma.",
+  "quiz": {
+    "question": "Trafiği /livez sonucuna göre açmanın riski nedir?",
+    "choices": ["Kuyruğa ulaşamayan işleyiciye yeni işler gelebilir", "İşleyici otomatik silinir", "Kuyruk boyutu sıfırlanır"],
+    "correct": 0,
+    "explanation": "Canlılık, sürecin yanıt verdiğini gösterir. Trafik kabulü için gereken bağımlılıklar hazırlık denetiminde ölçülmelidir."
+  }
+}

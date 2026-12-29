@@ -1,0 +1,57 @@
+{
+  "id": "openscap-evidence",
+  "title": "OpenSCAP raporunda başarısız kontrolleri sayma",
+  "description": "Ubuntu 22.04 deneme sunucusunun CIS Level 1 Server denetimi tamamlandı. Özel dizinde tek değerlendirme içeren results.xml ve report.html var. Otomatik düzeltme yapmadan kanıt paketini kontrol et.",
+  "category": "Güvenlik denetimi",
+  "difficulty": "İleri",
+  "directory": "/srv/audit/cis",
+  "relatedGuide": ["security/compliance", "security/lynis"],
+  "steps": [
+    {
+      "question": "İki dosyanın izinlerini ve adlarını stat ile göster. Önce XML raporunu yaz.",
+      "acceptedCommands": ["stat -c '%a %n' results.xml report.html", "stat --format='%a %n' results.xml report.html"],
+      "expectedOutput": "600 results.xml\n600 report.html",
+      "hint": "Sayısal mod için %a, ad için %n kullan.",
+      "explanation": "İki raporda da standart dosya izinleri erişimi sahipleriyle sınırlıyor.",
+      "verification": "Denetim raporlarının dosya izinlerini okudun."
+    },
+    {
+      "question": "results.xml dosyasının XML yapısını xmllint ile kontrol et. Başarılıysa XML-OK yazdır.",
+      "acceptedCommands": ["xmllint --noout results.xml && echo XML-OK", "xmllint --noout results.xml && echo 'XML-OK'"],
+      "expectedOutput": "XML-OK",
+      "hint": "--noout ile belgeyi ekrana basma. Başarı koşulu için && kullan.",
+      "explanation": "Dosya ayrıştırılabiliyor. Şimdi gerçek değerlendirme sonucundaki profil kimliğini kontrol et.",
+      "verification": "XML belgesini görüntülemeden yapısal olarak kontrol ettin."
+    },
+    {
+      "question": "results.xml içindeki TestResult öğesinin profile alt öğesinden idref değerini xmllint --xpath ile metin olarak getir. Ad alanı için local-name() kullan.",
+      "acceptedCommands": ["xmllint --xpath 'string(//*[local-name()=\"TestResult\"]/*[local-name()=\"profile\"]/@idref)' results.xml", "xmllint --xpath \"string(//*[local-name()='TestResult']/*[local-name()='profile']/@idref)\" results.xml"],
+      "expectedOutput": "xccdf_org.ssgproject.content_profile_cis_level1_server",
+      "hint": "XPath ifadesi string(//*[local-name()=\"TestResult\"]/*[local-name()=\"profile\"]/@idref) olmalı.",
+      "explanation": "Tarama doğru profil ile yapılmış. Veri akışında listelenebilecek diğer profiller sonucu temsil etmez.",
+      "verification": "Uygulanan profili sonuç içinden doğruladın."
+    },
+    {
+      "question": "Aynı XML içinde yalnızca rule-result altındaki değeri fail olan result öğelerini XPath count() ile say.",
+      "acceptedCommands": ["xmllint --xpath 'count(//*[local-name()=\"rule-result\"]/*[local-name()=\"result\" and .=\"fail\"])' results.xml", "xmllint --xpath \"count(//*[local-name()='rule-result']/*[local-name()='result' and .='fail'])\" results.xml"],
+      "expectedOutput": "3",
+      "hint": "count(//*[local-name()=\"rule-result\"]/*[local-name()=\"result\" and .=\"fail\"]) ifadesini tek tırnak içinde ver.",
+      "explanation": "Üç kontrol başarısız. Metin araması açıklamalardaki fail sözcüklerini de sayabilirdi.",
+      "verification": "Başarısız sonuçları açıklamalardan ayırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Her başarısız kontrol ayrı incelenecek. Kaç inceleme kaydı açmalısın?",
+      "acceptedCommands": ["3", "üç", "uc"],
+      "hint": "Sadece fail sonuçlarını say.",
+      "explanation": "Üç kayıt aç. Her biri için kural kimliği, risk, sorumlu ve varsa onaylı istisnayı ilişkilendir."
+    }
+  ],
+  "verification": "Aynı XPath sorgusunu onaylı değişikliklerden sonraki raporda tekrarla. Beklenmeyen fail sonuçlarını ve ayrıca error veya notchecked durumlarını incele.",
+  "quiz": {
+    "question": "Profil değiştiğinde iki rapordaki fail sayısını karşılaştırmadan önce neye bakarsın?",
+    "choices": ["HTML dosya boyutuna", "Ortak kuralların kimliklerine ve kapsamına", "Dosyaların alfabetik sırasına"],
+    "correct": 1,
+    "explanation": "Bir kontrol yeni profilden çıkarılmışsa sayı düşebilir. İyileşmeyi aynı kapsamda doğrula."
+  }
+}

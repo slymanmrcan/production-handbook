@@ -1,0 +1,57 @@
+{
+  "id": "logrotate-reopen",
+  "title": "Logrotate sonrası boş kalan uygulama günlüğü",
+  "description": "Gece rotasyonundan sonra istekler sürüyor ancak app.log büyümüyor. Uygulama PID 2410 ile çalışıyor ve günlük için 7 numaralı dosya tanıtıcısını kullanıyor. Yeniden rotasyon yapmadan sorunu bul.",
+  "category": "Günlük yönetimi",
+  "difficulty": "Orta",
+  "directory": "/var/log/app",
+  "relatedGuide": ["how-to/logrotate", "runbooks/disk-full", "reference/commands/file"],
+  "steps": [
+    {
+      "question": "Uygulamanın /etc/logrotate.d/app kuralını debug kipinde denetle. Hata akışını da dahil ederek grep ile 'considering log' satırını seç.",
+      "acceptedCommands": ["sudo logrotate -d /etc/logrotate.d/app 2>&1 | grep 'considering log'", "sudo logrotate --debug /etc/logrotate.d/app 2>&1 | grep 'considering log'"],
+      "expectedOutput": "considering log /var/log/app/app.log",
+      "hint": "sudo logrotate -d ardından kuralın yolunu yaz. Sonuna 2>&1 | grep 'considering log' ekle.",
+      "explanation": "Kural beklenen dosyayı kapsamına alıyor. Debug kipi rotasyon veya postrotate işlemi yapmaz. Yapılandırma hataları için çıktının tamamını incele.",
+      "verification": "Kuralı tekrar rotasyon başlatmadan denetledin."
+    },
+    {
+      "question": "stat ile app.log ve app.log-20260512 dosyalarının adını, sahibini, modunu ve bayt sayısını '%n %U %a %s' biçiminde göster.",
+      "acceptedCommands": ["stat -c '%n %U %a %s' app.log app.log-20260512", "stat --format='%n %U %a %s' app.log app.log-20260512"],
+      "expectedOutput": "app.log appuser 640 0\napp.log-20260512 appuser 640 8743521",
+      "hint": "stat -c ardından biçimi ve dosya adlarını sırayla yaz.",
+      "explanation": "Yeni dosyanın sahibi appuser, izinleri 640. Dosya boşken tarihli arşivde veri var.",
+      "verification": "Yeni dosyanın izin ve boyutunu eski dosyayla karşılaştırdın."
+    },
+    {
+      "question": "sudo readlink ile PID 2410'un 7 numaralı dosya tanıtıcısının hedefini /proc altında bul.",
+      "acceptedCommands": ["sudo readlink /proc/2410/fd/7", "sudo readlink -f /proc/2410/fd/7"],
+      "expectedOutput": "/var/log/app/app.log-20260512",
+      "hint": "Yolu /proc/PID/fd/NUMARA şeklinde kur.",
+      "explanation": "Süreç hâlâ tarihli dosyayı açık tutuyor. Dosyayı yeniden adlandırmak açık tanıtıcıyı otomatik değiştirmez.",
+      "verification": "Sürecin yazdığı dosyayı doğrudan tanıtıcısından buldun."
+    },
+    {
+      "type": "answer",
+      "question": "Uygulama günlük dosyasını yeniden açınca 7 numaralı tanıtıcının hangi güncel dosyaya yazması beklenir?",
+      "acceptedCommands": ["app.log", "/var/log/app/app.log"],
+      "hint": "Tarihsiz güncel dosyayı seç.",
+      "explanation": "Hedef app.log olmalı. Yeniden açma sırasında tanıtıcı numarası değişebileceğinden sonrasında tekrar kontrol et."
+    },
+    {
+      "question": "app.service için systemctl show ile yalnız CanReload değerini göster.",
+      "acceptedCommands": ["systemctl show app.service -p CanReload --value", "systemctl show -p CanReload --value app.service", "systemctl show app -p CanReload --value"],
+      "expectedOutput": "no",
+      "hint": "systemctl show app.service sonrasında -p CanReload --value kullan.",
+      "explanation": "Birim reload desteklemiyor. postrotate içinde systemctl reload kullanımı bu serviste işe yaramaz. Uygulamanın belgelenmiş yeniden açma yöntemini belirle.",
+      "verification": "Rotasyon sonrasındaki işlemin servis tarafından desteklenip desteklenmediğini sorguladın."
+    }
+  ],
+  "verification": "Kural düzeltildikten sonra sudo logrotate -d /etc/logrotate.d/app çalıştır. Staging rotasyonunda sudo ls -l /proc/2410/fd ile güncel tanıtıcıyı bul ve stat -c '%s' app.log ile yeni veri yazıldığını doğrula.",
+  "quiz": {
+    "question": "copytruncate neden son çare olarak düşünülür?",
+    "choices": ["Kopyalama ve sıfırlama arasında yazılan kayıtlar kaybolabilir", "Hiçbir zaman disk alanı kullanmaz", "Yalnız journal ile çalışır"],
+    "correct": 0,
+    "explanation": "Kopyalama ve kısaltma ayrı işlemlerdir. Uygulama izin veriyorsa dosyayı güvenle yeniden açtırmak tercih edilir."
+  }
+}

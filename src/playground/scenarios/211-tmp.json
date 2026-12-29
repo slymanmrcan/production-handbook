@@ -1,0 +1,56 @@
+{
+  "id": "tmp-policy",
+  "title": "/tmp için noexec politikasını doğrulama",
+  "description": "Bakım sonrası kurulum aracı /tmp altında Permission denied bildiriyor. Bağlama seçeneklerini değiştirmeden /tmp ve /var/tmp kapsamlarını karşılaştır.",
+  "category": "Güvenlik",
+  "difficulty": "Orta",
+  "relatedGuide": ["security/tmp-hardening", "how-to/file-permissions", "how-to/storage-lvm"],
+  "steps": [
+    {
+      "question": "/tmp dizininin kendi izinlerini uzun biçimde göster.",
+      "acceptedCommands": ["ls -ld /tmp", "ls -dl /tmp"],
+      "expectedOutput": "drwxrwxrwt 12 root root 340 May 12 11:12 /tmp",
+      "hint": "ls komutuna -l ve -d ekle.",
+      "explanation": "Son karakterdeki t, ortak dizinde başkalarına ait girişlerin silinmesini kısıtlayan sticky bit’i gösterir.",
+      "verification": "Dizin izinlerinde sticky bit’i tanıdın."
+    },
+    {
+      "question": "findmnt ile /tmp için yalnızca etkin bağlama seçeneklerini getir.",
+      "acceptedCommands": ["findmnt -no OPTIONS /tmp", "findmnt -n -o OPTIONS /tmp", "findmnt -no OPTIONS -T /tmp"],
+      "expectedOutput": "rw,nosuid,nodev,noexec,relatime,size=1048576k,inode64",
+      "hint": "findmnt -no OPTIONS sonrasında /tmp yaz.",
+      "explanation": "Dosya sistemi yazılabilir durumda. Doğrudan program çalıştırma ayrı bir seçeneğe bağlı.",
+      "verification": "Bağlama düzeyindeki kısıtları gördün."
+    },
+    {
+      "type": "answer",
+      "question": "Çalıştırma biti bulunan bir programın bile doğrudan başlatılmasını hangi seçenek engeller?",
+      "acceptedCommands": ["noexec"],
+      "hint": "Seçenekler içinde exec ile biten sözcüğü bul.",
+      "explanation": "noexec doğrudan çalıştırmayı sınırlar. Tüm kod yürütme yollarını kapsayan bir güvenlik sınırı sağlamaz."
+    },
+    {
+      "question": "/var/tmp yolunu barındıran bağlama noktasını başlıksız göster.",
+      "acceptedCommands": ["findmnt -no TARGET -T /var/tmp", "findmnt -T /var/tmp -no TARGET"],
+      "expectedOutput": "/",
+      "hint": "findmnt ile -T yolun ait olduğu sistemi, -no TARGET yalnızca bağlama noktasını verir.",
+      "explanation": "/var/tmp kök bölümde yer alıyor. /tmp için tanımlı seçenekler kendiliğinden oraya taşınmaz.",
+      "verification": "İki dizinin farklı dosya sistemlerinde olduğunu gördün."
+    },
+    {
+      "question": "/etc/fstab içindeki /tmp satırını grep ile doğrula.",
+      "acceptedCommands": ["grep ' /tmp ' /etc/fstab", "grep -F ' /tmp ' /etc/fstab"],
+      "expectedOutput": "tmpfs /tmp tmpfs rw,nosuid,nodev,noexec,relatime,size=1G 0 0",
+      "hint": "/tmp sözcüğünü iki yanında birer boşlukla tek tırnak içine al.",
+      "explanation": "Kalıcı kayıtta da noexec var. Kurulum aracının uyumluluğunu bakım ekibiyle değerlendir.",
+      "verification": "Kalıcılık kaydını etkin seçeneklerle karşılaştırdın."
+    }
+  ],
+  "verification": "findmnt -no OPTIONS /tmp ile noexec,nosuid,nodev seçeneklerinin korunduğunu doğrula. Uyumlu kurulum yöntemini önce test ortamında sına.",
+  "quiz": {
+    "question": "Bir dosyaya chmod +x uygulanınca ne değişir?",
+    "choices": ["Dosya izinleri", "Bağlama seçenekleri", "Dosya sisteminin tipi"],
+    "correct": 0,
+    "explanation": "Çalıştırma bitini değiştirmek bağlama politikasını değiştirmez."
+  }
+}

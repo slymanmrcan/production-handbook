@@ -1,0 +1,57 @@
+{
+  "id": "incident-triage",
+  "title": "Kesintinin ilk dakikalarında etki ve müdahale kararı",
+  "description": "İki web düğümünde çalışan katalog için nöbet alarmı aldın. Yeni yayınlar durduruldu. Olay dizininde UTC saatli dış gözlem kayıtları, dağıtım geçmişi ve trafik özeti var. Kullanıcı etkisini ölçüp müdahale sorumlusuna öneri hazırla.",
+  "category": "Olay müdahalesi",
+  "difficulty": "Orta",
+  "directory": "/srv/incident/INC-42",
+  "relatedGuide": ["runbooks/incident-response", "runbooks", "troubleshooting", "troubleshooting/cheat-sheet"],
+  "steps": [
+    {
+      "question": "Kayda eklemek için UTC saatini ve kısa sunucu adını sırayla göster.",
+      "acceptedCommands": ["date -u && hostname -s", "date --utc && hostname -s", "date -u; hostname -s"],
+      "expectedOutput": "Tue May 12 09:06:00 UTC 2026\nweb-01",
+      "hint": "date -u ile hostname -s komutlarını && kullanarak bağla.",
+      "explanation": "İnceleme 09.06'da web-01 üzerinde başladı. İlk hatanın zamanını ayrı belirle.",
+      "verification": "Olay incelemesinin saatini ve host adını kayda aldın."
+    },
+    {
+      "question": "Kronolojik probes.log dosyasında status=503 görülen ilk satırı seç.",
+      "acceptedCommands": ["grep -m 1 'status=503' probes.log", "grep 'status=503' probes.log | head -n 1", "grep -m1 status=503 probes.log"],
+      "expectedOutput": "2026-05-12T09:02:10Z service=catalog path=/items status=503 node=web-01",
+      "hint": "İlk eşleşmede durmak için grep -m 1 kullan.",
+      "explanation": "İlk gözlenen kullanıcı hatası 09.02.10'da. Gerçek başlangıç zamanı önceki başarılı kontrol ile bu an arasında olabilir.",
+      "verification": "İlk gözlenen hatayı servis ve yol bilgisiyle eşleştirdin."
+    },
+    {
+      "question": "traffic.log dosyasındaki son iki düğüm özetini tail ile oku.",
+      "acceptedCommands": ["tail -n 2 traffic.log", "tail -2 traffic.log", "tail -n2 traffic.log"],
+      "expectedOutput": "09:05 node=web-01 requests=900 errors_503=450 capacity_per_min=2200\n09:05 node=web-02 requests=900 errors_503=0 capacity_per_min=2200",
+      "hint": "tail komutuna -n 2 ve dosya adını ver.",
+      "explanation": "Toplam 1800 isteğin 450'si başarısız. Diğer düğümde aynı hata gözlenmemiş. Tek düğüm kapasitesini kullanmadan önce güncel yükü de kontrol et.",
+      "verification": "Etkiyi tek düğüme daralttın ve kalan kapasiteyi değerlendirdin."
+    },
+    {
+      "type": "answer",
+      "question": "İki düğüm toplamında 09.05 dakikasındaki 503 oranı yüzde kaç?",
+      "acceptedCommands": ["25", "%25", "25%", "yüzde 25"],
+      "hint": "450 hatayı iki düğümün toplam istek sayısına böl.",
+      "explanation": "Genel etki %25. Yalnız web-01 için bu oran %50 olur. Olay duyurusunda paydanı belirt."
+    },
+    {
+      "question": "deploy.log içinde yalnız web-01 için kaydedilen son değişikliği göster.",
+      "acceptedCommands": ["grep web-01 deploy.log | tail -n 1", "grep -F 'web-01' deploy.log | tail -1"],
+      "expectedOutput": "2026-05-12T09:01:40Z node=web-01 release=2026.05.12-3 action=activate",
+      "hint": "grep web-01 ile süz ve son satırı tail ile seç.",
+      "explanation": "Sürüm ilk gözlenen hatadan 30 saniye önce etkinleşmiş. Bağlantıyı araştırırken diğer düğümün sağlığını ve kapasitesini teyit et. Kanıtları koruyarak web-01'i kontrollü biçimde trafikten alma önerisini ilet.",
+      "verification": "Değişikliği zaman çizelgesine ekledin ve etkiyi sınırlama adımını belirledin."
+    }
+  ],
+  "verification": "Onaylı müdahale sonrasında tail -n 10 traffic.log ve tail -n 10 probes.log ile kullanıcı hatalarının düştüğünü ve kalan düğümde yük sınırının aşılmadığını izle. Müdahale saatini ve sonucu olay kaydına ekle.",
+  "quiz": {
+    "question": "İlk hatadan 30 saniye önceki yayın neyi kanıtlar?",
+    "choices": ["Yayının kesin kök neden olduğunu", "Geri dönüşün güvenli olacağını", "Zaman yakınlığını ve araştırılması gereken bir ilişkiyi"],
+    "correct": 2,
+    "explanation": "Tek başına zaman sırası nedensellik kurmaz. Hata kayıtlarını, sürüm farklarını ve müdahale sonrasındaki ölçümleri karşılaştır."
+  }
+}

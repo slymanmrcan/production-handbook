@@ -1,0 +1,56 @@
+{
+  "id": "certbot-renew-rehearsal",
+  "title": "Certbot yenilemesini test ortamında prova et",
+  "description": "DNS taşıması sonrasında docs.example.com için aylık yenileme kontrolü yapıyorsun. Tek sertifikayı yöneten Certbot webroot kullanıyor. Bakım penceresinde kancalar gözden geçirildi ve üretim sertifikası değişmemeli.",
+  "category": "SSL/TLS",
+  "difficulty": "Orta",
+  "relatedGuide": ["how-to/tls", "runbooks/tls-renewal"],
+  "steps": [
+    {
+      "question": "certbot.timer biriminin etkin çalışma durumunu tek kelimeyle göster.",
+      "acceptedCommands": ["systemctl is-active certbot.timer", "systemctl is-active --system certbot.timer"],
+      "expectedOutput": "active",
+      "hint": "systemctl is-active ile zamanlayıcının tam adını kullan.",
+      "explanation": "Zamanlayıcı çalışıyor. Yenileme işleminin başarılı olacağını henüz bilmiyoruz.",
+      "verification": "Zamanlayıcının çalışma durumunu okudun."
+    },
+    {
+      "question": "dig ile docs.example.com için kısa CAA yanıtını getir.",
+      "acceptedCommands": ["dig +short CAA docs.example.com", "dig docs.example.com CAA +short", "dig +short docs.example.com CAA"],
+      "expectedOutput": "0 issue \"letsencrypt.org\"\n0 issuewild \";\"",
+      "hint": "dig +short ardından kayıt türünü ve alan adını yaz.",
+      "explanation": "issue normal sertifika için izin verilen otoriteyi tanımlar. issuewild joker alan adlarına uygulanır.",
+      "verification": "Taşıma sonrası sertifika otoritesi izinlerini denetledin."
+    },
+    {
+      "type": "answer",
+      "question": "Bu yanıtta docs.example.com için normal sertifika düzenleyebilen otoritenin alan adı nedir?",
+      "acceptedCommands": ["letsencrypt.org", "letsencrypt.org."],
+      "hint": "issue satırındaki çift tırnakların içine bak.",
+      "explanation": "Let’s Encrypt standart sertifika için yetkili. Bu alandaki joker sertifikalara izin verilmemiş."
+    },
+    {
+      "question": "webroot altında önceden hazırlanmış HTTP deneme dosyasını oku. Yol /.well-known/acme-challenge/probe olmalı.",
+      "acceptedCommands": ["curl -fsS http://docs.example.com/.well-known/acme-challenge/probe", "curl -sSf http://docs.example.com/.well-known/acme-challenge/probe"],
+      "expectedOutput": "web-01-probe",
+      "hint": "curl -fsS ile HTTP adresinin sonuna tam dosya yolunu ekle.",
+      "explanation": "Deneme dosyası bu istemciye ulaşıyor. Sertifika otoritesinin de erişebildiğini yenileme provasıyla kontrol et.",
+      "verification": "HTTP-01 için kullanılan dosya yolunu doğruladın."
+    },
+    {
+      "question": "Certbot ile yalnız docs.example.com yenilemesini deneme kipinde ve sessiz çalıştır. Başarıda PROVA_OK yazdır.",
+      "acceptedCommands": ["sudo certbot renew --cert-name docs.example.com --dry-run --quiet && echo PROVA_OK", "sudo certbot renew --dry-run --cert-name docs.example.com -q && echo PROVA_OK", "sudo certbot renew --cert-name docs.example.com --dry-run -q && echo PROVA_OK"],
+      "expectedOutput": "PROVA_OK",
+      "hint": "sudo certbot renew --cert-name docs.example.com sonuna --dry-run --quiet ve && echo PROVA_OK ekle.",
+      "explanation": "Certbot test sunucusunda doğrulamayı geçti. Üretim sertifikası yerinde kaldı.",
+      "verification": "Gerçek sertifika yenilemesi yapmadan ACME akışını sınadın."
+    }
+  ],
+  "verification": "systemctl list-timers certbot.timer ile sonraki çalışmayı kontrol et. Gerçek yenilemeden sonra sudo certbot certificates ve curl -I https://docs.example.com ile sertifikayı ve istemci erişimini doğrula.",
+  "quiz": {
+    "question": "Başarılı bir --dry-run sonrasında hangi kontrol hâlâ gerekli?",
+    "choices": ["CAA kaydını silmek", "Her saat gerçek sertifika istemek", "Gerçek yenilemeden sonra kullanıcıya sunulan sertifikayı kontrol etmek"],
+    "correct": 2,
+    "explanation": "Prova doğrulama akışını sınar. Üretimde yeni sertifikanın sunulması ayrıca izlenmelidir."
+  }
+}

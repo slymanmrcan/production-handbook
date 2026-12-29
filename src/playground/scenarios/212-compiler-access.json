@@ -1,0 +1,56 @@
+{
+  "id": "compiler-access",
+  "title": "Derleyici izinlerini bağlantı hedefinde sınama",
+  "description": "Paket güncellemesinden sonra GCC için grup kısıtının korunduğunu doğrula. portal hesabının derleme yetkisi olmamalı.",
+  "category": "Güvenlik",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["security/compilers", "how-to/file-permissions", "how-to/user-management"],
+  "steps": [
+    {
+      "question": "GCC bağlantısının son hedefini tam yol olarak bul.",
+      "acceptedCommands": ["readlink -f /usr/bin/gcc", "realpath /usr/bin/gcc"],
+      "expectedOutput": "/usr/bin/x86_64-linux-gnu-gcc-13",
+      "hint": "readlink -f ile /usr/bin/gcc yolunu çöz.",
+      "explanation": "Sürüm bağlantıları değişebilir. Yetki kontrolünü gerçek dosyaya uygula.",
+      "verification": "Derleyici bağlantısının hedefini çözdün."
+    },
+    {
+      "question": "stat ile hedefin sahibini, grubunu ve sayısal izinlerini boşlukla ayırarak göster.",
+      "acceptedCommands": ["stat -c '%U %G %a' /usr/bin/x86_64-linux-gnu-gcc-13", "stat -Lc '%U %G %a' /usr/bin/gcc"],
+      "expectedOutput": "root compiler 750",
+      "hint": "stat -c '%U %G %a' ardından çözülen yolu yaz.",
+      "explanation": "Sahip tam yetkili. Grup okuyup çalıştırabiliyor. Diğer kullanıcıların izinleri kapalı.",
+      "verification": "750 modunu kullanıcı sınıflarına göre yorumladın."
+    },
+    {
+      "question": "portal hesabının grup adlarını listele.",
+      "acceptedCommands": ["id -nG portal", "id -Gn portal"],
+      "expectedOutput": "portal www-data",
+      "hint": "id komutunda grup listesi için -G, isimler için -n kullan.",
+      "explanation": "Servis hesabı compiler grubunda görünmüyor.",
+      "verification": "Servis grubuyla derleyici grubunu karşılaştırdın."
+    },
+    {
+      "type": "answer",
+      "question": "root dışında hangi grup bu hedefi doğrudan çalıştırabiliyor?",
+      "acceptedCommands": ["compiler", "compiler grubu"],
+      "hint": "stat çıktısında ikinci alana bak.",
+      "explanation": "compiler grubundaki yetkili kullanıcılar çalıştırabilir. Servis hesabını bu gruba eklemek görev ayrımını bozar."
+    },
+    {
+      "question": "portal adına /usr/bin/gcc çalıştırma iznini programı başlatmadan test et. Çıkış kodunu yazdır.",
+      "acceptedCommands": ["sudo -u portal test -x /usr/bin/gcc; echo $?", "sudo -u portal test -x /usr/bin/gcc; echo \"$?\""],
+      "expectedOutput": "1",
+      "hint": "sudo -u portal test -x kullan. Sonuna ; echo $? ekle.",
+      "explanation": "Bu testte 1, hesabın hedefi çalıştıramadığını gösterir. Başka sürümlerin izinlerini ayrı denetle.",
+      "verification": "Kısıtı uygulama hesabıyla derleme yapmadan sınadın."
+    }
+  ],
+  "verification": "Güncellemelerden sonra readlink -f /usr/bin/gcc ve sudo -u portal test -x /usr/bin/gcc ile yeni hedefi tekrar kontrol et.",
+  "quiz": {
+    "question": "Yalnızca ls -l /usr/bin/gcc neden yetersiz kalabilir?",
+    "choices": ["Bağlantının kendisini gösterebilir", "Gizli dosyaları siler", "Grup üyelerini değiştirir"],
+    "correct": 0,
+    "explanation": "Sembolik bağlantının görünen izinleriyle hedef dosyanın izinleri farklıdır."
+  }
+}

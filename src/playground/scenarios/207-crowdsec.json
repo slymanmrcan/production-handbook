@@ -1,0 +1,56 @@
+{
+  "id": "crowdsec-decision",
+  "title": "CrowdSec kararı uygulanıyor mu?",
+  "description": "web-01 üzerinde CrowdSec bir SSH alarmı üretti. Bu makinede engelleri yerel firewall bouncer uyguluyor. Karar ile uygulama arasındaki kopukluğu bul.",
+  "category": "Güvenlik",
+  "difficulty": "İleri",
+  "relatedGuide": ["security/crowdsec", "security/advanced-tools", "security/monitoring"],
+  "steps": [
+    {
+      "question": "CrowdSec motorunun çalışıp çalışmadığını systemctl ile belirle.",
+      "acceptedCommands": ["systemctl is-active crowdsec", "systemctl is-active crowdsec.service"],
+      "expectedOutput": "active",
+      "hint": "is-active alt komutuna crowdsec birimini ver.",
+      "explanation": "Tespit motoru çalışıyor. Son alarmın karar üretip üretmediğini kontrol et.",
+      "verification": "Tespit motorunun hizmet durumunu öğrendin."
+    },
+    {
+      "question": "cscli ile alarmları listele ve 198.51.100.24 adresini içeren satırı süz.",
+      "acceptedCommands": ["sudo cscli alerts list | grep -F 198.51.100.24", "sudo cscli alerts list | grep -F '198.51.100.24'"],
+      "expectedOutput": "│ 34 │ Ip:198.51.100.24 │ crowdsecurity/ssh-bf │    │    │ ban:1 │ 2026-05-12 10:14:09 +0000 UTC │",
+      "hint": "sudo cscli alerts list çıktısını grep -F ile süz.",
+      "explanation": "34 numaralı alarm SSH kuralıyla eşleşmiş. Geçmiş kayıt tek başına güncel kararın sürdüğünü göstermez.",
+      "verification": "Alarmın zamanını ve nedenini ayırdın."
+    },
+    {
+      "question": "Aynı adresin etkin kararlar listesindeki satırını bul.",
+      "acceptedCommands": ["sudo cscli decisions list | grep -F 198.51.100.24", "sudo cscli decisions list | grep -F '198.51.100.24'"],
+      "expectedOutput": "│ 47 │ crowdsec │ Ip:198.51.100.24 │ crowdsecurity/ssh-bf │ ban │    │    │ 6 │ 3h57m10s │ 34 │",
+      "hint": "Önceki komutta alerts yerine decisions kullan.",
+      "explanation": "Karar yürürlükte. Şimdi bunu güvenlik duvarına taşıyan yerel hizmete bak.",
+      "verification": "Etkin engel kararını 34 numaralı alarmla ilişkilendirdin."
+    },
+    {
+      "question": "crowdsec-firewall-bouncer hizmetinin anlık durumunu getir.",
+      "acceptedCommands": ["systemctl is-active crowdsec-firewall-bouncer", "systemctl is-active crowdsec-firewall-bouncer.service"],
+      "expectedOutput": "failed",
+      "hint": "İlk komuttaki birim adını uygulayıcının adıyla değiştir.",
+      "explanation": "Uygulayıcı başarısız. Güvenlik duvarında yeni kararın yürürlükte olduğunu varsayma.",
+      "verification": "Uygulayıcı hizmetin arızasını tespit ettin."
+    },
+    {
+      "type": "answer",
+      "question": "Önce hangi bileşenin günlüğünü incelemelisin? Motor veya bouncer yaz.",
+      "acceptedCommands": ["bouncer", "crowdsec-firewall-bouncer", "crowdsec-firewall-bouncer.service"],
+      "hint": "failed görünen birim engeli uygulayan bileşen.",
+      "explanation": "Bouncer’ın API erişimini ve firewall bağlantısını incele. Yeni bir karar eklemek bu hatayı çözmez."
+    }
+  ],
+  "verification": "sudo journalctl -u crowdsec-firewall-bouncer -n 20 ile hatayı yerel olarak incele. Düzeltme sonrasında sudo cscli bouncers list ile son sorgu zamanını ve firewall üzerindeki kuralı doğrula.",
+  "quiz": {
+    "question": "cscli decisions list içinde ban görülmesi neyi doğrular?",
+    "choices": ["Firewall paketi düşürdü", "Etkin bir engel kararı var", "SSH durduruldu"],
+    "correct": 1,
+    "explanation": "Karar ve uygulama farklı aşamalardır. Sonucu güvenlik duvarında ayrıca doğrula."
+  }
+}

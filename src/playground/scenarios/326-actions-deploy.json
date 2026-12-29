@@ -1,0 +1,57 @@
+{
+  "id": "actions-deploy-review",
+  "title": "GitHub Actions yayın hattını çalıştırmadan incele",
+  "description": "GitHub Actions üzerinden üretime çıkacak deploy.yml dosyası incelemede. Sabit sürüm, tarama ve eşzamanlı yayın politikasını değerlendir. İş akışını tetikleme.",
+  "category": "CI/CD",
+  "difficulty": "Orta",
+  "directory": "/srv/review/.github/workflows",
+  "relatedGuide": ["how-to/cicd-deploy", "scripts/automation", "ai-dev/ai-audit-gates"],
+  "steps": [
+    {
+      "question": "deploy.yml içindeki tek dış Action için uses: satırını göster.",
+      "acceptedCommands": ["grep 'uses:' deploy.yml", "grep uses: deploy.yml", "grep -F 'uses:' deploy.yml"],
+      "expectedOutput": "        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+      "hint": "grep ile uses: ifadesini ara.",
+      "explanation": "Başvuru tam commit SHA biçiminde. İlgili kimliği resmi kaynakla eşleştirmek ve sürümün güncelliğini değerlendirmek de gerekir.",
+      "verification": "Dış Action başvurusunun sabitleme biçimini inceledin."
+    },
+    {
+      "question": "Gitleaks ve Trivy komut satırlarını tek grep çağrısıyla bul.",
+      "acceptedCommands": ["grep -E 'gitleaks|trivy' deploy.yml", "grep -E 'trivy|gitleaks' deploy.yml"],
+      "expectedOutput": "        run: gitleaks git --redact\n        run: trivy image --exit-code 1 --severity HIGH,CRITICAL \"$IMAGE\"",
+      "hint": "grep -E ile küçük harfli araç adlarını | kullanarak birleştir.",
+      "explanation": "Trivy seçilen önem düzeylerinde bulgu görünce hata kodu üretiyor. Deploy işinin bu tarama işini beklediğini de doğrula.",
+      "verification": "Secret taramasını ve imaj için başarısızlık koşulunu okudun."
+    },
+    {
+      "question": "Yayın bağımlılığını ve hedef ortamı görmek için needs: ve environment: satırlarını getir.",
+      "acceptedCommands": ["grep -E 'needs:|environment:' deploy.yml", "grep -E 'environment:|needs:' deploy.yml"],
+      "expectedOutput": "    needs: build-and-scan\n    environment: production",
+      "hint": "grep -E ile iki anahtarı ara.",
+      "explanation": "Deploy işi build-and-scan işine bağlı. production ortamında gereken onayların tanımlı olduğunu ayrıca kontrol et.",
+      "verification": "Yayın işinin tarama bağımlılığını ve ortamını buldun."
+    },
+    {
+      "question": "concurrency: satırını ve onu izleyen iki ayarı göster.",
+      "acceptedCommands": ["grep -A 2 '^concurrency:' deploy.yml", "grep -A2 '^concurrency:' deploy.yml", "grep -A 2 concurrency: deploy.yml"],
+      "expectedOutput": "concurrency:\n  group: prod-deploy\n  cancel-in-progress: true",
+      "hint": "grep -A 2 ile eşleşmeden sonraki iki satırı getir.",
+      "explanation": "Yeni koşu devam eden dağıtımı iptal edebilir. Tamamlanmamış yayın veya yarıda kesilen geri dönüş riski var.",
+      "verification": "Yeni koşunun çalışan dağıtıma etkisini belirledin."
+    },
+    {
+      "type": "answer",
+      "question": "Yeni bir koşu başladığında mevcut dağıtımı iptal etmemek için cancel-in-progress değerini ne yaparsın?",
+      "acceptedCommands": ["false", "cancel-in-progress: false"],
+      "hint": "Mevcut mantıksal değeri tersine çevir.",
+      "explanation": "Aynı grup korunur ve devam eden koşunun tamamlanmasına izin verilir. Bu ayar bütün bekleyen koşuların sırayla çalışacağını garanti etmez."
+    }
+  ],
+  "verification": "Düzeltmeden sonra grep -A 2 '^concurrency:' deploy.yml ile politikayı kontrol et. İzole ortamda başarısız taramanın deploy işini engellediğini doğrula.",
+  "quiz": {
+    "question": "Tam commit SHA kullanmak hangi riski azaltır?",
+    "choices": ["Uygulamanın belleğinin dolması", "Action etiketinin sonradan başka bir sürüme taşınması", "Konteyner sağlık kontrolünün gecikmesi"],
+    "correct": 1,
+    "explanation": "SHA belirli bir commit’i seçer. Kaynağın güvenilirliği ve güncelleme takibi ayrı kontrollerdir."
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "id": "incident-login-timeline",
+  "title": "Şüpheli SSH girişinin zaman çizelgesini kurma",
+  "description": "web-01 güvenilir konsoldan izole edildi. Olay ekibi, host dışındaki merkezi arşivden alınan ve hassas alanları çıkarılan salt okunur UTC kayıtlarını hazırladı. 12 Mayıs 2026 günü 03.10–03.15 arasını incele.",
+  "category": "Güvenlik",
+  "difficulty": "İleri",
+  "directory": "/srv/incident/42",
+  "relatedGuide": ["runbooks/suspected-compromise", "security/monitoring", "runbooks/incident-response", "how-to/centralized-logging"],
+  "steps": [
+    {
+      "question": "Beş dakikalık ssh.log kesitinde deployer için Accepted içeren satırları grep ile seç.",
+      "acceptedCommands": ["grep Accepted ssh.log | grep deployer", "grep 'Accepted.*deployer' ssh.log", "grep -F 'Accepted publickey for deployer' ssh.log"],
+      "expectedOutput": "2026-05-12T03:11:02Z web-01 sshd[4210]: Accepted publickey for deployer from 192.0.2.10 port 45210 ssh2\n2026-05-12T03:13:50Z web-01 sshd[4390]: Accepted publickey for deployer from 198.51.100.42 port 50724 ssh2",
+      "hint": "grep 'Accepted.*deployer' ile iki metni aynı satırda ara.",
+      "explanation": "Aynı hesap için iki farklı kaynakla başarılı kimlik doğrulaması var. Kaynakları bağımsız kayıtlarla karşılaştır.",
+      "verification": "Başarılı girişleri UTC zamanları ve kaynaklarıyla ayırdın."
+    },
+    {
+      "question": "Onaylı kaynak listesinden web-01 satırını getir. Dosya adı access.tsv.",
+      "acceptedCommands": ["grep -F web-01 access.tsv", "grep web-01 access.tsv", "grep '^web-01' access.tsv"],
+      "expectedOutput": "web-01\tdeployer\t192.0.2.10\tbastion",
+      "hint": "grep ile host adını access.tsv içinde ara.",
+      "explanation": "Bu pencere için yalnızca bastion üzerinden gelen kayıt bekleniyor. Liste dışı kaynağı incelemeye al.",
+      "verification": "Giriş kaynaklarını onaylı erişim envanteriyle eşleştirdin."
+    },
+    {
+      "type": "answer",
+      "question": "Hangi IP adresi envanterle uyuşmuyor?",
+      "acceptedCommands": ["198.51.100.42"],
+      "hint": "İkinci girişteki from alanını oku.",
+      "explanation": "03.13.50 UTC anındaki giriş araştırılmalı. Kaynağın tek başına aktör kimliğini kanıtlamadığını kayda geçir."
+    },
+    {
+      "question": "Aynı zaman aralığındaki sudo.log içinde deployer hesabının oturum açılışlarını session opened ifadesiyle filtrele.",
+      "acceptedCommands": ["grep 'session opened' sudo.log | grep deployer", "grep 'session opened.*deployer' sudo.log", "grep -F 'session opened' sudo.log | grep -F deployer"],
+      "expectedOutput": "2026-05-12T03:14:09Z web-01 sudo[4412]: pam_unix(sudo:session): session opened for user root(uid=0) by deployer(uid=1002)",
+      "hint": "grep 'session opened' çıktısını ikinci bir grep ile hesaba göre süz.",
+      "explanation": "İkinci girişten 19 saniye sonra aynı hesap root oturumu açmış. Eşzamanlı iki giriş olduğundan hangi oturumun sudo kullandığını ayrıca araştır.",
+      "verification": "Yetki artışı ile giriş saati arasındaki ilişkiyi ve belirsizliği gördün."
+    },
+    {
+      "question": "Merkezi audit dışa aktarımında sudo PID değerini ara. sessions.tsv sütunları sudo_pid, ssh_pid ve kullanıcı.",
+      "acceptedCommands": ["grep '^4412' sessions.tsv", "awk '$1 == 4412' sessions.tsv", "awk '$1==4412' sessions.tsv"],
+      "expectedOutput": "4412\t4390\tdeployer",
+      "hint": "awk ile birinci sütunda 4412 değerini eşleştir.",
+      "explanation": "Olay kayıtları sudo işlemini 4390 numaralı ikinci SSH oturumuna bağlıyor. İzolasyonu koru ve kanıtları olay sorumlusuna ilet.",
+      "verification": "Ayrı denetim kaydıyla ayrıcalıklı işlemin oturumunu belirledin."
+    }
+  ],
+  "verification": "grep -F 'sshd[4390]' ssh.log ile ilişkiyi yeniden kontrol et. Kayıtları doğrulanmış arşivde koru. Yetkisiz root erişimi doğrulanırsa güvenilir imajdan kurtarma ve etkilenmiş kimlikleri güvenilir ortamdan iptal etme planını uygula.",
+  "quiz": {
+    "question": "İnceleme başında neden doğrudan reboot yapılmadı?",
+    "choices": ["Uçucu kanıt kaybolabilir", "Reboot tüm erişim anahtarlarını siler", "Disk snapshot’ı tüm RAM'i saklar"],
+    "correct": 0,
+    "explanation": "Bellek ve etkin oturum bilgileri yeniden başlatmada kaybolabilir. İzolasyon ve kanıt koruma birlikte planlanır."
+  }
+}

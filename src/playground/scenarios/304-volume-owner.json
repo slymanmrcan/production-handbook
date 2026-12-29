@@ -1,0 +1,56 @@
+{
+  "id": "docker-volume-owner",
+  "title": "PostgreSQL verisini taşıyan volume’u belirle",
+  "description": "Mağaza projesinde iki benzer volume var. Taşımadan önce çalışan PostgreSQL 16 örneğinin hangisini kullandığını veri dosyalarına dokunmadan doğrula.",
+  "category": "Docker",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["how-to/docker-compose", "reference/commands/docker", "file-templates/postgres"],
+  "steps": [
+    {
+      "question": "Adında shop geçen volume’leri yalnızca adlarıyla listele.",
+      "acceptedCommands": ["docker volume ls -q -f name=shop", "docker volume ls --quiet --filter name=shop", "docker volume ls -f name=shop -q"],
+      "expectedOutput": "shop_pgdata\nshop_pgdata_old",
+      "hint": "docker volume ls ile -q ve -f name=shop kullan.",
+      "explanation": "Adlara bakarak hangisinin güncel olduğunu kesinleştiremezsin.",
+      "verification": "Proje adıyla depolama adaylarını süzdün."
+    },
+    {
+      "question": "shop-db-1 için her bağlamanın adını ve konteynerdeki hedefini inspect ile göster.",
+      "acceptedCommands": ["docker inspect -f '{{range .Mounts}}{{println .Name .Destination}}{{end}}' shop-db-1", "docker inspect --format '{{range .Mounts}}{{println .Name .Destination}}{{end}}' shop-db-1"],
+      "expectedOutput": "shop_pgdata_old /var/lib/postgresql/data",
+      "hint": "Şablon olarak '{{range .Mounts}}{{println .Name .Destination}}{{end}}' kullan.",
+      "explanation": "Bu kurulumda PostgreSQL veri dizinine bağlı tek volume görünüyor.",
+      "verification": "Konteyner yolunu gerçek volume adıyla eşleştirdin."
+    },
+    {
+      "type": "answer",
+      "question": "Taşıma envanterine hangi volume adını kaydetmelisin?",
+      "acceptedCommands": ["shop_pgdata_old"],
+      "hint": "Veri yolunun solundaki adı oku.",
+      "explanation": "Adındaki old eki yanıltıcı. Silmek canlı veriyi tehlikeye atar."
+    },
+    {
+      "question": "Bu volume’un sürücüsünü ve sunucudaki bağlama konumunu öğren.",
+      "acceptedCommands": ["docker volume inspect -f '{{.Driver}} {{.Mountpoint}}' shop_pgdata_old", "docker volume inspect --format '{{.Driver}} {{.Mountpoint}}' shop_pgdata_old"],
+      "expectedOutput": "local /var/lib/docker/volumes/shop_pgdata_old/_data",
+      "hint": "docker volume inspect şablonunda .Driver ve .Mountpoint alanlarını kullan.",
+      "explanation": "local sürücüsüyle bu sunucuda tutulan dizin, çalışan DB’yi kopyalamak için güvenli bir yedek sayılmaz.",
+      "verification": "Depolama sürücüsünü ve sunucu yolunu belirledin."
+    },
+    {
+      "question": "Durmuş olanlar dahil bu volume’u kullanan tüm konteynerlerin adını listele.",
+      "acceptedCommands": ["docker ps -a -f volume=shop_pgdata_old --format '{{.Names}}'", "docker ps -a --filter volume=shop_pgdata_old --format '{{.Names}}'"],
+      "expectedOutput": "shop-db-1",
+      "hint": "docker ps -a için volume= filtresini ve '{{.Names}}' biçimini kullan.",
+      "explanation": "Depodan konteynere ters yönde sorgu da aynı eşleşmeyi veriyor.",
+      "verification": "Volume bağımlılığını ters sorguyla sınadın."
+    }
+  ],
+  "verification": "Taşımadan önce tutarlı DB yedeğini izole ortamda geri yükle. Taşıma sonrası docker volume inspect shop_pgdata_old ve uygulama sorgusuyla hedefi doğrula.",
+  "quiz": {
+    "question": "Bir volume’a bağlı konteyner kalmamış. Silme kararı için ne gerekir?",
+    "choices": ["Veri sahibinin onayı, saklama politikası ve doğrulanmış yedek", "Adında old bulunması", "Sürücünün local olması"],
+    "correct": 0,
+    "explanation": "Bağlantısız bir volume da geri dönüş için gerekli veri barındırabilir."
+  }
+}

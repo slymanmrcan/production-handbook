@@ -1,0 +1,56 @@
+{
+  "id": "oci-vcn-routing",
+  "title": "OCI VCN üzerinde varsayılan rotanın hedefini inceleme",
+  "description": "Frankfurt’taki edge sunucusunun public IPv4 adresi var ancak dış erişim kesildi. OCI CLI için yetkili profil, TENANCY_OCID, SUBNET_ID, ROUTE_TABLE_ID ve IG_ID değişkenleri tanımlı. Rota tablosunu değiştirmeden ağ geçidini incele.",
+  "category": "Bulut",
+  "difficulty": "İleri",
+  "relatedGuide": ["cloud/oracle/network", "cloud/oracle/overview", "cloud/oracle/cli"],
+  "steps": [
+    {
+      "question": "oci iam region-subscription list çıktısında Frankfurt için region-name ve status alanlarını jq ile al. Bu eğitimde tek abonelik var.",
+      "acceptedCommands": ["oci iam region-subscription list --tenancy-id \"$TENANCY_OCID\" | jq -r '.data[] | .[\"region-name\"], .status'", "oci iam region-subscription list --tenancy-id \"$TENANCY_OCID\" | jq -r '.data[] | .\"region-name\", .status'"],
+      "expectedOutput": "eu-frankfurt-1\nREADY",
+      "hint": "--tenancy-id \"$TENANCY_OCID\" | jq -r '.data[] | .[\"region-name\"], .status' ekle.",
+      "explanation": "Abonelik hedef bölge için hazır. Kaynak sorgularında bu bölgeye ayarlanmış eğitim profili kullanılıyor.",
+      "verification": "Hedef bölgenin abonelik durumunu okudun."
+    },
+    {
+      "question": "SUBNET_ID ile subnet get çağrısı yap. jq --arg id ile ROUTE_TABLE_ID verip route-table-id alanının buna eşitliğini sınayarak Boolean yazdır.",
+      "acceptedCommands": ["oci network subnet get --subnet-id \"$SUBNET_ID\" | jq --arg id \"$ROUTE_TABLE_ID\" '.data[\"route-table-id\"] == $id'", "oci network subnet get --subnet-id \"$SUBNET_ID\" | jq --arg id \"$ROUTE_TABLE_ID\" '.data.\"route-table-id\" == $id'"],
+      "expectedOutput": "true",
+      "hint": "Sorguyu jq --arg id \"$ROUTE_TABLE_ID\" '.data[\"route-table-id\"] == $id' komutuna aktar.",
+      "explanation": "Alt ağ gerçekten envanterdeki tabloyu kullanıyor. Aynı VCN içindeki başka bir tablonun rotaları yanıltıcı olabilir.",
+      "verification": "Alt ağ ile rota tablosunun eşleştiğini doğruladın."
+    },
+    {
+      "question": "route-table get ile ROUTE_TABLE_ID tablosunda hedefi IG_ID olan kuralların destination değerlerini yazdır.",
+      "acceptedCommands": ["oci network route-table get --rt-id \"$ROUTE_TABLE_ID\" | jq -r --arg id \"$IG_ID\" '.data[\"route-rules\"][] | select(.[\"network-entity-id\"] == $id) | .destination'", "oci network route-table get --rt-id \"$ROUTE_TABLE_ID\" | jq -r --arg id \"$IG_ID\" '.data.\"route-rules\"[] | select(.\"network-entity-id\" == $id) | .destination'"],
+      "expectedOutput": "0.0.0.0/0",
+      "hint": "oci network route-table get --rt-id \"$ROUTE_TABLE_ID\" çıktısında jq -r --arg id \"$IG_ID\" '.data[\"route-rules\"][] | select(.[\"network-entity-id\"] == $id) | .destination' kullan.",
+      "explanation": "Varsayılan IPv4 rotası doğru ağ geçidini hedefliyor. Bir sonraki adımda bu geçidin etkinliğini ayrıca kontrol et.",
+      "verification": "Varsayılan rotanın doğru Internet Gateway kaynağına gittiğini gördün."
+    },
+    {
+      "question": "internet-gateway get çağrısında IG_ID ile lifecycle-state ve is-enabled alanlarını jq -r üzerinden sırayla oku.",
+      "acceptedCommands": ["oci network internet-gateway get --ig-id \"$IG_ID\" | jq -r '.data | .[\"lifecycle-state\"], .[\"is-enabled\"]'", "oci network internet-gateway get --ig-id \"$IG_ID\" | jq -r '.data | .\"lifecycle-state\", .\"is-enabled\"'"],
+      "expectedOutput": "AVAILABLE\nfalse",
+      "hint": "--ig-id \"$IG_ID\" | jq -r '.data | .[\"lifecycle-state\"], .[\"is-enabled\"]' ekle.",
+      "explanation": "Ağ geçidi kaynağı mevcut ancak devre dışı. Paylaşılan geçitte değişiklik yapmadan önce etkilenecek diğer alt ağları belirle.",
+      "verification": "Kaynağın yaşam döngüsü durumuyla trafik için etkinliğini ayırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Hangi alan geçidin devre dışı olduğunu gösteriyor?",
+      "acceptedCommands": ["is-enabled", "is-enabled=false", "is-enabled: false"],
+      "hint": "İkinci değer false.",
+      "explanation": "is-enabled alanı false. Yalnızca rota eklemek bu sorunu çözmez."
+    }
+  ],
+  "verification": "Onaylı işlemden sonra oci network internet-gateway get --ig-id \"$IG_ID\" ile etkinliği tekrar oku. NSG, security list ve UFW kurallarını kontrol edip hosttan curl -I https://example.com ile çıkışı doğrula.",
+  "quiz": {
+    "question": "Önce subnet üzerindeki route-table-id neden kontrol edildi?",
+    "choices": ["İlgili alt ağın gerçekten kullandığı tabloyu bulmak için", "Public IP atamak için", "UFW kurallarını görmek için"],
+    "correct": 0,
+    "explanation": "Aynı VCN içinde farklı alt ağlar farklı rota tablolarına bağlı olabilir."
+  }
+}

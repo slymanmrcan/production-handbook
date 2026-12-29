@@ -1,0 +1,56 @@
+{
+  "id": "clock-baseline",
+  "title": "Sunucu saatini UTC’ye alma",
+  "description": "Henüz iş yükü veya zamanlanmış görevi olmayan web-01, izleme panelinden üç saat ileride görünüyor. Saat dilimini ve zaman eşitlemesini ayrı ayrı kontrol et.",
+  "category": "Linux",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["how-to/base-os", "checklists/server-first-setup"],
+  "steps": [
+    {
+      "question": "timedatectl ile saat dilimini, yerel ve evrensel zamanı birlikte görüntüle.",
+      "acceptedCommands": ["timedatectl", "timedatectl status"],
+      "expectedOutput": "               Local time: Tue 2026-05-12 12:18:00 +03\n           Universal time: Tue 2026-05-12 09:18:00 UTC\n                 RTC time: Tue 2026-05-12 09:18:00\n                Time zone: Europe/Istanbul (+03, +0300)\nSystem clock synchronized: yes\n              NTP service: active\n          RTC in local TZ: no",
+      "hint": "timedatectl tek başına durum raporu verir.",
+      "explanation": "Local time ve Universal time aynı anı iki farklı saat diliminde gösteriyor.",
+      "verification": "Yerel saat ile UTC farkını buldun."
+    },
+    {
+      "type": "answer",
+      "question": "Sistem saatinin eşitlenmiş olduğunu gösteren satırın değeri ne? yes veya no yaz.",
+      "acceptedCommands": ["yes", "evet"],
+      "hint": "System clock synchronized alanına bak.",
+      "explanation": "Saat eşitlenmiş. Üç saatlik fark, zamanın nasıl gösterildiğinden kaynaklanıyor."
+    },
+    {
+      "question": "Yeni sunucunun saat dilimini UTC yap. Başarı durumunda && ile bağladığın date +%Z komutuyla kısaltmayı göster.",
+      "acceptedCommands": ["sudo timedatectl set-timezone UTC && date +%Z", "sudo timedatectl set-timezone UTC && date '+%Z'"],
+      "expectedOutput": "UTC",
+      "hint": "sudo timedatectl set-timezone ardından UTC ve && date +%Z yaz.",
+      "explanation": "set-timezone mevcut anı değiştirmeden sistemin yerel saat gösterimini ayarlar. && ilk komut başarılı olursa kontrolü çalıştırır.",
+      "verification": "Saat dilimini UTC olarak yapılandırdın."
+    },
+    {
+      "question": "timedatectl show ile yalnızca NTPSynchronized değerini sorgula.",
+      "acceptedCommands": ["timedatectl show --property=NTPSynchronized --value", "timedatectl show -p NTPSynchronized --value", "timedatectl show --value -p NTPSynchronized"],
+      "expectedOutput": "yes",
+      "hint": "--property=NTPSynchronized alanı seçer, --value alan adını gizler.",
+      "explanation": "NTP hizmetinin açık olması ile saatin eşitlenmiş olması ayrı durumlardır.",
+      "verification": "Eşitleme durumunu doğrudan sorguladın."
+    },
+    {
+      "question": "Şimdi date komutuyla varsayılan yerel zamanı göster.",
+      "acceptedCommands": ["date", "date '+%a %b %e %T %Z %Y'"],
+      "expectedOutput": "Tue May 12 09:18:30 UTC 2026",
+      "hint": "Bu kez -u kullanma. Yeni varsayılanı sınamak istiyorsun.",
+      "explanation": "İlk ölçümden 30 saniye sonra yerel gösterim de 09.18 UTC. Kayıtları aynı zaman çizelgesine koyabilirsin.",
+      "verification": "Yeni varsayılan zaman gösterimini doğruladın."
+    }
+  ],
+  "verification": "timedatectl show -p Timezone --value ile UTC sonucunu al. Mevcut sunucularda böyle bir değişiklikten önce yerel saatle çalışan cron görevlerini incele.",
+  "quiz": {
+    "question": "Hangi gözlem NTP eşitlemesini tek başına gösterir?",
+    "choices": ["Saat dilimi UTC", "NTP service active", "NTPSynchronized=yes"],
+    "correct": 2,
+    "explanation": "Bir zaman hizmeti çalışıyor olsa bile henüz kaynağıyla eşitlenmemiş olabilir."
+  }
+}

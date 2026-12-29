@@ -1,0 +1,57 @@
+{
+  "id": "dockerfile-stages",
+  "title": "Dockerfile katmanlarını ve son imajı incele",
+  "description": "Node.js ile derlenen arayüzde kaynak kodu ve yerel ayarların son imaja taşınmaması gerekiyor. Derleme girdilerini ve CI’ın web-01’e bıraktığı imajı denetle.",
+  "directory": "/srv/store-ui",
+  "category": "Docker",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["how-to/dockerfile-doc", "recipes/react", "security/docker"],
+  "steps": [
+    {
+      "question": "Dockerfile içinde FROM ile başlayan satırları göster.",
+      "acceptedCommands": ["grep '^FROM' Dockerfile", "grep '^FROM ' Dockerfile", "grep -i '^FROM' Dockerfile"],
+      "expectedOutput": "FROM node:22.14.0-alpine AS build\nFROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime",
+      "hint": "grep kalıbında ^ satırın başını seçer.",
+      "explanation": "Node.js bağımlılıkları derleme aşamasında kalabilir. Sunum aşaması ayrı bir Nginx imajıyla başlıyor.",
+      "verification": "Dockerfile içindeki iki aşamayı ayırdın."
+    },
+    {
+      "question": "Derleme bağlamının dışında bırakılan yolları .dockerignore dosyasından oku.",
+      "acceptedCommands": ["cat .dockerignore", "cat ./.dockerignore"],
+      "expectedOutput": ".git\n.env\n.env.*\nsecrets/\nnode_modules/\ndist/",
+      "hint": "Gizli dosyanın başındaki noktayı unutma.",
+      "explanation": "Yerel ayarlar, bağımlılıklar ve eski derleme çıktısı bu bağlama alınmıyor. İstemci koduna gizli bilgi de gömülmemeli.",
+      "verification": "Yerel dosyaların bağlamdan dışlandığını kontrol ettin."
+    },
+    {
+      "question": "Dockerfile içinde COPY ve RUN ile başlayan satırları tek grep çağrısıyla süz.",
+      "acceptedCommands": ["grep -E '^(COPY|RUN)' Dockerfile", "grep -E '^COPY|^RUN' Dockerfile", "grep -E '^(RUN|COPY)' Dockerfile"],
+      "expectedOutput": "COPY package*.json ./\nRUN npm ci\nCOPY . .\nRUN npm run build\nCOPY --from=build /app/dist /usr/share/nginx/html",
+      "hint": "grep -E ile '^(COPY|RUN)' kalıbını kullan.",
+      "explanation": "Paket dosyaları önce kopyalandığı için yalnızca kaynak kodu değiştiğinde npm ci katmanı yeniden kullanılabilir.",
+      "verification": "Bağımlılık katmanı ve aşamalar arası kopyalamayı izledin."
+    },
+    {
+      "type": "answer",
+      "question": "Son aşamaya taşınan derleme çıktısının kaynak dizini nedir?",
+      "acceptedCommands": ["/app/dist", "/app/dist/"],
+      "hint": "--from=build sonrası ilk yolu oku.",
+      "explanation": "Nginx’e statik çıktı kopyalanıyor. Derleme ağacının tamamı gerekmiyor."
+    },
+    {
+      "question": "store-ui:1.7.2 imajında kullanıcıyı ve bildirilen portları sırayla göster.",
+      "acceptedCommands": ["docker image inspect -f '{{.Config.User}} {{json .Config.ExposedPorts}}' store-ui:1.7.2", "docker image inspect --format '{{.Config.User}} {{json .Config.ExposedPorts}}' store-ui:1.7.2"],
+      "expectedOutput": "101 {\"8080/tcp\":{}}",
+      "hint": "docker image inspect şablonunda .Config.User ve json .Config.ExposedPorts kullan.",
+      "explanation": "Son imaj UID 101 ile çalışacak şekilde ayarlanmış. Port bildirimi tek başına host portu açmaz.",
+      "verification": "Son imajın varsayılan kullanıcı ve port bilgisini doğruladın."
+    }
+  ],
+  "verification": "Yayın sonrası docker inspect -f '{{.Config.User}} {{json .HostConfig.PortBindings}}' store-ui ile etkin kullanıcıyı ve port kapsamını kontrol et.",
+  "quiz": {
+    "question": "Yalnızca bir React bileşeni değiştiğinde npm ci önbelleğini en iyi hangi sıra korur?",
+    "choices": ["Kaynağın tamamı, ardından npm ci", "Paket ve kilit dosyaları, npm ci, sonra kaynak", "Önce npm ci, sonra kilit dosyası"],
+    "correct": 1,
+    "explanation": "Bağımlılık katmanının girdilerini sınırlamak gereksiz kurulumu önler."
+  }
+}

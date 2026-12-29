@@ -1,0 +1,60 @@
+{
+  "id": "lvm-growth-budget",
+  "title": "LVM genişletmesi için boş alan hesabı",
+  "description": "Uygulama ekibi /srv/app için 20 GiB istiyor. Aynı volume group içinde işlemden sonra en az 8 GiB boş kalmalı. Kalın tahsisli hacimleri incele, diskte değişiklik yapma.",
+  "category": "Disk yönetimi",
+  "difficulty": "Orta",
+  "relatedGuide": ["how-to/storage-lvm", "runbooks/disk-full", "reference/commands/disk"],
+  "steps": [
+    {
+      "question": "df ile /srv/app kapasitesini ve dosya sistemi türünü okunur birimlerle göster.",
+      "acceptedCommands": ["df -hT /srv/app", "df -Th /srv/app", "df --human-readable --print-type /srv/app"],
+      "table": true,
+      "expectedOutput": "Filesystem                  Type  Size  Used Avail Use% Mounted on\n/dev/mapper/vg_data-lv_app  ext4   49G   45G  1.5G  97% /srv/app",
+      "hint": "df için -h ve -T seçeneklerini birleştir.",
+      "explanation": "Bölüm dolmak üzere. Dosya sistemindeki 1,5 GiB, volume group içindeki tahsis edilmemiş kapasiteden ayrı tutulur.",
+      "verification": "Dolu dosya sisteminin LVM kaynağını belirledin."
+    },
+    {
+      "question": "lvs ile vg_data içindeki LV adlarını ve boyutlarını listele.",
+      "acceptedCommands": ["sudo lvs -o lv_name,lv_size vg_data", "sudo lvs --options lv_name,lv_size vg_data"],
+      "table": true,
+      "expectedOutput": "  LV       LSize\n  lv_app   50.00g\n  lv_logs  26.00g",
+      "hint": "sudo lvs -o ile lv_name,lv_size sütunlarını seç, sonuna grup adını yaz.",
+      "explanation": "Uygulama ve günlükler aynı gruptan toplam 76 GiB kullanıyor. ext4 için df çıktısında görünen boyut LV boyutundan küçük olabilir.",
+      "verification": "Hedef mantıksal birimi ve komşu hacmi ayırdın."
+    },
+    {
+      "question": "pvs ile fiziksel birim, grup adı ve boş alanı bu sırayla listele.",
+      "acceptedCommands": ["sudo pvs -o pv_name,vg_name,pv_free", "sudo pvs --options pv_name,vg_name,pv_free"],
+      "table": true,
+      "expectedOutput": "  PV         VG       PFree\n  /dev/vda3  vg_root  36.00g\n  /dev/vdb1  vg_data  12.00g\n  /dev/vdc1  vg_data  12.00g",
+      "hint": "sudo pvs -o ardından pv_name,vg_name,pv_free alanlarını kullan.",
+      "explanation": "vg_root ayrı bir grup. vg_data iki fiziksel birimden boş alan alabilir.",
+      "verification": "Yalnızca hedef grubun fiziksel birimlerini hesaba kattın."
+    },
+    {
+      "question": "vgs üzerinden vg_data grubunun toplam boyutunu ve boş alanını doğrula.",
+      "acceptedCommands": ["sudo vgs -o vg_size,vg_free vg_data", "sudo vgs --options vg_size,vg_free vg_data"],
+      "table": true,
+      "expectedOutput": "  VSize    VFree\n  100.00g  24.00g",
+      "hint": "sudo vgs ile -o vg_size,vg_free ve grup adını birlikte kullan.",
+      "explanation": "İki fiziksel birimdeki boş alanların toplamı VFree ile eşleşti. Rezervi koruyarak verebileceğin alanı hesapla.",
+      "verification": "Tahsis hesabını grup düzeyinde doğruladın."
+    },
+    {
+      "type": "answer",
+      "question": "8 GiB rezerv korunursa en fazla kaç GiB ek alan ayrılabilir?",
+      "acceptedCommands": ["16", "16 GiB", "16GiB"],
+      "hint": "VFree içinden grubun alt sınırını çıkar.",
+      "explanation": "24 − 8 = 16 GiB. 20 GiB talebi için en az 4 GiB ek kapasite gerekiyor. Talebi bu haliyle uygulama."
+    }
+  ],
+  "verification": "Kapasite ve yedek doğrulandıktan sonra onaylı büyütme işlemini planla. İşlem sonunda sudo vgs vg_data, sudo lvs vg_data ve df -hT /srv/app ile rezervi, LV boyutunu ve dosya sistemini ayrı ayrı kontrol et.",
+  "quiz": {
+    "question": "LV büyümüş fakat df hâlâ eski boyutu gösteriyor. Önce neyi kontrol edersin?",
+    "choices": ["Dosya sisteminin de genişletilip genişletilmediğini", "vg_root içindeki günlükleri", "Swap önceliğini"],
+    "correct": 0,
+    "explanation": "Mantıksal hacim ve üzerindeki dosya sistemi farklı katmanlardır. Doğru bağlama noktasını ve dosya sistemi boyutunu kontrol et."
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "id": "owner-mode",
+  "title": "Servis ayarının sahipliğini ve izinlerini düzeltme",
+  "description": "Yeni oluşturulan /etc/reports/app.conf gizli bilgi içermiyor. Servis başlayabilmek için dosyayı okumalı. Dosyayı yalnız root düzenleyebilmeli ve reports grubu dışında erişim olmamalı.",
+  "category": "Linux",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["how-to/file-permissions", "reference/commands/file"],
+  "directory": "/etc/reports",
+  "steps": [
+    {
+      "question": "app.conf dosyasının izinlerini, sahibini ve grubunu ls ile göster.",
+      "acceptedCommands": ["ls -l app.conf", "ls -ld app.conf", "ls -la app.conf"],
+      "expectedOutput": "-rw------- 1 root root 240 May 12 11:02 app.conf",
+      "hint": "ls için uzun liste seçeneğini kullan.",
+      "explanation": "Kayıt normal bir dosyaya ait. Sadece root okuyup yazabiliyor ve dosyanın grubu root.",
+      "verification": "Dosya türünü ve ilk izinleri inceledin."
+    },
+    {
+      "question": "Sahibi root tutarak dosyanın grubunu reports yap. Başarıda && stat -c '%U %G' app.conf ile sonucu göster.",
+      "acceptedCommands": ["sudo chown root:reports app.conf && stat -c '%U %G' app.conf", "sudo chgrp reports app.conf && stat -c '%U %G' app.conf", "sudo chown :reports app.conf && stat -c '%U %G' app.conf"],
+      "expectedOutput": "root reports",
+      "hint": "sudo chown komutunda sahip ve grup arasına iki nokta koy. Sadece app.conf dosyasını hedefle.",
+      "explanation": "Sahip ve grup artık doğru. Dosya hâlâ 600 olduğu için reports üyelerine okuma izni ayrıca verilmelidir.",
+      "verification": "Tek dosyanın grubunu değiştirip sahibini korudun."
+    },
+    {
+      "type": "answer",
+      "question": "Sahip okuyup yazabilsin, grup yalnız okuyabilsin, diğerleri erişemesin. Üç basamaklı izin değeri ne olmalı?",
+      "acceptedCommands": ["640", "0640"],
+      "hint": "Her basamakta okuma 4, yazma 2, çalıştırma 1 değerindedir.",
+      "explanation": "6 okuma ve yazma, 4 yalnız okuma, 0 erişim yok anlamına gelir."
+    },
+    {
+      "question": "Bu izinleri chmod ile uygula. Başarılıysa && ls -l app.conf ile sonucu göster.",
+      "acceptedCommands": ["sudo chmod 640 app.conf && ls -l app.conf", "sudo chmod 0640 app.conf && ls -l app.conf", "sudo chmod g+r app.conf && ls -l app.conf"],
+      "expectedOutput": "-rw-r----- 1 root reports 240 May 12 11:02 app.conf",
+      "hint": "sudo chmod ardından sayısal izin ve app.conf yaz.",
+      "explanation": "Dosya çalıştırma izni kazanmadı. Grup alanında yalnız r görünüyor.",
+      "verification": "chmod ile gereken en dar grup iznini verdin."
+    },
+    {
+      "question": "reports kullanıcısı olarak mutlak yolla okuma iznini test et. Başarıda echo OK yazdır.",
+      "acceptedCommands": ["sudo -u reports test -r /etc/reports/app.conf && echo OK", "sudo -u reports /usr/bin/test -r /etc/reports/app.conf && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "sudo -u reports ardından test -r ile tam yolu sorgula ve && echo OK ekle.",
+      "explanation": "Bu kullanıcı üst dizinlerden geçip dosyayı okuyabiliyor. Servis biriminin kendi erişim kısıtları ayrıca geçerli olabilir.",
+      "verification": "Servis hesabının okuma erişimini içerik göstermeden sınadın."
+    }
+  ],
+  "verification": "sudo -u reports test ! -w /etc/reports/app.conf && echo OK ile yazma yetkisinin bulunmadığını doğrula.",
+  "quiz": {
+    "question": "Dosya 640 ve grup doğru ama üst dizinden geçiş engelli. Dizin üzerinde hangi izin eksik olabilir?",
+    "choices": ["x", "w", "Yalnız r"],
+    "correct": 0,
+    "explanation": "Dizin üzerindeki x, bilinen bir alt yola erişebilmek için gereken geçiş yetkisidir."
+  }
+}

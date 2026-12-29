@@ -1,0 +1,56 @@
+{
+  "id": "nginx-upstream-timeout",
+  "title": "504 hatasında beklemenin nerede başladığını bul",
+  "description": "Rapor ekranı yaklaşık 30 saniyede 504 döndürüyor. Aynı istek için proxy ve uygulama kayıtlarını kullan. Pahalı sorguyu tekrar çalıştırma.",
+  "category": "Nginx",
+  "difficulty": "İleri",
+  "relatedGuide": ["how-to/reverse-proxy", "file-templates/nginx", "troubleshooting/performance"],
+  "steps": [
+    {
+      "question": "Özel süre biçimi kullanan /var/log/nginx/reports.log dosyasının son kaydını oku.",
+      "acceptedCommands": ["sudo tail -n 1 /var/log/nginx/reports.log", "sudo tail -1 /var/log/nginx/reports.log"],
+      "expectedOutput": "14:15:30 req=rp71 path=/annual status=504 connect=0.001 total=30.003",
+      "hint": "sudo tail -n 1 sonrası tam yolu yaz.",
+      "explanation": "Bağlantı bir milisaniyede kurulmuş. Otuz saniyelik gecikme daha sonra oluşuyor.",
+      "verification": "Bağlantı süresini toplam süreden ayırdın."
+    },
+    {
+      "question": "Nginx error.log içinde /annual yoluna ait son hatayı bul.",
+      "acceptedCommands": ["sudo grep /annual /var/log/nginx/error.log | tail -n 1", "sudo grep '/annual' /var/log/nginx/error.log | tail -1"],
+      "expectedOutput": "2026/05/12 14:15:30 [error] 1720#1720: *81 upstream timed out (110: Connection timed out) while reading response header from upstream, client: 192.0.2.58, server: reports.example.com, request: \"GET /annual HTTP/1.1\", upstream: \"http://127.0.0.1:4201/annual\", host: \"reports.example.com\"",
+      "hint": "sudo grep /annual /var/log/nginx/error.log çıktısını tail ile tek satıra indir.",
+      "explanation": "Proxy yanıt başlığını okurken süre dolmuş. Bağlantı aşaması geçilmiş.",
+      "verification": "Zaman aşımının yanıt beklenirken yaşandığını gördün."
+    },
+    {
+      "question": "reports.conf etkin site dosyasındaki timeout satırlarını göster.",
+      "acceptedCommands": ["grep timeout /etc/nginx/sites-enabled/reports.conf", "grep 'timeout' /etc/nginx/sites-enabled/reports.conf"],
+      "expectedOutput": "    proxy_connect_timeout 5s;\n    proxy_read_timeout 30s;",
+      "hint": "grep timeout ile /etc/nginx/sites-enabled/reports.conf yolunu kullan.",
+      "explanation": "İlk yönerge bağlantının kurulmasını, ikincisi upstream okumaları arasındaki beklemeyi sınırlar.",
+      "verification": "İki ayrı zaman aşımı yönergesini karşılaştırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Hangi yönerge bu hatayla eşleşiyor?",
+      "acceptedCommands": ["proxy_read_timeout", "proxy_read_timeout 30s"],
+      "hint": "Hata başlık okuma aşamasında ve 30 saniyede oluştu.",
+      "explanation": "Başlık verisi zamanında gelmemiş. Yalnızca bekleme süresini artırmak yoğunlukta daha fazla istek biriktirebilir."
+    },
+    {
+      "question": "reports biriminin bugün tuttuğu journal kayıtlarından rp71 kimliğini süz.",
+      "acceptedCommands": ["journalctl -u reports --since today --no-pager | grep rp71", "journalctl -u reports.service --since today | grep rp71", "journalctl -u reports --since today | grep rp71"],
+      "expectedOutput": "May 12 14:15:00 web-01 reports[4820]: req=rp71 query started\nMay 12 14:15:43 web-01 reports[4820]: req=rp71 query finished duration_ms=43000",
+      "hint": "journalctl -u reports --since today çıktısını grep rp71 ile filtrele.",
+      "explanation": "Sorgu 43 saniye sürmüş ve 504 sonrasında da çalışmış. Sorgu maliyetini ve arka plan işi seçeneğini değerlendir.",
+      "verification": "Uygulamanın çalışma süresini proxy zaman çizelgesiyle eşleştirdin."
+    }
+  ],
+  "verification": "İyileştirme sonrası sudo tail -n 10 /var/log/nginx/reports.log ile benzer isteklerde sürelerin ve 504 sayısının düştüğünü doğrula.",
+  "quiz": {
+    "question": "proxy_read_timeout 30s olan bir akış her 10 saniyede bir veri gönderiyor. Toplam 40 saniye sürmesi tek başına bu sınırı aşar mı?",
+    "choices": ["Evet, toplam süre 30 saniyedir", "Hayır, ardışık okumalar arasındaki süre önemlidir", "Evet, bağlantı 5 saniyede kapanır"],
+    "correct": 1,
+    "explanation": "Bu süre toplam yanıt süresine uygulanmaz. Bekleme ardışık okumalar arasında ölçülür."
+  }
+}

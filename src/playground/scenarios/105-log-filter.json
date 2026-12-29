@@ -1,0 +1,58 @@
+{
+  "id": "find-log-lines",
+  "title": "Dosya arama ve günlükte hatayı bulma",
+  "description": "Bir veri aktarımı 120 satırlık kayıt bıraktı. /srv/import altında son gün değişen günlüğü bul, hata satırını ve işlemin sonucunu çıkar.",
+  "directory": "/srv/import",
+  "category": "Linux",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["reference/commands/file", "troubleshooting/cheat-sheet"],
+  "steps": [
+    {
+      "question": "Bulunduğun dizin altında son 24 saatte değişmiş .log dosyalarını find ile ara. Aynı dosya sisteminde kal.",
+      "acceptedCommands": ["find . -xdev -type f -name '*.log' -mtime -1", "find . -xdev -mtime -1 -type f -name '*.log'", "find . -xdev -type f -mtime -1 -name '*.log'", "find . -xdev -type f -name \"*.log\" -mtime -1"],
+      "expectedOutput": "./logs/batch.log",
+      "hint": "find . -xdev -type f ile başla. -name '*.log' desenini tırnakla koru ve -mtime -1 ekle.",
+      "explanation": "Tırnaklar kalıbın kabuk tarafından erken genişletilmesini önler. -mtime -1 değişiklik yaşını bir günden az olanlarla sınırlar.",
+      "verification": "find ile aramayı tür, ad, zaman ve bölümle sınırladın."
+    },
+    {
+      "question": "wc ile logs/batch.log dosyasının satır sayısını ve adını yazdır.",
+      "acceptedCommands": ["wc -l logs/batch.log", "wc --lines logs/batch.log", "wc -l ./logs/batch.log"],
+      "expectedOutput": "120 logs/batch.log",
+      "outputByCommand": {"wc -l ./logs/batch.log": "120 ./logs/batch.log"},
+      "hint": "wc için küçük -l seçeneği satır sonlarını sayar.",
+      "explanation": "Dosya 120 satır sonu içeriyor. Tüm dosyayı ekrana basmadan hatayı arayabilirsin.",
+      "verification": "wc ile günlük boyutunu satır cinsinden ölçtün."
+    },
+    {
+      "question": "grep ile ERROR içeren satırları numaralarıyla getir.",
+      "acceptedCommands": ["grep -n ERROR logs/batch.log", "grep -n 'ERROR' logs/batch.log", "grep -n ERROR ./logs/batch.log", "grep -nF ERROR logs/batch.log"],
+      "expectedOutput": "118:09:41:25 ERROR row=846 invalid date",
+      "hint": "-n numarayı ekler. Ardından ERROR ve dosya yolunu yaz.",
+      "explanation": "118 günlük satırıdır. Uygulama ayrıca girdi verisinin sıra numarasını row alanına yazmış.",
+      "verification": "grep -n ile hatanın dosyada geçtiği yeri buldun."
+    },
+    {
+      "type": "answer",
+      "question": "Veri ekibinin düzeltmesi gereken girdi satırı kaç?",
+      "acceptedCommands": ["846", "row=846"],
+      "hint": "ERROR sonrasındaki row alanına bak.",
+      "explanation": "846 numaralı kayıttaki tarih geçersiz. Bu hata aktarımın tamamının durduğunu tek başına göstermez."
+    },
+    {
+      "question": "İşin sonucunu görmek için günlüğün son iki satırını getir.",
+      "acceptedCommands": ["tail -n 2 logs/batch.log", "tail -2 logs/batch.log", "tail -n2 logs/batch.log", "tail -n 2 ./logs/batch.log"],
+      "expectedOutput": "09:41:26 INFO accepted=899 rejected=1\n09:41:26 INFO batch=17 status=partial",
+      "hint": "tail ile -n 2 ve günlük yolunu kullan.",
+      "explanation": "899 kayıt kabul edilmiş. Tüm aktarımı tekrarlamak mükerrer kayıt oluşturabilir. Yalnız reddedilen satırın tekrar işlenmesini planla.",
+      "verification": "tail ile kısmi başarıyı ve reddedilen kayıt sayısını belirledin."
+    }
+  ],
+  "verification": "sed -n '118,120p' logs/batch.log ile hatayı ve kapanış özetini birlikte kontrol et. Düzeltmeden sonra girdi ve kabul sayılarının eşleşmesini ara.",
+  "quiz": {
+    "question": "Günlük yeniden adlandırılıp aynı yolda yenisi açılıyorsa hangisi dosya adını izlemeye devam eder?",
+    "choices": ["head -n 1", "tail -n 10", "tail -F"],
+    "correct": 2,
+    "explanation": "GNU tail -F dosya adını takip eder ve dosya geçici olarak kaybolduğunda tekrar açmayı dener."
+  }
+}

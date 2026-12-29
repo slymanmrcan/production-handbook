@@ -1,0 +1,65 @@
+{
+  "id": "bash-preflight",
+  "title": "Bir Bash betiğini çalıştırmadan denetleme",
+  "description": "Satır sayan count.sh betiği boşluklu bir yol aldığında hata veriyor. Orijinal dosya ve inceleme için gönderilmiş count-fixed.sh aynı dizinde. İkisini çalıştırmadan sorunu doğrula.",
+  "category": "Otomasyon",
+  "difficulty": "Orta",
+  "directory": "/srv/review",
+  "relatedGuide": ["scripts/bash-guide", "scripts/conventions", "scripts/safety", "scripts"],
+  "steps": [
+    {
+      "question": "count.sh betiğinin ilk dört satırını oku.",
+      "acceptedCommands": ["head -n 4 count.sh", "head -4 count.sh", "sed -n '1,4p' count.sh"],
+      "expectedOutput": "#!/usr/bin/env bash\nset -Eeuo pipefail\ninput=$1\nwc -l < $input",
+      "hint": "head komutunda satır sayısını -n ile ver.",
+      "explanation": "Betik ilk argümanı input değişkenine alıyor. Son satır girdiyi bir dosyadan yönlendiriyor.",
+      "verification": "Yorumlayıcıyı, hata seçeneklerini ve dosya yolunun kullanımını okudun."
+    },
+    {
+      "question": "Bash sözdizimini çalıştırmadan sınayıp başarıda echo OK yazdır.",
+      "acceptedCommands": ["bash -n count.sh && echo OK", "bash -n ./count.sh && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "bash -n ile dosyayı ver ve && echo OK ekle.",
+      "explanation": "Bash kodu ayrıştırabildi. Değişkenlerin gerçek değerleriyle nasıl davranacağını bu test göstermez.",
+      "verification": "Sözdizimi denetimini çalışma zamanı testinden ayırdın."
+    },
+    {
+      "question": "ShellCheck ile count.sh betiğini gcc çıktı biçiminde incele.",
+      "acceptedCommands": ["shellcheck -f gcc count.sh", "shellcheck --format=gcc count.sh", "shellcheck --format gcc count.sh"],
+      "expectedOutput": "count.sh:4:9: note: Double quote to prevent globbing and word splitting. [SC2086]",
+      "hint": "shellcheck -f gcc ardından dosyanın adını yaz.",
+      "explanation": "Uyarı, dosya yolunu tırnaksız genişleten dördüncü satıra işaret ediyor.",
+      "verification": "ShellCheck uyarısını ilgili değişkenle eşleştirdin."
+    },
+    {
+      "type": "answer",
+      "question": "Yönlendirmenin sağındaki değişkeni boşluklu yollar için nasıl yazmalısın? Yalnızca tırnaklı değişkeni yaz.",
+      "acceptedCommands": ["\"$input\""],
+      "hint": "Dolar işaretiyle başlayan input ifadesini çift tırnağa al.",
+      "explanation": "Çift tırnak değişkeni genişletir ve değerin tek yol olarak kalmasını sağlar. Tek tırnak değişkenin adını olduğu gibi bırakır."
+    },
+    {
+      "question": "count-fixed.sh dosyasının yalnızca dördüncü satırını sed ile göster.",
+      "acceptedCommands": ["sed -n '4p' count-fixed.sh", "sed -n 4p count-fixed.sh"],
+      "expectedOutput": "wc -l < \"$input\"",
+      "hint": "sed -n ile varsayılan yazdırmayı kapat ve '4p' kullan.",
+      "explanation": "Aday sürüm yönlendirmedeki dosya adını doğru biçimde tırnaklamış.",
+      "verification": "Önerilen düzeltmeyi kaynakta gördün."
+    },
+    {
+      "question": "Düzeltilmiş betikte önce Bash sözdizimini sonra ShellCheck sonucunu denetle. İkisi de geçerse echo OK yazdır.",
+      "acceptedCommands": ["bash -n count-fixed.sh && shellcheck count-fixed.sh && echo OK", "bash -n count-fixed.sh && shellcheck -f gcc count-fixed.sh && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "bash -n ve shellcheck komutlarının her birine count-fixed.sh ver. Adımları && ile bağla.",
+      "explanation": "Aday iki denetimi de geçti. Test sunucusunda boşluklu dosya yolu ve eksik argüman durumlarını ayrıca sına.",
+      "verification": "Adayı iki farklı statik kontrolden geçirdin."
+    }
+  ],
+  "verification": "İzole denemede bilinen üç satırlık 'mayıs raporu.csv' ile bash count-fixed.sh 'mayıs raporu.csv' komutunun 3 döndürdüğünü, eksik girdiyle sıfırdan farklı kod verdiğini kontrol et.",
+  "quiz": {
+    "question": "set -Eeuo pipefail içindeki hangi seçenek tanımsız değişkeni hata sayar?",
+    "choices": ["-E", "-u", "pipefail"],
+    "correct": 1,
+    "explanation": "-u tanımsız değişken kullanımını yakalar. pipefail boru hattındaki başarısız komutların sonuç durumuna yansımasını sağlar."
+  }
+}

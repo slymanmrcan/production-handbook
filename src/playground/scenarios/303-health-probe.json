@@ -1,0 +1,56 @@
+{
+  "id": "docker-health-probe",
+  "title": "Sağlık kontrolünün hangi yolu çağırdığını bul",
+  "description": "billing konteyneri çalışıyor ve yeni /ready yolu yanıt veriyor. Docker hâlâ sağlıksız bildiriyor. Kontrol komutunu konteynerin kendi ağında sınayacaksın.",
+  "category": "Docker",
+  "difficulty": "Orta",
+  "relatedGuide": ["how-to/docker-compose", "how-to/dockerfile-doc", "checklists/app-launch"],
+  "steps": [
+    {
+      "question": "inspect ile billing için sağlık durumunu ve art arda hata sayısını yan yana getir.",
+      "acceptedCommands": ["docker inspect -f '{{.State.Health.Status}} {{.State.Health.FailingStreak}}' billing", "docker inspect --format '{{.State.Health.Status}} {{.State.Health.FailingStreak}}' billing"],
+      "expectedOutput": "unhealthy 6",
+      "hint": "-f şablonunda .State.Health.Status ve .State.Health.FailingStreak alanlarını ayrı çift süslü parantezlere al.",
+      "explanation": "Süreç çalışsa bile son altı sağlık denemesi başarısız olmuş.",
+      "verification": "Sağlık durumunu art arda hata sayısıyla okudun."
+    },
+    {
+      "question": "Yapılandırılmış kontrol komutunu inspect ile JSON olarak göster.",
+      "acceptedCommands": ["docker inspect -f '{{json .Config.Healthcheck.Test}}' billing", "docker inspect --format '{{json .Config.Healthcheck.Test}}' billing"],
+      "expectedOutput": "[\"CMD\",\"curl\",\"-fsS\",\"http://127.0.0.1:8080/health\"]",
+      "hint": "Şablonda json .Config.Healthcheck.Test kullan.",
+      "explanation": "CMD sonrasındaki dizi, konteyner içinde doğrudan çalıştırılacak programı ve argümanları verir.",
+      "verification": "Yapılandırılmış sağlık komutunu çıkardın."
+    },
+    {
+      "question": "Gördüğün curl komutunu docker exec ile billing içinde aynen dene.",
+      "acceptedCommands": ["docker exec billing curl -fsS http://127.0.0.1:8080/health", "docker container exec billing curl -fsS http://127.0.0.1:8080/health"],
+      "expectedOutput": "curl: (22) The requested URL returned error: 404",
+      "hint": "docker exec billing sonrasında CMD hariç dizi elemanlarını boşlukla ayır.",
+      "explanation": "İstek HTTP yanıtı alıyor. curl -f bu 404 yanıtını başarısız sayıyor.",
+      "verification": "Denetimi aynı ağ alanından tekrarladın."
+    },
+    {
+      "type": "answer",
+      "question": "Sunucunun döndürdüğü HTTP kodu nedir?",
+      "acceptedCommands": ["404", "HTTP 404"],
+      "hint": "22 curl çıkış kodudur. Satırın sonuna bak.",
+      "explanation": "404 hedef yolun bulunamadığına işaret ediyor. Aynı portta yeni yolu dene."
+    },
+    {
+      "question": "Konteyner içinden yeni /ready yolunu aynı curl seçenekleriyle doğrula.",
+      "acceptedCommands": ["docker exec billing curl -fsS http://127.0.0.1:8080/ready", "docker exec billing curl -sSf http://127.0.0.1:8080/ready"],
+      "expectedOutput": "{\"status\":\"ready\"}",
+      "hint": "Önceki çağrıda sadece /health bölümünü /ready yap.",
+      "explanation": "Uygulama yeni yolu sunuyor. Dağıtım tanımındaki kontrolü güncelle ve yeni konteynerde tekrar ölç.",
+      "verification": "Yeni yolun aynı konteynerde yanıt verdiğini doğruladın."
+    }
+  ],
+  "verification": "Güncel dağıtımda docker inspect -f '{{.State.Health.Status}}' billing ile healthy sonucunu ve dışarıdan uygulama akışını doğrula.",
+  "quiz": {
+    "question": "Konteynerdeki curl için 127.0.0.1 nereye gider?",
+    "choices": ["Docker sunucusuna", "Aynı ağ alanındaki yerel arayüze", "Varsayılan ağ geçidine"],
+    "correct": 1,
+    "explanation": "Bu özel bridge ağında konteynerin kendi loopback arayüzü kullanılır."
+  }
+}

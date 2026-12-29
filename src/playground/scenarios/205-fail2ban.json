@@ -1,0 +1,64 @@
+{
+  "id": "fail2ban-jail",
+  "title": "Fail2ban SSH engelini doğrulama",
+  "description": "SSH artık 2222 portunda. Mevcut bir engelin doğru porta uygulandığını kontrol et. Yeni oturum denemesi üretmeden çalışan jail ve iptables kayıtlarını kullan.",
+  "category": "Güvenlik",
+  "difficulty": "Orta",
+  "relatedGuide": ["security/fail2ban", "security/ssh", "security"],
+  "steps": [
+    {
+      "question": "Fail2ban yapılandırmasını yeniden yüklemeden test et.",
+      "acceptedCommands": ["sudo fail2ban-client -t", "sudo fail2ban-client --test"],
+      "expectedOutput": "OK: configuration test is successful",
+      "hint": "sudo fail2ban-client ile küçük -t kullan.",
+      "explanation": "Dosyalar testten geçti. Şimdi çalışan sürecin hangi kuralları kullandığına bak.",
+      "verification": "Yapılandırma testini hizmeti kesmeden yaptın."
+    },
+    {
+      "question": "sshd jail için izin verilen hata sayısını get ile oku.",
+      "acceptedCommands": ["sudo fail2ban-client get sshd maxretry"],
+      "expectedOutput": "5",
+      "hint": "sudo fail2ban-client get sshd sonrasında maxretry değerini sorgula.",
+      "explanation": "Bir kaynak için eşik beş eşleşme. Sayımın hangi aralıkta yapıldığını da öğren.",
+      "verification": "Çalışan SSH korumasının hata eşiğini buldun."
+    },
+    {
+      "question": "Aynı jail için findtime değerini getir.",
+      "acceptedCommands": ["sudo fail2ban-client get sshd findtime"],
+      "expectedOutput": "600",
+      "hint": "Önceki get sorgusunda son alanı findtime yap.",
+      "explanation": "Son 600 saniye içindeki eşleşmeler sayılır. Engelin süresini başka bir ayar belirler.",
+      "verification": "Hata sayım penceresini belirledin."
+    },
+    {
+      "question": "Yalnızca sshd jail durumunu ve engel listesini göster.",
+      "acceptedCommands": ["sudo fail2ban-client status sshd"],
+      "expectedOutput": "Status for the jail: sshd\n|- Filter\n|  |- Currently failed: 0\n|  |- Total failed: 10\n|  \u0060- Journal matches: _SYSTEMD_UNIT=ssh.service + _COMM=sshd\n\u0060- Actions\n   |- Currently banned: 1\n   |- Total banned: 2\n   \u0060- Banned IP list: 198.51.100.23",
+      "hint": "sudo fail2ban-client status sonuna jail adını ekle.",
+      "explanation": "Toplam engel sayısıyla şu an geçerli engeller farklı olabilir.",
+      "verification": "Güncel engel listesini geçmiş toplamdan ayırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Şu anda kaç IP engelli?",
+      "acceptedCommands": ["1", "bir", "1 IP"],
+      "hint": "Currently banned satırına bak.",
+      "explanation": "Şu anda yalnızca 198.51.100.23 engelli. Bu kararın güvenlik duvarına yansımasını kontrol et."
+    },
+    {
+      "question": "iptables kurallarında f2b-sshd zincirine ait satırları süz.",
+      "acceptedCommands": ["sudo iptables -S | grep f2b-sshd", "sudo iptables -S | grep -F f2b-sshd"],
+      "expectedOutput": "-N f2b-sshd\n-A INPUT -p tcp -m multiport --dports 2222 -j f2b-sshd\n-A f2b-sshd -s 198.51.100.23/32 -j REJECT --reject-with icmp-port-unreachable\n-A f2b-sshd -j RETURN",
+      "hint": "sudo iptables -S çıktısını zincir adına göre grep ile süz.",
+      "explanation": "INPUT kuralı TCP 2222 trafiğini zincire gönderiyor. REJECT satırı jail kaydındaki IP ile eşleşiyor.",
+      "verification": "Engellenen kaynak ve SSH portunu güvenlik duvarıyla eşleştirdin."
+    }
+  ],
+  "verification": "sudo fail2ban-client get sshd bantime ile engel süresini öğren. Süre sonunda sudo fail2ban-client status sshd ile iptables kayıtlarını yeniden karşılaştır.",
+  "quiz": {
+    "question": "Bir engelin ne kadar süreceğini hangi ayar belirler?",
+    "choices": ["findtime", "bantime", "maxretry"],
+    "correct": 1,
+    "explanation": "bantime engel süresidir. findtime hata sayım aralığını, maxretry ise eşiği belirler."
+  }
+}

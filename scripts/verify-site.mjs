@@ -12,18 +12,22 @@ async function listFiles(dir) {
 function readPage(html) {
   const ids = new Set();
   const links = new Set();
+  const lessons = new Set();
   let canonical;
 
   function walk(node) {
     const attributes = Object.fromEntries((node.attrs ?? []).map(({ name, value }) => [name, value]));
     if (attributes.id) ids.add(attributes.id);
+    if (attributes.id === 'playground') {
+      for (const id of JSON.parse(attributes['data-related'] ?? '[]')) lessons.add(id);
+    }
     if (node.tagName === 'a' && attributes.href) links.add(attributes.href);
     if (node.tagName === 'link' && attributes.rel === 'canonical') canonical = attributes.href;
     for (const child of node.childNodes ?? []) walk(child);
   }
 
   walk(parse(html));
-  return { canonical, ids, links };
+  return { canonical, ids, links, lessons };
 }
 
 function collectSlugs(items) {
@@ -38,6 +42,8 @@ for (const file of files) {
 
 const home = new URL(pages.get('index.html').canonical);
 const navigation = new Set(collectSlugs(sections));
+const guides = [...navigation].filter((slug) => slug !== 'index' && slug !== 'android' && !slug.startsWith('android/'));
+const covered = new Set();
 const errors = [];
 let checked = 0;
 
@@ -46,12 +52,17 @@ for (const id of ['playground', 'overall', 'resume']) {
 }
 for (const file of await listFiles('src/playground/scenarios')) {
   if (!file.endsWith('.json')) continue;
-  const { relatedGuide } = JSON.parse(await readFile(join('src/playground/scenarios', file), 'utf8'));
+  const { id, relatedGuide } = JSON.parse(await readFile(join('src/playground/scenarios', file), 'utf8'));
   for (const slug of [relatedGuide].flat()) {
-    if (!pages.get(`${slug}/index.html`)?.ids.has('playground')) {
-      errors.push(`${file}: missing guide or playground on ${slug}`);
+    if (!guides.includes(slug) || !pages.get(`${slug}/index.html`)?.lessons.has(id)) {
+      errors.push(`${file}: missing guide or scenario ${id} on ${slug}`);
+    } else {
+      covered.add(slug);
     }
   }
+}
+for (const slug of guides) {
+  if (!covered.has(slug)) errors.push(`${slug}: no related Playground scenario`);
 }
 
 for (const file of await listFiles('docs')) {
@@ -93,5 +104,6 @@ if (errors.length) {
   console.error(errors.join('\n'));
   process.exitCode = 1;
 } else {
+  console.log(`Verified Playground coverage for ${covered.size}/${guides.length} guides.`);
   console.log(`Verified ${checked} internal links and fragments across ${pages.size} HTML pages.`);
 }

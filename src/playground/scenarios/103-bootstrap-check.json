@@ -1,0 +1,56 @@
+{
+  "id": "bootstrap-handover",
+  "title": "Bootstrap sonrası erişimi teslim alma",
+  "description": "web-01 kurulumunda NEW_USER=ops seçildi. Sağlayıcı konsolundasın. Kurulum günlüğündeki bir uyarının yeni SSH oturumunu engelleyip engellemeyeceğini araştır.",
+  "category": "Linux",
+  "difficulty": "Orta",
+  "relatedGuide": ["scripts/library/bootstrap", "checklists/server-first-setup", "how-to/user-management", "getting-started/roadmap"],
+  "steps": [
+    {
+      "question": "grep ile /var/log/server-setup.log içinde 'uyari:' metnini içeren satırları getir.",
+      "acceptedCommands": ["sudo grep 'uyari:' /var/log/server-setup.log", "sudo grep -F 'uyari:' /var/log/server-setup.log", "sudo grep uyari: /var/log/server-setup.log"],
+      "expectedOutput": "[bootstrap] uyari: /root/.ssh/authorized_keys bulunamadi; anahtar girisi elle eklenmeli",
+      "hint": "sudo grep ile önce deseni sonra günlük yolunu yaz.",
+      "explanation": "Betik başlangıç anahtarlarını kopyalayamamış. Hedef hesabın dosyasını içeriğe bakmadan incele.",
+      "verification": "Kurulum günlüğünde anahtar aktarımı uyarısını yakaladın."
+    },
+    {
+      "question": "stat ile ~/.ssh/authorized_keys için sahip, sayısal izin ve bayt boyutunu bu sırada yazdır.",
+      "acceptedCommands": ["stat -c '%U %a %s' ~/.ssh/authorized_keys", "stat -c \"%U %a %s\" ~/.ssh/authorized_keys", "stat -c '%U %a %s' /home/ops/.ssh/authorized_keys"],
+      "expectedOutput": "ops 600 0",
+      "hint": "stat -c biçiminde %U sahip, %a izin, %s boyuttur.",
+      "explanation": "Sahip ve izin doğru görünüyor. Son alan dosyanın boş olduğunu gösteriyor.",
+      "verification": "Anahtar dosyasının boyutunu ve izinlerini içerik açmadan ölçtün."
+    },
+    {
+      "question": "SSH yapılandırmasını test et. Başarılıysa echo OK yazdır.",
+      "acceptedCommands": ["sudo sshd -t && echo OK", "sudo /usr/sbin/sshd -t && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "sshd küçük -t ile yapılandırmayı denetler. Başarılı komutları && ile bağla.",
+      "explanation": "Sözdizimi denetimi kullanıcıya ait bir anahtarın kayıtlı olup olmadığını sınamaz.",
+      "verification": "sshd yapılandırmasını servise müdahale etmeden sınadın."
+    },
+    {
+      "question": "sshd -T çıktısında yalnızca passwordauthentication satırını göster.",
+      "acceptedCommands": ["sudo sshd -T | grep '^passwordauthentication '", "sudo sshd -T | grep passwordauthentication", "sudo sshd -T | grep '^passwordauthentication'"],
+      "expectedOutput": "passwordauthentication no",
+      "hint": "Büyük -T ile etkin ayarları al ve grep ile anahtar adına göre süz.",
+      "explanation": "Parola girişi kapalı. Bu makinede başka anahtar kaynağı veya sertifika tabanlı giriş tanımlanmamış.",
+      "verification": "Parola girişinin kapalı olduğunu belirledin."
+    },
+    {
+      "type": "answer",
+      "question": "Konsolu kapatmadan önce ops hesabına onaylı açık anahtarı hangi dosyada tanımlamalısın? Yolu yaz.",
+      "acceptedCommands": ["/home/ops/.ssh/authorized_keys", "~/.ssh/authorized_keys", ".ssh/authorized_keys"],
+      "hint": "Boyutunu ölçtüğün dosyayı düşün. Root hesabına ait yolu kullanma.",
+      "explanation": "Boş dosya bir anahtarı yetkilendiremez. Kimliği doğrulanmış açık anahtarı ekleyip ikinci oturumda erişimi sınayana kadar konsolu koru."
+    }
+  ],
+  "verification": "Düzeltmeden sonra test -s ~/.ssh/authorized_keys && echo OK ile dosyanın dolu olduğunu kontrol et. Konsolu açık tutup ikinci oturumda anahtarlı girişi ve sudo -v sonucunu doğrula.",
+  "quiz": {
+    "question": "Hesabın sudo grubunda olması neyi kanıtlar?",
+    "choices": ["Yalnızca grup üyeliğini", "Anahtarın doğru yüklendiğini", "SSH portunun erişilebilir olduğunu"],
+    "correct": 0,
+    "explanation": "Grup üyeliği, sudo politikası ve uzaktan kimlik doğrulama birbirinden ayrı sınanır."
+  }
+}

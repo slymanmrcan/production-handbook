@@ -1,0 +1,58 @@
+{
+  "id": "health-check-exit",
+  "title": "Sağlık betiğinin çıkış kodunu yorumlama",
+  "description": "Gece denetimi başarısız görünüyor ancak uygulama yanıt veriyor. İncelenmiş health-check.sh betiğini varsayılan eşikleriyle çalıştır ve uyarının kaynağını bağımsız bir ölçümle doğrula.",
+  "category": "İzleme",
+  "difficulty": "Başlangıç",
+  "directory": "/usr/local/bin",
+  "relatedGuide": ["scripts/library/health-check", "how-to/monitoring", "scripts/execution", "troubleshooting/cheat-sheet"],
+  "steps": [
+    {
+      "question": "Bulunduğun dizindeki health-check.sh betiğini çalıştır.",
+      "acceptedCommands": ["./health-check.sh", "/usr/local/bin/health-check.sh", "bash health-check.sh"],
+      "expectedOutput": "🔎 Health check started: 2026-05-12 04:00:00\n[OK]   Load average: 0.85 (limit: 3.00)\n[OK]   Memory usage: 63%\n[WARN] Disk usage on /: 87%\n[OK]   Inode usage on /: 21%\n[OK]   Swap usage: 0 KiB of 2097148 KiB\n[OK]   Service SSH: active (ssh.service)\n[OK]   Service Docker: active (docker.service)\n[OK]   Service Nginx: active (nginx.service)\n[OK]   Port 80: listening\n[OK]   Port 443: listening\n⚠️ Health check completed with warnings.",
+      "hint": "Geçerli dizindeki betiğin önüne ./ koy.",
+      "explanation": "Servis ve port kontrolleri geçmesine rağmen kök dosya sistemi uyarı üretti.",
+      "verification": "Betik çıktısında uyarıyı diğer kontrollerden ayırdın."
+    },
+    {
+      "question": "Başka işlem yapmadan son komutun çıkış kodunu echo ile göster.",
+      "acceptedCommands": ["echo $?", "echo \"$?\""],
+      "expectedOutput": "1",
+      "hint": "Önceki komutun çıkış durumunu $? tutar.",
+      "explanation": "Bu betik bir veya daha fazla uyarıda 1 döndürüyor. Zamanlayıcı bu değeri başarısız iş olarak kaydedebilir.",
+      "verification": "Otomasyonun gördüğü çıkış durumunu okudun."
+    },
+    {
+      "question": "Betikte DISK_WARN_PERCENT ile başlayan ayar satırını grep ile bul.",
+      "acceptedCommands": ["grep '^DISK_WARN_PERCENT' health-check.sh", "grep '^DISK_WARN_PERCENT=' ./health-check.sh"],
+      "expectedOutput": "DISK_WARN_PERCENT=\"${DISK_WARN_PERCENT:-85}\"",
+      "hint": "Satır başlangıcını ^ ile belirt ve deseni tek tırnağa al.",
+      "explanation": "Ortamda başka değer belirtilmediyse eşik %85. Kullanım bu değere ulaştığında uyarı başlar.",
+      "verification": "Varsayılan disk alarm eşiğini koddan okudun."
+    },
+    {
+      "type": "answer",
+      "question": "Ölçülen disk kullanımı eşiğin kaç yüzde puan üzerinde?",
+      "acceptedCommands": ["2", "2 puan", "iki"],
+      "hint": "WARN satırındaki orandan varsayılan eşiği çıkar.",
+      "explanation": "87 ile 85 arasındaki fark iki yüzde puanı. Kalan kapasiteyi görmek için disk ölçümünü tekrarla."
+    },
+    {
+      "question": "Kök dosya sisteminin bayt kapasitesini insan tarafından okunabilir birimlerle df üzerinden kontrol et.",
+      "acceptedCommands": ["df -h /", "df --human-readable /"],
+      "table": true,
+      "expectedOutput": "Filesystem      Size  Used Avail Use% Mounted on\n/dev/vda2        50G   41G  6.5G  87% /",
+      "hint": "df -h sonrasında / yolunu kullan.",
+      "explanation": "Kalan 6,5 GiB alan için büyüme hızına göre bakım planla. Servisin kendisini de ayrı bir HTTP sorgusuyla doğrula.",
+      "verification": "Disk uyarısını ikinci bir ölçümle doğruladın."
+    }
+  ],
+  "verification": "Kapasite düzenlemesinden sonra df -h / ile kullanımı kontrol et. /usr/local/bin/health-check.sh sonrasında echo $? sonucu tüm kontroller geçtiğinde 0 olmalı.",
+  "quiz": {
+    "question": "Betik başarıyla döndüğünde hangi risk devam edebilir?",
+    "choices": ["80 portu kontrol edilmemiştir", "HTTP uç noktası 500 hatası veriyor olabilir", "Betiğin hiçbir servisi kontrol etmemesi"],
+    "correct": 1,
+    "explanation": "Portun dinlemesi işlevsel bir HTTP yanıtını garanti etmez. Ayrı bir uygulama testi gerekir."
+  }
+}

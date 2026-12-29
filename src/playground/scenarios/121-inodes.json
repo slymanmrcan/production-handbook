@@ -1,0 +1,58 @@
+{
+  "id": "inode-exhaustion",
+  "title": "Boş alana rağmen dosya oluşturulamıyor",
+  "description": "Önizleme işçisi /srv/previews altında küçük dosyalar üretirken No space left on device hatası aldı. Yeni işler bekletiliyor. Silme yapmadan sorunun kaynağını bul.",
+  "category": "Disk yönetimi",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["runbooks/inode-full", "runbooks/disk-full", "reference/commands/disk", "troubleshooting/common-issues"],
+  "steps": [
+    {
+      "question": "df ile /srv/previews altında ne kadar alan kaldığını okunur birimlerle göster.",
+      "acceptedCommands": ["df -h /srv/previews", "df --human-readable /srv/previews"],
+      "table": true,
+      "expectedOutput": "Filesystem      Size  Used Avail Use% Mounted on\n/dev/vdc1        16G  4.2G   11G  28% /srv/previews",
+      "hint": "df komutuna -h ve hedef dizini ekle.",
+      "explanation": "11 GiB kullanılabilir alan görünüyor. Her yeni dosya için dosya sisteminde bir inode da gerekir.",
+      "verification": "Blok kapasitesinin tükenmediğini gördün."
+    },
+    {
+      "question": "Aynı dizin için df ile inode sayısını ve doluluk oranını kontrol et.",
+      "acceptedCommands": ["df -i /srv/previews", "df --inodes /srv/previews"],
+      "table": true,
+      "expectedOutput": "Filesystem      Inodes   IUsed IFree IUse% Mounted on\n/dev/vdc1      1048576 1048576     0  100% /srv/previews",
+      "hint": "Boyut seçeneği yerine -i kullan.",
+      "explanation": "IFree sıfır. Yeni bir dosya açma girişimi, boş bloklar olsa bile başarısız olabilir.",
+      "verification": "Dosya oluşturma hatasını inode tükenmesine bağladın."
+    },
+    {
+      "question": "du ile aynı dosya sisteminde bir seviye aşağıya kadar inode sayılarını bul ve sayısal olarak artan sırada göster.",
+      "acceptedCommands": ["sudo du --inodes -xd1 /srv/previews | sort -n", "sudo du -x --inodes -d 1 /srv/previews | sort -n", "sudo du --inodes -x --max-depth=1 /srv/previews | sort -n"],
+      "expectedOutput": "1\t/srv/previews/lost+found\n1540\t/srv/previews/ready\n1047024\t/srv/previews/pending\n1048566\t/srv/previews",
+      "hint": "sudo du --inodes ile -x ve -d1 kullan. Sayıları | sort -n ile sırala.",
+      "explanation": "Son satır ağacın toplamı. Ayrıcalıklı sistem inode’ları gibi dizin taramasında görünmeyen kayıtlar nedeniyle df ile du sayıları farklı olabilir.",
+      "verification": "Dizin başına inode dağılımını ölçtün."
+    },
+    {
+      "type": "answer",
+      "question": "En çok inode kullanan alt dizinin tam yolu nedir?",
+      "acceptedCommands": ["/srv/previews/pending", "/srv/previews/pending/"],
+      "hint": "Ağacın toplamını atla, kalan en yüksek değeri seç.",
+      "explanation": "pending altında bir milyondan fazla kayıt var. İşlerin hâlâ kuyrukta olup olmadığını kontrol etmeden temizlik yapma."
+    },
+    {
+      "question": "pending içinde son bir saatte değişen normal dosyaları say. find ile başka bölüme geçme, dosya başına tek nokta yazdır ve wc ile baytları say.",
+      "acceptedCommands": ["sudo find /srv/previews/pending -xdev -type f -mmin -60 -printf . | wc -c", "sudo find /srv/previews/pending -xdev -type f -mmin -60 -printf '.' | wc -c"],
+      "expectedOutput": "986140",
+      "hint": "find için -xdev -type f -mmin -60 kullan. Sonuna -printf . | wc -c ekle.",
+      "explanation": "986.140 dosya yakın zamanda değişmiş. Her dosya için tek bayt saymak, adında satır sonu bulunan dosyaları da doğru sayar. Değişim zamanı oluşturulma zamanını kanıtlamaz.",
+      "verification": "Dosya adlarını listelemeden son saatteki hareketi ölçtün."
+    }
+  ],
+  "verification": "İş sahibiyle birikimi giderdikten sonra df -i /srv/previews ile IFree değerinin arttığını, journalctl -u preview-worker -n 20 ile yeni yazma hatası olmadığını ve kuyruğun azaldığını doğrula.",
+  "quiz": {
+    "question": "Dolu bir dosyayı sıfır bayta kısaltmak neden bu sorunu çözmeyebilir?",
+    "choices": ["Kısaltma her zaman yeni bir bölüm oluşturur", "Boş dosyaların hepsi RAM’de tutulur", "Dosya varlığını sürdürür ve inode kullanır"],
+    "correct": 2,
+    "explanation": "İçeriği küçültmek veri bloklarını serbest bırakabilir. Dosya kaydı kaldığı sürece inode kullanımda kalır."
+  }
+}

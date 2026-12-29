@@ -1,0 +1,56 @@
+{
+  "id": "dotnet-runtime",
+  "title": ".NET API’yi konteynere girmeden doğrula",
+  "description": "Orders.Api, kabuk içermeyen .NET 8 chiseled imajına taşındı. Docker Engine 28 üzerinde çalışan orders-api için Kestrel portunu, çalışma koşullarını ve sağlık yanıtını host üzerinden doğrula.",
+  "category": "Uygulama yayını",
+  "difficulty": "Orta",
+  "relatedGuide": ["recipes/dotnet", "file-templates/dotnet-backend", "ai-dev/app-contracts", "recipes"],
+  "steps": [
+    {
+      "question": "docker inspect ile orders-api giriş komutunu JSON olarak, ardından kullanıcıyı ve salt okunur kök dosya sistemi bayrağını tek satırda göster.",
+      "acceptedCommands": ["docker inspect -f '{{json .Config.Entrypoint}} {{.Config.User}} {{.HostConfig.ReadonlyRootfs}}' orders-api", "docker inspect orders-api --format '{{json .Config.Entrypoint}} {{.Config.User}} {{.HostConfig.ReadonlyRootfs}}'"],
+      "expectedOutput": "[\"dotnet\",\"Orders.Api.dll\"] 1654 true",
+      "hint": "Şablonda json .Config.Entrypoint, .Config.User ve .HostConfig.ReadonlyRootfs ifadelerini ayrı çift süslü parantezlere yaz.",
+      "explanation": "Yayımlanmış DLL doğrudan dotnet ile başlıyor. Başlangıç kullanıcısı UID 1654, kök dosya sistemi salt okunur.",
+      "verification": "Çalıştırılan DLL’i ve konteynerin yetki sınırını gördün."
+    },
+    {
+      "question": "docker logs çıktısında sadece 'Now listening on' ve 'Hosting environment' satırlarını getir.",
+      "acceptedCommands": ["docker logs orders-api 2>&1 | grep -E 'Now listening on|Hosting environment'", "docker logs orders-api 2>&1 | grep -E 'Hosting environment|Now listening on'"],
+      "expectedOutput": "      Now listening on: http://[::]:8080\n      Hosting environment: Production",
+      "hint": "docker logs orders-api 2>&1 çıktısını grep -E ile süz. İki ifadeyi | ile ayır.",
+      "explanation": "Kestrel Production ortamında konteynerin 8080 portunda dinliyor. Hosttaki erişim adresi farklı olabilir.",
+      "verification": "Kestrel’in açılışta duyurduğu portu ve ortamı belirledin."
+    },
+    {
+      "question": "Kestrel’in TCP portunun host tarafındaki eşlemesini docker port ile öğren.",
+      "acceptedCommands": ["docker port orders-api 8080", "docker port orders-api 8080/tcp"],
+      "expectedOutput": "127.0.0.1:4200",
+      "hint": "docker port komutuna konteyner adını ve logdaki portu ver.",
+      "explanation": "Docker portu yalnızca hostun loopback adresine yayımlamış.",
+      "verification": "İç port ile host portunu eşleştirdin."
+    },
+    {
+      "type": "answer",
+      "question": "Host üzerinde çalışan Nginx için proxy_pass hedefini şema, IP ve portla yaz.",
+      "acceptedCommands": ["http://127.0.0.1:4200", "http://127.0.0.1:4200/"],
+      "hint": "HTTPS edge proxy’de sonlanıyor. Docker’ın host eşlemesini HTTP ile kullan.",
+      "explanation": "Host Nginx, 127.0.0.1:4200 üzerinden konteynerin 8080 portuna ulaşır."
+    },
+    {
+      "question": "Konteynere araç kurmadan host üzerinden /healthz gövdesini getir.",
+      "acceptedCommands": ["curl -fsS http://127.0.0.1:4200/healthz", "curl -sSf http://127.0.0.1:4200/healthz"],
+      "expectedOutput": "Healthy",
+      "hint": "curl -fsS ile önceki yanıttaki adrese /healthz ekle.",
+      "explanation": "ASP.NET Core sağlık kontrolü yanıt verdi. Uygulamanın trafik almaya hazır olması için bağımlılık kontrolleri de geçmeli.",
+      "verification": "Minimal imajı değiştirmeden uygulamayı sınadın."
+    }
+  ],
+  "verification": "docker inspect -f '{{.State.Health.Status}}' orders-api ile konteynerin healthy olduğunu ve curl -fsS https://orders.example.com/healthz ile proxy üzerinden Healthy döndüğünü doğrula.",
+  "quiz": {
+    "question": "Kabuk içermeyen bu imajda hangi Docker sağlık kontrolü uygulanabilir?",
+    "choices": ["CMD-SHELL ile bir kabuk komutu", "CMD ile imaja dahil edilmiş bağımsız bir kontrol programı", "Her kontrolde paket yöneticisiyle curl kurmak"],
+    "correct": 1,
+    "explanation": "Doğrudan çalıştırılabilen bir kontrol programı, kabuk veya paket yöneticisi gerektirmez."
+  }
+}

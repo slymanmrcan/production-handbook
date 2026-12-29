@@ -1,0 +1,57 @@
+{
+  "id": "grafana-datasource",
+  "title": "Grafana panelinde boş grafiklerin kaynağını bulma",
+  "description": "Grafana açılıyor ancak bütün Prometheus panelleri boş. İki servis aynı özel Compose ağında. Grafana'nın host portu 3001. jq kurulu. Kimlik bilgilerini yazdırmadan veri kaynağı tanımını denetle.",
+  "category": "İzleme",
+  "difficulty": "Orta",
+  "directory": "/opt/monitoring",
+  "relatedGuide": ["file-templates/monitoring-stack", "how-to/monitoring-stack", "how-to/docker-compose"],
+  "steps": [
+    {
+      "question": "docker compose port ile grafana servisinin 3000 numaralı iç portunun host karşılığını bul.",
+      "acceptedCommands": ["docker compose port grafana 3000", "docker compose port --protocol tcp grafana 3000"],
+      "expectedOutput": "127.0.0.1:3001",
+      "hint": "Servis ismini ve iç portu docker compose port komutuna sırayla ver.",
+      "explanation": "Arayüz loopback üzerinden 3001'de. Grafana'nın veri kaynağına çıkışı ayrı bir bağlantı kullanıyor.",
+      "verification": "Grafana'nın özel erişim adresini buldun."
+    },
+    {
+      "question": "Grafana /api/health yanıtından jq -r kullanarak .database alanını al.",
+      "acceptedCommands": ["curl -fsS http://127.0.0.1:3001/api/health | jq -r '.database'", "curl -fsS http://127.0.0.1:3001/api/health | jq -r .database"],
+      "expectedOutput": "ok",
+      "hint": "Önce curl -fsS ile yerel adrese eriş, sonra | jq -r '.database' ekle.",
+      "explanation": "Grafana kendi veritabanına erişebiliyor. Grafiklerin veri kaynağı için başka bir bağlantı gerekli.",
+      "verification": "Grafana'nın dahili veritabanı durumunu kontrol ettin."
+    },
+    {
+      "question": "grafana/provisioning/datasources/prometheus.yml içindeki url satırını grep ile seç.",
+      "acceptedCommands": ["grep 'url:' grafana/provisioning/datasources/prometheus.yml", "grep -F 'url:' grafana/provisioning/datasources/prometheus.yml"],
+      "expectedOutput": "    url: http://127.0.0.1:9090",
+      "hint": "grep 'url:' sonrasında veri kaynağı dosyasının göreli yolunu yaz.",
+      "explanation": "Grafana konteyneri kendi loopback adresinde bir Prometheus sunucusu arıyor.",
+      "verification": "Konteyner içi loopback adresinin yanlış hedefi gösterdiğini gördün."
+    },
+    {
+      "question": "Compose yapılandırmasında yalnız servis adlarını listele. Prometheus adını doğrula.",
+      "acceptedCommands": ["docker compose config --services", "docker compose -f docker-compose.yml config --services"],
+      "expectedOutput": "prometheus\nnode-exporter\ngrafana\nalertmanager",
+      "hint": "docker compose config için --services seçeneği tam yapılandırmayı yazdırmaz.",
+      "explanation": "Özel ağda kullanılacak DNS adı prometheus. Hedef 9090 portunu dinliyor.",
+      "verification": "Doğru veri kaynağı adresi için servis adını belirledin."
+    },
+    {
+      "type": "answer",
+      "question": "Özel Compose ağında veri kaynağının temel HTTP URL'si ne olmalı?",
+      "acceptedCommands": ["http://prometheus:9090", "http://prometheus:9090/"],
+      "hint": "http:// sonrasında Prometheus servis adını, ardından :9090 yaz.",
+      "explanation": "Grafana iç ağdaki Prometheus'a servis adıyla bağlanabilir. Bu değişiklik için dışarıya yeni bir port açmaya gerek yok."
+    }
+  ],
+  "verification": "Onaylı düzeltmeden sonra grep 'url:' grafana/provisioning/datasources/prometheus.yml çıktısını doğrula. Grafana Explore içinde up sorgusuyla serilerin geri geldiğini kontrol et.",
+  "quiz": {
+    "question": "Grafana /api/health içindeki database=ok hangi denetimin sonucudur?",
+    "choices": ["Prometheus'un tüm hedefleri sağlıklı", "Alarm e-postası gönderildi", "Grafana kendi veritabanıyla iletişim kurabiliyor"],
+    "correct": 2,
+    "explanation": "Her harici veri kaynağını ilgili bağlantı testi ve örnek bir sorguyla ayrıca kontrol et."
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "id": "gcp-disk-recovery",
+  "title": "Persistent Disk kurtarma kopyasının kaynağını doğrulama",
+  "description": "Google Cloud tatbikatında app-data diskinin gece snapshot’ından restore-data oluşturuldu. İki disk de europe-west1-b içinde. Doğru proje seçili ve ZONE değişkeni tanımlı. Üretim diskine dokunmadan kopyanın kökenini doğrula.",
+  "category": "Bulut",
+  "difficulty": "Orta",
+  "relatedGuide": ["cloud/google/storage", "cloud/google/compute", "how-to/disaster-recovery-drill"],
+  "steps": [
+    {
+      "question": "gcloud compute disks describe ile app-data diskinin sayısal id değerini al. --zone için ZONE değişkenini kullan.",
+      "acceptedCommands": ["gcloud compute disks describe app-data --zone \"$ZONE\" --format='value(id)'", "gcloud compute disks describe app-data --zone=\"$ZONE\" --format='value(id)'"],
+      "expectedOutput": "7410055301200123456",
+      "hint": "Disk adından sonra --zone \"$ZONE\" --format='value(id)' ekle.",
+      "explanation": "Aynı isimle yeniden oluşturulan kaynak farklı bir kimlik alabilir. Kaynağı ID üzerinden eşleştir.",
+      "verification": "Kaynak Persistent Disk kimliğini belirledin."
+    },
+    {
+      "question": "nightly-0512 snapshot’ı için sırasıyla sourceDiskId, id ve status değerlerini value biçiminde göster.",
+      "acceptedCommands": ["gcloud compute snapshots describe nightly-0512 --format='value(sourceDiskId,id,status)'", "gcloud compute snapshots describe nightly-0512 --format=\"value(sourceDiskId,id,status)\""],
+      "expectedOutput": "7410055301200123456\t8212300000000000456\tREADY",
+      "hint": "gcloud compute snapshots describe komutuna snapshot adını ve --format='value(sourceDiskId,id,status)' ekle.",
+      "explanation": "İlk sütun app-data ile aynı. İkinci sütun snapshot’ın kendisine ait ve durumu READY.",
+      "verification": "Snapshot’ın kaynağını ve hazır olduğunu denetledin."
+    },
+    {
+      "question": "restore-data için sourceSnapshotId ve status alanlarını aynı zone içinde göster.",
+      "acceptedCommands": ["gcloud compute disks describe restore-data --zone \"$ZONE\" --format='value(sourceSnapshotId,status)'", "gcloud compute disks describe restore-data --zone=\"$ZONE\" --format='value(sourceSnapshotId,status)'"],
+      "expectedOutput": "8212300000000000456\tREADY",
+      "hint": "İlk komutun disk adını ve biçimini --format='value(sourceSnapshotId,status)' olacak şekilde değiştir.",
+      "explanation": "Kopyanın kaynak snapshot kimliği nightly-0512 kimliğiyle aynı. Şimdi kopyanın nereye bağlı olduğunu denetle.",
+      "verification": "Kurtarma diskiyle seçilen snapshot arasındaki bağı doğruladın."
+    },
+    {
+      "question": "restore-data için --format=json ile users listesindeki tüm VM adreslerinin son yol parçasını jq -r ile getir.",
+      "acceptedCommands": ["gcloud compute disks describe restore-data --zone \"$ZONE\" --format=json | jq -r '.users[] | split(\"/\")[-1]'", "gcloud compute disks describe restore-data --zone=\"$ZONE\" --format=json | jq -r '.users[] | split(\"/\")[-1]'"],
+      "expectedOutput": "dr-lab-01",
+      "hint": "JSON çıktısını jq -r '.users[] | split(\"/\")[-1]' ile işle.",
+      "explanation": "Kopya tek VM’ye bağlı. Tatbikat envanteri ve ağ izolasyonu kontrolüyle bu hedefi doğrula.",
+      "verification": "Kopyayı kullanan VM’yi tespit ettin."
+    },
+    {
+      "type": "answer",
+      "question": "Linux içindeki salt okunur veri kontrolleri hangi VM üzerinde yapılmalı?",
+      "acceptedCommands": ["dr-lab-01"],
+      "hint": "users listesindeki hedefi kullan.",
+      "explanation": "İzole dr-lab-01 üzerinde kopyayı incele. Kimliklerin eşleşmesi veritabanının tutarlı açıldığını kanıtlamaz."
+    }
+  ],
+  "verification": "dr-lab-01 üzerinde lsblk -f ve findmnt -T /srv/restore ile kurtarma diskini ve salt okunur bağlamayı doğrula. Beklenen veri örneklerini tatbikat envanteriyle karşılaştır.",
+  "quiz": {
+    "question": "Aynı adla disk silinip yeniden oluşturulduğunda hangi alan kaynak ayrımını sağlar?",
+    "choices": ["Zone adı", "Disk kapasitesi", "Snapshot içindeki sourceDiskId"],
+    "correct": 2,
+    "explanation": "Snapshot kaynak disk kimliğini saklar. İsim tekrar kullanılsa bile bu kimlikle eski ve yeni diski ayırt edebilirsin."
+  }
+}

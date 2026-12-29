@@ -1,0 +1,56 @@
+{
+  "id": "wal-replay",
+  "title": "PostgreSQL replikasında WAL birikimini ölçme",
+  "description": "Raporlar son siparişleri göstermiyor. web-01 üzerindeki psql profili okuma replikasına bağlı. Ekip rapor trafiğini ayırdı. Verinin alınması ile uygulanmasını karşılaştır.",
+  "category": "Veritabanı",
+  "difficulty": "İleri",
+  "relatedGuide": ["runbooks/replication-lag", "recipes/postgres"],
+  "steps": [
+    {
+      "question": "psql ile sunucunun recovery durumunu tek değer olarak sorgula.",
+      "acceptedCommands": ["psql -Atc 'SELECT pg_is_in_recovery();'", "psql -Atc 'select pg_is_in_recovery();'", "psql -Atc \"SELECT pg_is_in_recovery();\""],
+      "expectedOutput": "t",
+      "hint": "psql -Atc içinde SELECT pg_is_in_recovery(); kullan.",
+      "explanation": "Bağlandığın düğüm recovery modunda. Standby üzerindeki WAL konumlarını okuyabilirsin.",
+      "verification": "Sorgunun çalıştığı düğümün rolünü doğruladın."
+    },
+    {
+      "question": "Son alınan ve son uygulanan WAL konumlarını bu sırayla tek SELECT içinde getir.",
+      "acceptedCommands": ["psql -Atc 'SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();'", "psql -Atc 'SELECT pg_last_wal_receive_lsn(),pg_last_wal_replay_lsn();'"],
+      "expectedOutput": "0/5000000|0/3000000",
+      "hint": "pg_last_wal_receive_lsn() ve pg_last_wal_replay_lsn() işlevlerini virgülle ayır.",
+      "explanation": "İlk konum diske alınan WAL’ı, ikincisi uygulanan kısmı gösterir. Şimdi farkı bayta çevir.",
+      "verification": "WAL alımı ile uygulama aşamalarını ayırdın."
+    },
+    {
+      "question": "Aynı iki işlevi pg_wal_lsn_diff içinde kullanarak farkı bayt cinsinden al.",
+      "acceptedCommands": ["psql -Atc 'SELECT pg_wal_lsn_diff(pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn());'", "psql -Atc 'SELECT pg_wal_lsn_diff(pg_last_wal_receive_lsn(),pg_last_wal_replay_lsn());'"],
+      "expectedOutput": "33554432",
+      "hint": "pg_wal_lsn_diff(alınan, uygulanan) sırasını kullan.",
+      "explanation": "Bu ölçüm yalnızca replikaya ulaşmış ancak henüz uygulanmamış WAL miktarını verir. Kaynaktan yola çıkmamış kayıtlar buna dahil olmaz.",
+      "verification": "Bekleyen günlük miktarını bayt olarak ölçtün."
+    },
+    {
+      "type": "answer",
+      "question": "Replikada kaç MiB günlük uygulanmayı bekliyor?",
+      "acceptedCommands": ["32", "32 MiB", "32MiB"],
+      "hint": "Bayt değerini iki kez 1024’e böl.",
+      "explanation": "32 MiB fark var. Yazma hızı değiştiği için bu değeri doğrudan saniyeye çeviremezsin."
+    },
+    {
+      "question": "WAL uygulamasının bilinçli olarak duraklatılıp duraklatılmadığını pg_get_wal_replay_pause_state ile denetle.",
+      "acceptedCommands": ["psql -Atc 'SELECT pg_get_wal_replay_pause_state();'", "psql -Atc \"SELECT pg_get_wal_replay_pause_state();\""],
+      "expectedOutput": "paused",
+      "hint": "psql -Atc ile parametresiz işlevi SELECT içinde çağır.",
+      "explanation": "Uygulama duraklatılmış. Nedeni ve yetkilendirmeyi nöbetçi DBA ile kontrol et. Devam eden bir kurtarma planı olabilir.",
+      "verification": "Bekleyen WAL için duraklatma durumunu kontrol ettin."
+    }
+  ],
+  "verification": "Yetkili ekip devam kararı verdikten sonra psql -Atc 'SELECT pg_get_wal_replay_pause_state();' ile durumu ve önceki fark sorgusuyla eğilimi izle. Trafik öncesi kaynakla son siparişi karşılaştır.",
+  "quiz": {
+    "question": "Uygulama farkı sıfırsa replikanın tamamen güncel olduğunu nasıl sınarsın?",
+    "choices": ["Hemen primary yaparım", "Yalnızca disk boyutuna bakarım", "Primary WAL konumunu ve aktarım durumunu da karşılaştırırım"],
+    "correct": 2,
+    "explanation": "Alıcı bağlantısı durmuşsa alınan tüm kayıtlar uygulansa bile kaynakta yeni kayıtlar olabilir."
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "id": "prometheus-target",
+  "title": "Prometheus ile host metriklerinin toplandığını doğrulama",
+  "description": "Yeni izleme kurulumu özel Compose ağı kullanıyor. Prometheus ve node-exporter tanılama için host üzerinde yalnız loopback'e açık. jq kurulu. Üç kontrolle exporter çıktısını, hedefi ve kaydedilen metriği karşılaştır.",
+  "category": "İzleme",
+  "difficulty": "Orta",
+  "directory": "/opt/monitoring",
+  "relatedGuide": ["how-to/monitoring-stack", "how-to/monitoring", "file-templates/monitoring-stack"],
+  "steps": [
+    {
+      "question": "Prometheus'un 9090 portundaki /-/ready yolunu curl -fsS ile sorgula.",
+      "acceptedCommands": ["curl -fsS http://127.0.0.1:9090/-/ready", "curl -sSf http://127.0.0.1:9090/-/ready"],
+      "expectedOutput": "Prometheus Server is Ready.",
+      "hint": "Yerel IPv4 adresi olarak 127.0.0.1 kullan.",
+      "explanation": "Prometheus sorgu alabiliyor. Bir hedefin veri üretip üretmediğini ayrıca incele.",
+      "verification": "Prometheus hazırlık uç noktasını sınadın."
+    },
+    {
+      "question": "9100 portundaki /metrics çıktısından node_memory_MemTotal_bytes ile başlayan satırı getir.",
+      "acceptedCommands": ["curl -fsS http://127.0.0.1:9100/metrics | grep '^node_memory_MemTotal_bytes'", "curl -sSf http://127.0.0.1:9100/metrics | grep '^node_memory_MemTotal_bytes'"],
+      "expectedOutput": "node_memory_MemTotal_bytes 8.388608e+09",
+      "hint": "curl -fsS ile metrikleri al, ardından | grep '^node_memory_MemTotal_bytes' ekle.",
+      "explanation": "Exporter toplam belleği bayt cinsinden yayımlıyor. Bu tek başına Prometheus'un exporter'a erişebildiğini göstermez.",
+      "verification": "Kaynakta gerçek bir host metriği buldun."
+    },
+    {
+      "question": "Prometheus /api/v1/targets çıktısında jq -r ile aktif hedeflerin .scrapeUrl ve .health alanlarını sırayla yazdır.",
+      "acceptedCommands": ["curl -fsS http://127.0.0.1:9090/api/v1/targets | jq -r '.data.activeTargets[] | .scrapeUrl, .health'", "curl -fsS http://127.0.0.1:9090/api/v1/targets | jq -r '.data.activeTargets[] | .scrapeUrl,.health'"],
+      "expectedOutput": "http://prometheus:9090/metrics\nup\nhttp://node-exporter:9100/metrics\nup",
+      "hint": "curl -fsS yanıtını jq -r '.data.activeTargets[] | .scrapeUrl, .health' ile işle.",
+      "explanation": "İki hedef de son veri toplama denemesinde yanıt vermiş. Prometheus, exporter'a Compose servis adı üzerinden ulaşıyor.",
+      "verification": "Aktif hedeflerin son erişim durumunu karşılaştırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Prometheus'un 9100 portunda sorguladığı servis adı nedir?",
+      "acceptedCommands": ["node-exporter", "node-exporter:9100"],
+      "hint": "İkinci URL'de http:// ile :9100 arasını oku.",
+      "explanation": "Konteyner içindeki loopback aynı konteyneri gösterir. Özel ağdaki exporter'a node-exporter adıyla ulaşılır."
+    },
+    {
+      "question": "Prometheus /api/v1/query yolunda query=node_memory_MemTotal_bytes isteği yap. jq -r ile ilk sonucun .value[1] alanını oku.",
+      "acceptedCommands": ["curl -fsS 'http://127.0.0.1:9090/api/v1/query?query=node_memory_MemTotal_bytes' | jq -r '.data.result[0].value[1]'", "curl -fsSG http://127.0.0.1:9090/api/v1/query --data-urlencode 'query=node_memory_MemTotal_bytes' | jq -r '.data.result[0].value[1]'"],
+      "expectedOutput": "8388608000",
+      "hint": "Sorgulu URL'yi tek tırnak içine al ve | jq -r '.data.result[0].value[1]' ekle.",
+      "explanation": "8388608000 bayt, exporter'ın bilimsel gösterimle verdiği değerle aynı. Kurulumda tek bir node hedefi var.",
+      "verification": "Toplanan zaman serisinin değerini kaynakla eşleştirdin."
+    }
+  ],
+  "verification": "curl -fsS http://127.0.0.1:9090/api/v1/targets | jq '.data.activeTargets[] | {health,lastScrape,lastError}' ile sonraki toplama zamanının ilerlediğini ve yeni hata olmadığını doğrula.",
+  "quiz": {
+    "question": "Node hedefi up iken hangi durum hâlâ bilinmiyor?",
+    "choices": ["Müşterilerin sipariş verebilmesi", "Son toplamanın başarılı olması", "Exporter'ın son sorguyu yanıtlaması"],
+    "correct": 0,
+    "explanation": "Host metrikleri ile kullanıcı işlemleri ayrı izlenir. Uçtan uca istek sonucu için bağımsız kontrol ekle."
+  }
+}

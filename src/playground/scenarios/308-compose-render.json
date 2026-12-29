@@ -1,0 +1,57 @@
+{
+  "id": "compose-production-render",
+  "title": "İki Compose dosyasını yayın öncesi doğrula",
+  "description": "Mağazanın compose.yaml dosyası prod.yaml ile birleştirilecek. Henüz hiçbir servis başlatmadan sonucu ve seçilen imajı kontrol et.",
+  "category": "Docker Compose",
+  "difficulty": "Orta",
+  "directory": "/srv/shop",
+  "relatedGuide": ["how-to/docker-compose", "file-templates/docker-compose", "checklists/app-launch"],
+  "steps": [
+    {
+      "question": "Ana dosyayı ve ardından prod.yaml dosyasını birlikte sessizce doğrula. Başarıda OK yazdır.",
+      "acceptedCommands": ["docker compose -f compose.yaml -f prod.yaml config --quiet && echo OK", "docker compose -f compose.yaml -f prod.yaml config -q && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "İki ayrı -f seçeneğinden sonra config --quiet && echo OK ekle.",
+      "explanation": "Compose dosyaları birleştirebildi. Ortaya çıkan ayarları ayrıca denetle.",
+      "verification": "Dosyaları doğru sırada birleştirip sessiz kontrol yaptın."
+    },
+    {
+      "question": "İki dosyanın etkin servis adlarını alfabetik sırada göster.",
+      "acceptedCommands": ["docker compose -f compose.yaml -f prod.yaml config --services | sort", "docker compose -f ./compose.yaml -f ./prod.yaml config --services | sort"],
+      "expectedOutput": "api\ndb",
+      "hint": "config --services çıktısını sort komutuna gönder.",
+      "explanation": "Etkin modelde API ve DB var. Bu liste çalışan süreçleri göstermez.",
+      "verification": "Dağıtıma girecek servis listesini inceledin."
+    },
+    {
+      "question": "Ana dosyanın tek başına seçtiği imajları sırala.",
+      "acceptedCommands": ["docker compose -f compose.yaml config --images | sort", "docker compose -f ./compose.yaml config --images | sort"],
+      "expectedOutput": "postgres:16.9\nshop-api:2.4.0",
+      "hint": "Tek -f kullan. config --images çıktısını sırala.",
+      "explanation": "Ana dosyanın varsayılan API sürümü 2.4.0.",
+      "verification": "Temel imaj listesini çıkardın."
+    },
+    {
+      "question": "prod.yaml dosyasını tekrar ekleyip son imaj listesini aynı sırayla göster.",
+      "acceptedCommands": ["docker compose -f compose.yaml -f prod.yaml config --images | sort", "docker compose -f ./compose.yaml -f ./prod.yaml config --images | sort"],
+      "expectedOutput": "postgres:16.9\nshop-api:2.4.2",
+      "hint": "config öncesine -f prod.yaml ekle.",
+      "explanation": "İkinci dosya API imajını değiştirdi. DB imajı aynı kaldı.",
+      "verification": "Üretim ayarlarının sürüm seçimine etkisini doğruladın."
+    },
+    {
+      "type": "answer",
+      "question": "Yayın kaydı 2.4.1 istiyor. Birleşik modelde hangi API sürümü seçildi?",
+      "acceptedCommands": ["2.4.2", "shop-api:2.4.2"],
+      "hint": "Son listedeki shop-api etiketini incele.",
+      "explanation": "Onaylanan sürümle fark var. Yayını durdur ve prod.yaml kaynağını düzelt."
+    }
+  ],
+  "verification": "docker compose -f compose.yaml -f prod.yaml config --images çıktısında shop-api:2.4.1 görünmeden dağıtıma geçme.",
+  "quiz": {
+    "question": "config --quiet başarılı olduğunda neyi biliyoruz?",
+    "choices": ["Modelin doğrulamadan geçtiğini", "İmajın kayıt deposunda olduğunu", "API’nin sağlıklı çalıştığını"],
+    "correct": 0,
+    "explanation": "Model doğrulama, imajın alınabilirliğini ve çalışma zamanını ayrıca sınama gereğini ortadan kaldırmaz."
+  }
+}

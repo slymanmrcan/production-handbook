@@ -1,0 +1,57 @@
+{
+  "id": "deleted-open-log",
+  "title": "Silinmiş günlüğün tuttuğu alanı bulma",
+  "description": "Günlük rotasyonu sonrasında /var/log alarmı sürüyor. Bu sunucuda /var/log ayrı bir bölüm ve başka bağlama noktası içermiyor. Yeni bir temizlik yapmadan farkı açıkla.",
+  "category": "Disk yönetimi",
+  "difficulty": "Orta",
+  "relatedGuide": ["reference/commands/disk", "runbooks/disk-full", "how-to/logrotate"],
+  "steps": [
+    {
+      "question": "df ile /var/log bölümünün kullanımını okunur birimlerle göster.",
+      "acceptedCommands": ["df -h /var/log", "df --human-readable /var/log"],
+      "table": true,
+      "expectedOutput": "Filesystem      Size  Used Avail Use% Mounted on\n/dev/vdb1        32G   30G  1.0G  97% /var/log",
+      "hint": "df ile -h seçeneğini ve dizini kullan.",
+      "explanation": "Dosya sistemi 30 GiB alanı kullanımda sayıyor. Şimdi dizin ağacında erişilebilen bölümünü ölç.",
+      "verification": "Dosya sistemi kullanımını ölçtün."
+    },
+    {
+      "question": "du ile /var/log için aynı dosya sistemiyle sınırlı, okunur tek bir toplam al.",
+      "acceptedCommands": ["sudo du -xsh /var/log", "sudo du -shx /var/log", "sudo du -sh /var/log", "sudo du -sxh /var/log"],
+      "expectedOutput": "6.0G\t/var/log",
+      "hint": "sudo du için -x, -s ve -h seçeneklerini birleştir.",
+      "explanation": "Yaklaşık 24 GiB fark var. Dizin girdisi silinen bir dosya son açık tanıtıcı kapanana kadar alan tutabilir.",
+      "verification": "df ve du arasındaki farkı hesapladın."
+    },
+    {
+      "question": "lsof ile bağlantı sayısı birden küçük olan açık dosyaları bul. grep ile yalnız /var/log/ altındaki satırları getir.",
+      "acceptedCommands": ["sudo lsof +L1 | grep /var/log/", "sudo lsof +L1 | grep '/var/log/'", "sudo lsof +L1 | grep -F /var/log/"],
+      "expectedOutput": "shipper  2431  logs  7w  REG  252,17  25769803776  0  8614  /var/log/shipper/events.log.1 (deleted)",
+      "hint": "sudo lsof +L1 ardından | grep /var/log/ ekle.",
+      "explanation": "7w tanıtıcısı yazma için açık. Dosyanın 25.769.803.776 baytlık boyutu yaklaşık 24 GiB’lik farkla tutarlı.",
+      "verification": "Açık dosyayı süreç, boyut ve tanıtıcıyla eşleştirdin."
+    },
+    {
+      "type": "answer",
+      "question": "Günlüğü açık tutan sürecin PID değeri nedir?",
+      "acceptedCommands": ["2431", "PID 2431"],
+      "hint": "Komut adından sonraki sayıyı oku. 7w dosya tanıtıcısını gösterir.",
+      "explanation": "Süreç 2431. Müdahale öncesinde dosya tanıtıcısının hâlâ aynı yola işaret ettiğini kontrol et."
+    },
+    {
+      "question": "readlink ile 2431 numaralı sürecin 7 numaralı dosya tanıtıcısının hedefini göster.",
+      "acceptedCommands": ["sudo readlink /proc/2431/fd/7", "sudo readlink -- /proc/2431/fd/7"],
+      "expectedOutput": "/var/log/shipper/events.log.1 (deleted)",
+      "hint": "/proc/PID/fd/NUMARA yolunu sudo readlink ile oku.",
+      "explanation": "Eski dosya hâlâ açık. Servisin belgelendirilmiş günlük yeniden açma yöntemini ve rotasyon sonrası kancasını incele.",
+      "verification": "Silinmiş dosyanın açık kaldığını procfs ile teyit ettin."
+    }
+  ],
+  "verification": "Onaylı günlük yeniden açma işleminden sonra sudo lsof +L1 ve df -h /var/log ile eski tanıtıcının kapandığını ve alanın geri geldiğini kontrol et. Yeni events.log dosyasına kayıt geldiğini doğrula.",
+  "quiz": {
+    "question": "Rotasyon kuralında hangi eksik bu olayın tekrarlanmasına yol açabilir?",
+    "choices": ["Sıkıştırma oranının düşük olması", "Uygulamaya yeni dosyayı açması için gerekli bildirimin yapılmaması", "Arşiv adında tarih olmaması"],
+    "correct": 1,
+    "explanation": "Bazı uygulamalar rotasyon bildirimi alana kadar önceki dosyaya yazmayı sürdürür."
+  }
+}

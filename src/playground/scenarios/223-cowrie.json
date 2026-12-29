@@ -1,0 +1,57 @@
+{
+  "id": "cowrie-lab-events",
+  "title": "Cowrie laboratuvarında test oturumunu izleme",
+  "description": "Üretim ağından ayrılmış VM üzerinde Cowrie yalnızca yerel test düzeneğinden trafik alıyor. Son testin olaylarını ham kullanıcı girdilerini veya parolaları açmadan raporla.",
+  "category": "Güvenlik",
+  "difficulty": "Orta",
+  "directory": "/mnt/block/cowrie",
+  "relatedGuide": ["security/cowrie-analysis", "security/tarpit", "how-to/logrotate"],
+  "steps": [
+    {
+      "question": "Compose içinde cowrie servisinin 2222/tcp portunun host karşılığını göster.",
+      "acceptedCommands": ["docker compose port cowrie 2222", "docker compose port --protocol tcp cowrie 2222"],
+      "expectedOutput": "127.0.0.1:2222",
+      "hint": "docker compose port ardından servis adı ve konteyner portu gelir.",
+      "explanation": "Bu eşleme loopback üzerinde. VM ile üretim arasındaki ağ ayrımını ayrıca denetle.",
+      "verification": "Gözlem portunun yerel eşlemesini okudun."
+    },
+    {
+      "question": "var/log/cowrie/cowrie.json için sayısal izin, sahip ve grubu stat ile göster.",
+      "acceptedCommands": ["stat -c '%a %U %G' var/log/cowrie/cowrie.json", "stat --format='%a %U %G' var/log/cowrie/cowrie.json"],
+      "expectedOutput": "640 cowrie observers",
+      "hint": "stat -c için %a %U %G alanlarını tek tırnakla yaz.",
+      "explanation": "Dosyayı sahibi yazabiliyor. observers grubundaki yetkili operatörler okuyabiliyor.",
+      "verification": "Ham kayıt dosyasının erişim kapsamını kontrol ettin."
+    },
+    {
+      "question": "Son üç satırdan yalnızca session ve eventid alanlarını jq ile kısa JSON nesneleri olarak getir.",
+      "acceptedCommands": ["tail -n 3 var/log/cowrie/cowrie.json | jq -c '{session,eventid}'", "tail -3 var/log/cowrie/cowrie.json | jq -c '{session,eventid}'", "tail -n 3 var/log/cowrie/cowrie.json | jq -c '{session, eventid}'"],
+      "expectedOutput": "{\"session\":\"ab1234def002\",\"eventid\":\"cowrie.session.connect\"}\n{\"session\":\"ab1234def002\",\"eventid\":\"cowrie.login.failed\"}\n{\"session\":\"ab1234def002\",\"eventid\":\"cowrie.session.closed\"}",
+      "hint": "tail -n 3 çıktısını jq -c '{session,eventid}' komutuna aktar.",
+      "explanation": "Üç olay aynı oturuma ait. İlk kayıt bağlantıyı, son kayıt kapanışı gösteriyor.",
+      "verification": "Oturum olaylarını hassas alanları yazdırmadan çıkardın."
+    },
+    {
+      "type": "answer",
+      "question": "Bağlantı kurulduktan sonraki kimlik doğrulama sonucunu gösteren tam eventid nedir?",
+      "acceptedCommands": ["cowrie.login.failed"],
+      "hint": "İkinci kayıttaki eventid alanına bak.",
+      "explanation": "TCP oturumu kurulmuş ancak taklit giriş başarısız olmuş."
+    },
+    {
+      "question": "Tüm etkin logda sadece bu session değerini seçip timestamp alanlarını jq -r ile listele.",
+      "acceptedCommands": ["jq -r 'select(.session == \"ab1234def002\") | .timestamp' var/log/cowrie/cowrie.json", "jq -r 'select(.session==\"ab1234def002\") | .timestamp' var/log/cowrie/cowrie.json"],
+      "expectedOutput": "2026-05-12T12:00:03.021000Z\n2026-05-12T12:00:04.139000Z\n2026-05-12T12:00:05.583000Z",
+      "hint": "Filtreyi select(.session == \"ab1234def002\") | .timestamp biçiminde kur.",
+      "explanation": "Olaylar iki buçuk saniyelik tek pencereye sığıyor. Oturum bir rotasyon sınırını aşarsa önceki dosya da gerekebilir.",
+      "verification": "Test oturumunun zaman aralığını belirledin."
+    }
+  ],
+  "verification": "sudo ss -lntp ile laboratuvar dinleyicilerini, stat -c '%a %U' ~/.local/state/cowrie/report.html ile özel raporun 600 modunda ve operatör hesabına ait olduğunu doğrula.",
+  "quiz": {
+    "question": "Hangi bilgiyi günlük test raporuna eklemek uygundur?",
+    "choices": ["Ham parola denemelerini", "Oturumda girilen tüm metinleri", "UTC zamanı ve olay türünü"],
+    "correct": 2,
+    "explanation": "Testin izlenmesi için gereken en az alanı paylaş. Ham kayıtları erişimi sınırlı depoda tut."
+  }
+}

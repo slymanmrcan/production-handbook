@@ -1,0 +1,56 @@
+{
+  "id": "redis-eviction",
+  "title": "Redis önbelleğinde anahtar kaybını açıklama",
+  "description": "Katalog önbelleği sık sık veritabanına dönüyor. Redis 7 yalnızca loopback üzerinden erişilebilir. İzleme hesabı için kimlik bilgisi korumalı dosyadan oturuma yüklendi.",
+  "category": "Veritabanı",
+  "difficulty": "Orta",
+  "relatedGuide": ["recipes/redis", "file-templates/redis", "troubleshooting/performance"],
+  "steps": [
+    {
+      "question": "redis-cli ile yerel sunucuya PING isteği gönder.",
+      "acceptedCommands": ["redis-cli PING", "redis-cli ping", "redis-cli -h 127.0.0.1 -p 6379 PING"],
+      "expectedOutput": "PONG",
+      "hint": "redis-cli varsayılan olarak 127.0.0.1:6379 kullanır.",
+      "explanation": "İzleme hesabı sunucudan yanıt alıyor. Bellek baskısını ayrıca ölç.",
+      "verification": "Redis komut kanalını doğruladın."
+    },
+    {
+      "question": "INFO memory içinden used_memory_human ile maxmemory önekli alanları grep -E ile getir.",
+      "acceptedCommands": ["redis-cli INFO memory | grep -E '^(used_memory_human|maxmemory)'", "redis-cli info memory | grep -E '^used_memory_human|^maxmemory'"],
+      "expectedOutput": "used_memory_human:255.86M\nmaxmemory:268435456\nmaxmemory_human:256.00M\nmaxmemory_policy:allkeys-lru",
+      "hint": "redis-cli INFO memory çıktısını grep -E '^(used_memory_human|maxmemory)' ile süz.",
+      "explanation": "Kullanım sınıra yakın. allkeys-lru politikası, yer gerektiğinde seyrek kullanılan anahtarları yaklaşık LRU seçimiyle çıkarabilir.",
+      "verification": "Bellek kullanımını sınır ve tahliye politikasıyla karşılaştırdın."
+    },
+    {
+      "question": "INFO stats içinde expired_keys ve evicted_keys sayaçlarını birlikte al.",
+      "acceptedCommands": ["redis-cli INFO stats | grep -E 'expired_keys|evicted_keys'", "redis-cli info stats | grep -E '^(expired_keys|evicted_keys)'", "redis-cli INFO stats | grep -E 'evicted_keys|expired_keys'"],
+      "expectedOutput": "expired_keys:493\nevicted_keys:8120",
+      "hint": "İki alanı grep -E deseninde | ile ayır.",
+      "explanation": "expired_keys süresi bitenleri, evicted_keys bellek için çıkarılanları sayar. Tek örnek geçmiş ve güncel olayları ayırmaz.",
+      "verification": "TTL nedeniyle silinenler ile bellek tahliyesini ayırdın."
+    },
+    {
+      "question": "Bir dakika sonra sayaçların sıfırlanmadığı doğrulandı. INFO stats ile yalnızca evicted_keys satırını tekrar getir.",
+      "acceptedCommands": ["redis-cli INFO stats | grep evicted_keys", "redis-cli info stats | grep evicted_keys", "redis-cli INFO stats | grep '^evicted_keys:'"],
+      "expectedOutput": "evicted_keys:8420",
+      "hint": "Son komuttaki grep desenini evicted_keys ile sınırla.",
+      "explanation": "İki ölçümün farkı bu zaman aralığındaki tahliyeleri gösterir.",
+      "verification": "Biriken sayaçlardan karşılaştırılabilir iki örnek topladın."
+    },
+    {
+      "type": "answer",
+      "question": "Son bir dakikada kaç anahtar bellek için çıkarıldı?",
+      "acceptedCommands": ["300", "300 anahtar"],
+      "hint": "8420 değerinden ilk evicted_keys değerini çıkar.",
+      "explanation": "Dakikada 300 anahtar çıkarılmış. Aynı aralıktaki cache miss oranını ve veritabanı yükünü ölçerek kullanıcı etkisini doğrula."
+    }
+  ],
+  "verification": "redis-cli INFO stats | grep -E 'keyspace_hits|keyspace_misses|evicted_keys' ile eşit aralıkta iki örnek al. Bellek veya TTL değişikliği sonrasında farkları karşılaştır.",
+  "quiz": {
+    "question": "Aynı sunucuda kaybolmaması gereken kuyruk kayıtları da tutulacak. Hangi tasarım uygundur?",
+    "choices": ["Tüm anahtarlara kısa TTL vermek", "Tahliye sayacını sıfırlamak", "Kuyruğu ayrı kapasite ve kalıcılık politikasıyla izole etmek"],
+    "correct": 2,
+    "explanation": "allkeys-lru kuyruk anahtarını da çıkarabilir. Kuyruk için dayanıklılık ve doluluk davranışını ayrıca tasarla."
+  }
+}

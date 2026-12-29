@@ -1,0 +1,56 @@
+{
+  "id": "sshguard-backend",
+  "title": "SSHGuard engelleme aracını denetleme",
+  "description": "Küçük bir VPS için SSHGuard yapılandırması hazırlandı. Hizmeti açmadan önce kuralı işleyecek dosyayı ve bastion istisnasını doğrula.",
+  "category": "SSH",
+  "difficulty": "Orta",
+  "relatedGuide": ["security/sshguard", "security/bastion"],
+  "steps": [
+    {
+      "question": "SSHGuard paketinde sshg-fw-nft geçen dosya yollarını listele.",
+      "acceptedCommands": ["dpkg -L sshguard | grep sshg-fw-nft", "dpkg-query -L sshguard | grep sshg-fw-nft"],
+      "expectedOutput": "/usr/lib/x86_64-linux-gnu/sshg-fw-nft-sets",
+      "hint": "dpkg -L paket dosyalarını listeler. Ardından grep ile süz.",
+      "explanation": "Paketin sağladığı nftables yardımcısının tam yolunu yapılandırmayla karşılaştır.",
+      "verification": "Kurulu paketin sağladığı yardımcı dosyayı buldun."
+    },
+    {
+      "question": "/etc/sshguard/sshguard.conf içinde BACKEND ve WHITELIST_FILE satırlarını göster.",
+      "acceptedCommands": ["sudo grep -E '^(BACKEND|WHITELIST_FILE)=' /etc/sshguard/sshguard.conf", "sudo grep -E 'BACKEND|WHITELIST_FILE' /etc/sshguard/sshguard.conf"],
+      "expectedOutput": "BACKEND=\"/usr/lib/x86_64-linux-gnu/sshg-fw-nft-sets\"\nWHITELIST_FILE=\"/etc/sshguard/whitelist\"",
+      "hint": "sudo grep -E ile iki adı | kullanarak birleştir.",
+      "explanation": "Yardımcı yolu paketle eşleşiyor. İstisnalar ikinci dosyada.",
+      "verification": "Yapılandırmadaki iki dosya yolunu çıkardın."
+    },
+    {
+      "question": "Yardımcı dosyanın çalıştırılabilir olduğunu test et, başarılıysa OK yazdır.",
+      "acceptedCommands": ["sudo test -x /usr/lib/x86_64-linux-gnu/sshg-fw-nft-sets && echo OK", "test -x /usr/lib/x86_64-linux-gnu/sshg-fw-nft-sets && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "test -x ardından BACKEND yolunu yazıp && echo OK ekle.",
+      "explanation": "Dosya mevcut ve çalıştırma izni var. Gerçek kural uygulamasını hizmet başladıktan sonra sınamak gerekir.",
+      "verification": "Yardımcının çalıştırılabilirliğini sınadın."
+    },
+    {
+      "question": "SSHGuard istisna dosyasını oku.",
+      "acceptedCommands": ["sudo cat /etc/sshguard/whitelist", "sudo head /etc/sshguard/whitelist"],
+      "expectedOutput": "127.0.0.1\n10.0.0.2",
+      "hint": "sudo cat ile WHITELIST_FILE yolunu kullan.",
+      "explanation": "Yerel adres ve tek bastion adresi hariç tutulmuş.",
+      "verification": "İstisnaların gereksiz bir alt ağ içermediğini kontrol ettin."
+    },
+    {
+      "type": "answer",
+      "question": "Bastion 10.0.0.2 ise aynı ağdaki 10.0.0.3 de istisna kapsamına girer mi?",
+      "acceptedCommands": ["hayır", "hayir", "girmez"],
+      "hint": "Dosyada tüm alt ağı kapsayan bir ön ek var mı?",
+      "explanation": "Listede tek bir yönetim adresi var. İstisna, komşu sunuculara genişlemiyor."
+    }
+  ],
+  "verification": "Devreye alındığında sudo journalctl -u sshguard -b -n 20 ve sudo nft list ruleset ile kayıt akışını ve etkin kuralları birlikte denetle.",
+  "quiz": {
+    "question": "SSHGuard istisnasına eklenen bir adres hangi kontrolden hâlâ geçmelidir?",
+    "choices": ["Hiçbir kontrolden", "Yalnızca DNS sorgusundan", "SSH kimlik doğrulamasından"],
+    "correct": 2,
+    "explanation": "Geçici engel istisnası SSH oturumu açma yetkisi vermez."
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "id": "mysql-replica",
+  "title": "MySQL 8.4 replikasında duran iş parçacığı",
+  "description": "Katalog fiyatları okuma düğümünde geride kaldı. Yerel MySQL istemcisinin izleme hesabı 600 izinli seçenek dosyasında tanımlı. Tek replikasyon kanalı var.",
+  "category": "Veritabanı",
+  "difficulty": "İleri",
+  "relatedGuide": ["runbooks/replication-lag", "recipes/mysql"],
+  "steps": [
+    {
+      "question": "mysql istemcisinde başlıksız olarak sunucu kimliğini ve global read_only bayrağını sorgula.",
+      "acceptedCommands": ["mysql -NBe 'SELECT @@server_id, @@global.read_only;'", "mysql -BNe 'SELECT @@server_id, @@global.read_only;'", "mysql -NBe 'SELECT @@server_id,@@global.read_only;'"],
+      "expectedOutput": "12\t1",
+      "hint": "mysql -NBe ile SELECT @@server_id, @@global.read_only; gönder.",
+      "explanation": "12 numaralı düğümde read_only etkin. Bu bilgi tek başına replikasyon çalıştığını kanıtlamaz.",
+      "verification": "İnceleme yaptığın düğümü belirledin."
+    },
+    {
+      "question": "SHOW REPLICA STATUS çıktısını dikey al. grep -E ile Replica_IO_Running, Replica_SQL_Running ve Seconds_Behind_Source satırlarını seç.",
+      "acceptedCommands": ["mysql -e 'SHOW REPLICA STATUS\\G' | grep -E 'Replica_IO_Running:|Replica_SQL_Running:|Seconds_Behind_Source:'", "mysql -e 'SHOW REPLICA STATUS\\G' | grep -E 'Replica_(IO|SQL)_Running:|Seconds_Behind_Source:'"],
+      "expectedOutput": "           Replica_IO_Running: Yes\n          Replica_SQL_Running: No\n        Seconds_Behind_Source: NULL",
+      "hint": "mysql -e 'SHOW REPLICA STATUS\\G' ardından boruyla grep -E kullan. Her alan adının sonuna iki nokta koy ve desenleri | ile ayır.",
+      "explanation": "Kaynakla iletişim sürüyor. Gecikme süresinin NULL olması, düğümün güncel olduğu anlamına gelmez.",
+      "verification": "Alıcı ve uygulayıcı durumlarını ayrı okudun."
+    },
+    {
+      "type": "answer",
+      "question": "Hangi iş parçacığı durmuş? IO veya SQL yaz.",
+      "acceptedCommands": ["SQL", "Replica_SQL_Running", "SQL thread"],
+      "hint": "No görünen satır uygulayıcıyı gösterir.",
+      "explanation": "SQL iş parçacığı durmuş. Olaylar alınırken uygulama ilerlemeyebilir. Tutarlılık gerektiren okumaları bu düğüme gönderme."
+    },
+    {
+      "question": "Aynı dikey çıktıda yalnızca Last_SQL_Errno satırını bul.",
+      "acceptedCommands": ["mysql -e 'SHOW REPLICA STATUS\\G' | grep Last_SQL_Errno", "mysql -e 'SHOW REPLICA STATUS\\G' | grep 'Last_SQL_Errno'"],
+      "expectedOutput": "               Last_SQL_Errno: 1062",
+      "hint": "Önceki sorguyu bu kez grep Last_SQL_Errno ile süz.",
+      "explanation": "1062 benzersiz anahtar çakışmasını gösterir. Satırı silmek veya işlemi atlamak tutarsızlığı büyütebilir.",
+      "verification": "Hassas satır verisini yazdırmadan hata kodunu aldın."
+    },
+    {
+      "question": "performance_schema.replication_applier_status_by_worker tablosunda hata numarası sıfırdan farklı çalışanların kimliğini ve hata numarasını getir.",
+      "acceptedCommands": ["mysql -NBe 'SELECT WORKER_ID, LAST_ERROR_NUMBER FROM performance_schema.replication_applier_status_by_worker WHERE LAST_ERROR_NUMBER <> 0;'", "mysql -NBe 'SELECT WORKER_ID, LAST_ERROR_NUMBER FROM performance_schema.replication_applier_status_by_worker WHERE LAST_ERROR_NUMBER != 0;'"],
+      "expectedOutput": "3\t1062",
+      "hint": "mysql -NBe ile WORKER_ID, LAST_ERROR_NUMBER seç. Koşul WHERE LAST_ERROR_NUMBER <> 0.",
+      "explanation": "Üçüncü çalışan da 1062 bildirmiş. Düğüm, kanal ve çalışan bilgisini kurtarma ekibine ilet.",
+      "verification": "Genel hatayı uygulayıcı çalışanının kaydıyla doğruladın."
+    }
+  ],
+  "verification": "Düzeltmeden sonra mysql -e 'SHOW REPLICA STATUS\\G' çıktısında iki iş parçacığı da Yes olmalı. Son işlemin iki düğümde aynı sonucu verdiğini doğrula.",
+  "quiz": {
+    "question": "Alıcı Yes, uygulayıcı No kalırsa hangi kaynak büyüyebilir?",
+    "choices": ["Relay log alanı", "DNS önbelleği", "TLS sertifika sayısı"],
+    "correct": 0,
+    "explanation": "Alıcı yeni olayları yazarken uygulayıcı ilerleyemediği için relay log birikebilir."
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "id": "ai-incident-evidence",
+  "title": "AI ile olay incelemesi için güvenli bir özet hazırla",
+  "description": "API gecikmesi araştırılıyor. Yerel events.jsonl dosyası hassas alanlar içeriyor. Ham kayıtları açmadan yalnızca gerekli ölçümleri seç ve ilk hipotezi yerelde sına. Hiçbir veriyi dışarı gönderme.",
+  "category": "AI ile geliştirme",
+  "difficulty": "Orta",
+  "directory": "/srv/review/incident",
+  "relatedGuide": ["ai-dev/prompt-and-review-playbook", "ai-dev", "ai-dev/ai-audit-gates", "runbooks/incident-response"],
+  "steps": [
+    {
+      "question": "jq ile events.jsonl içindeki ilk kaydın alan adlarını değerleri göstermeden listele.",
+      "acceptedCommands": ["head -n 1 events.jsonl | jq -r 'keys[]'", "head -1 events.jsonl | jq -r 'keys[]'"],
+      "expectedOutput": "authorization\ncustomer_email\nduration_ms\nroute_id\nstatus\nts",
+      "hint": "head -n 1 ile ilk kaydı jq -r 'keys[]' komutuna aktar.",
+      "explanation": "Yetkilendirme ve e-posta alanları var. Özet için sayısal alanları seçmek, bilinmeyen alanları yanlışlıkla aktarma riskini azaltır.",
+      "verification": "Gizli ve kişisel alanları değerlerini görüntülemeden saptadın."
+    },
+    {
+      "question": "jq -r ile yalnızca status ve duration_ms değerlerini sekmeyle ayrılmış olarak göster.",
+      "acceptedCommands": ["jq -r '[.status, .duration_ms] | @tsv' events.jsonl", "jq -r '[.status,.duration_ms] | @tsv' events.jsonl"],
+      "expectedOutput": "200\t42\n504\t30001\n504\t30005\n200\t38",
+      "hint": "İki alanı dizi olarak seç, ardından | @tsv kullan.",
+      "explanation": "İki 504 yaklaşık aynı sürede oluşmuş. Sayılar zaman aşımı olasılığına işaret ediyor ancak geciken bileşeni göstermiyor.",
+      "verification": "Yalnızca inceleme için gereken iki ölçümü ayırdın."
+    },
+    {
+      "type": "answer",
+      "question": "İki başarısız isteğin süresi saniye cinsinden yaklaşık hangi tam sayıda toplanıyor?",
+      "acceptedCommands": ["30", "30 saniye", "30 s", "30s"],
+      "hint": "Milisaniye değerlerini 1000’e böl.",
+      "explanation": "30 saniye sabit bir süre sınırını düşündürüyor. İlk kontrol olarak etkin proxy ayarını incele."
+    },
+    {
+      "question": "İlgili site dosyası /etc/nginx/sites-enabled/api.conf içinde yalnız proxy_read_timeout satırını seç.",
+      "acceptedCommands": ["grep proxy_read_timeout /etc/nginx/sites-enabled/api.conf", "grep -F 'proxy_read_timeout' /etc/nginx/sites-enabled/api.conf"],
+      "expectedOutput": "        proxy_read_timeout 30s;",
+      "hint": "grep ile yönergenin adını ve site dosyasının tam yolunu yaz.",
+      "explanation": "Süre ayarı gözlemle örtüşüyor. Bütün yapılandırmayı paylaşmadan hipotezi destekleyen bir veri daha elde ettin.",
+      "verification": "Önerilen ilk hipotezi dosyada salt okunur bir kontrolle sınadın."
+    },
+    {
+      "question": "Olay aralığına ait api-error.log dosyasında 'while reading response header' içeren satırların yalnızca sayısını getir.",
+      "acceptedCommands": ["grep -c 'while reading response header' api-error.log", "grep -Fc 'while reading response header' api-error.log"],
+      "expectedOutput": "2",
+      "hint": "grep -c eşleşen satırları yazdırmadan sayar.",
+      "explanation": "İki kayıt yanıt başlığı bekleme aşamasıyla uyumlu. İstek kimliği eşlemesi yapılmadan aynı istekler olduğunu kesinleştirme. Özete kanıtı ve belirsizliği birlikte ekle.",
+      "verification": "Ham hata kayıtları olmadan hipotezi destekleyen bir ölçüm daha topladın."
+    }
+  ],
+  "verification": "jq -r '.status' events.jsonl | sort | uniq -c ile örnek boyutunu doğrula. Özeti elle incele, müşteri verisi ve kimlik bilgisi bulunmadığını kontrol et. Sonraki adım için salt okunur bir doğrulama iste.",
+  "quiz": {
+    "question": "Kayıtlara yarın yeni bir kişisel veri alanı eklense hangi yaklaşım daha güvenlidir?",
+    "choices": ["Yalnızca authorization alanını çıkarmak", "İlk kaydı ham biçimde iletmek", "Gereken sayısal alanları açıkça seçip sonucu denetlemek"],
+    "correct": 2,
+    "explanation": "Açık alan seçimi yeni alanların istemeden özete eklenmesini önler. Seçilen değerleri ayrıca denetlemek gerekir."
+  }
+}

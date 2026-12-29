@@ -1,0 +1,57 @@
+{
+  "id": "network-ttfb",
+  "title": "Gecikme bağlantıda mı, ilk baytta mı?",
+  "description": "Yetkili test hedefi orders.example.com üzerindeki /reports isteği iki saniyede dönüyor. Aynı HTTPS uç noktasındaki /healthz hızlı. web-01 üzerinden gecikmenin hangi aşamada oluştuğunu ölç.",
+  "category": "Ağ ve DNS",
+  "difficulty": "İleri",
+  "relatedGuide": ["runbooks/network-latency", "troubleshooting/network", "reference/commands/network", "troubleshooting"],
+  "steps": [
+    {
+      "question": "dig ile orders.example.com için yalnızca IPv4 yanıtını al.",
+      "acceptedCommands": ["dig +short orders.example.com A", "dig orders.example.com A +short", "dig orders.example.com +short"],
+      "expectedOutput": "198.51.100.24",
+      "hint": "dig ile A kaydını +short biçiminde iste.",
+      "explanation": "Bu ölçümde tek bir IPv4 hedefi var. Ad çözümlemeyi ayrı tutarak ağ yoluna bak.",
+      "verification": "Ölçüm yapılan IPv4 hedefini belirledin."
+    },
+    {
+      "question": "mtr ile bu IP için sayısal adreslerden oluşan geniş rapor al. Ölçümü 10 turla sınırla.",
+      "acceptedCommands": ["mtr -rwn -c 10 198.51.100.24", "mtr -rw -n -c 10 198.51.100.24", "mtr -n -r -w -c 10 198.51.100.24", "mtr -rwnc 10 198.51.100.24"],
+      "table": true,
+      "expectedOutput": "Start: 2026-05-12T15:00:00+0000\nHOST: web-01          Loss%   Snt   Last   Avg  Best  Wrst StDev\n  1.|-- 192.0.2.1      0.0%    10    0.6   0.7   0.5   0.9   0.1\n  2.|-- 203.0.113.5   30.0%    10    4.1   4.3   4.0   4.7   0.3\n  3.|-- 198.51.100.24  0.0%    10   12.1  12.4  11.8  13.0   0.4",
+      "hint": "mtr için -r rapor, -w geniş çıktı, -n sayısal adres, -c tur sayısı verir.",
+      "explanation": "Ara düğüm bazı yoklamalara yanıt vermemiş. Son hedefte aynı kayıp görülmüyor. Ara düğümün ICMP yanıtlarını sınırlaması olası.",
+      "verification": "Ara düğümdeki eksik yanıtları uçtan uca kayıptan ayırdın."
+    },
+    {
+      "question": "curl -sS ile https://orders.example.com/reports gövdesini /dev/null yoluna gönder. -w ile time_connect, time_appconnect, time_starttransfer ve time_total değerlerini tek boşlukla ayır.",
+      "acceptedCommands": ["curl -sS -o /dev/null -w '%{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}' https://orders.example.com/reports", "curl -sSo /dev/null -w '%{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}' https://orders.example.com/reports"],
+      "expectedOutput": "0.016000 0.040000 2.140000 2.150000",
+      "hint": "Biçimi '%{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}' olarak ver.",
+      "explanation": "Değerler başlangıçtan itibaren geçen saniyeleri gösterir. TLS kurulumu 40 ms içinde bitmiş, ilk bayt 2,14 saniyede gelmiş.",
+      "verification": "TCP bağlantısı, TLS kurulumu, ilk bayt ve toplam sürenin zamanlarını ölçtün."
+    },
+    {
+      "type": "answer",
+      "question": "TLS kurulumunun bitişiyle ilk baytın gelişi arasında kaç milisaniye var?",
+      "acceptedCommands": ["2100", "2100 ms", "2100ms"],
+      "hint": "Üçüncü değerden ikinciyi çıkar ve 1000 ile çarp.",
+      "explanation": "2,140 − 0,040 = 2,100 saniye. Bu aralık istek iletimini, ağda geçen süreyi ve sunucudaki beklemeyi de içerir."
+    },
+    {
+      "question": "Aynı dört curl ölçümünü aynı alan adındaki /healthz için tekrarla.",
+      "acceptedCommands": ["curl -sS -o /dev/null -w '%{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}' https://orders.example.com/healthz", "curl -sSo /dev/null -w '%{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}' https://orders.example.com/healthz"],
+      "expectedOutput": "0.015000 0.039000 0.051000 0.052000",
+      "hint": "↑ ile önceki curl komutunu çağır, yalnızca yolu /healthz olarak değiştir.",
+      "explanation": "İki bağlantının kurulum süresi benzer. Fark rapor isteğinde ilk bayt beklenirken oluşuyor. Rapor yolunun proxy ve uygulama sürelerini karşılaştır.",
+      "verification": "Hızlı ve yavaş uç noktaları aynı ölçüm yöntemiyle karşılaştırdın."
+    }
+  ],
+  "verification": "Her iki curl ölçümünü aynı zaman aralığında tekrarla. /reports için time_starttransfer değerini proxy günlüklerindeki upstream süreleri ve uygulamanın p95 gecikmesiyle karşılaştır.",
+  "quiz": {
+    "question": "Bu ölçümler hangi sonucu destekler?",
+    "choices": ["İkinci yönlendirici HTTP isteklerinin %30’unu düşürüyor", "TLS kurulumu iki saniye sürüyor", "Rapor isteğinde TLS sonrasındaki bekleme ayrıca incelenmeli"],
+    "correct": 2,
+    "explanation": "Karşılaştırma, araştırmayı rapor yoluna daraltır. Kesin neden için sunucu tarafındaki süreler de gerekir."
+  }
+}

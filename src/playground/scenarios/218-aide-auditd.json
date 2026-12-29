@@ -1,0 +1,56 @@
+{
+  "id": "aide-auditd",
+  "title": "AIDE değişikliğini auditd kaydıyla eşleştirme",
+  "description": "Onaylı SSH bakımı sonrasında AIDE fark bildiriyor. Güvenilir referansı yenilemeden değişen dosyayı ve oturumu belirle.",
+  "category": "Güvenlik denetimi",
+  "difficulty": "İleri",
+  "relatedGuide": ["security/fim", "security/auditd", "security/monitoring"],
+  "steps": [
+    {
+      "question": "Bugünkü /var/log/aide/aide.log raporunda sshd_config geçen satırları bul.",
+      "acceptedCommands": ["sudo grep sshd_config /var/log/aide/aide.log", "sudo grep -F sshd_config /var/log/aide/aide.log"],
+      "expectedOutput": "File: /etc/ssh/sshd_config.d/50-policy.conf",
+      "hint": "sudo grep ardından aranan sözcüğü ve rapor yolunu yaz.",
+      "explanation": "AIDE değişen dosyayı saptamış. İşlemi hangi kimliğin yaptığını öğrenmek için denetim kaydına bak.",
+      "verification": "Dosya bütünlüğü raporundaki yolu belirledin."
+    },
+    {
+      "question": "auditctl üzerinden yüklü kurallardan sshd_config.d yolunu izleyeni getir.",
+      "acceptedCommands": ["sudo auditctl -l | grep sshd_config.d", "sudo auditctl -l | grep -F sshd_config.d"],
+      "expectedOutput": "-w /etc/ssh/sshd_config.d -p wa -k ssh_config",
+      "hint": "sudo auditctl -l çıktısını grep ile süz.",
+      "explanation": "wa yazma ve öznitelik değişimlerini kapsıyor. -k ile verilen anahtar olay sorgusunda işe yarar.",
+      "verification": "Yüklü kuralın yolunu ve olay anahtarını buldun."
+    },
+    {
+      "question": "Bugünkü ssh_config olaylarını ausearch ile yorumlanmış biçimde getir. grep -oE ile yalnızca auid ve uid alanlarını süz.",
+      "acceptedCommands": ["sudo ausearch -k ssh_config -ts today -i | grep -oE ' (auid|uid)=[^ ]+'", "sudo ausearch -k ssh_config --start today -i | grep -oE ' (auid|uid)=[^ ]+'"],
+      "expectedOutput": " auid=ops\n uid=root",
+      "hint": "sudo ausearch -k ssh_config -ts today -i sonuna | grep -oE ' (auid|uid)=[^ ]+' ekle.",
+      "explanation": "Bu örnekte bir olay var. auid giriş yapan hesabı, uid işlem anındaki gerçek kullanıcı kimliğini verir.",
+      "verification": "İlk oturum kimliğiyle işlem kimliğini ayırdın."
+    },
+    {
+      "type": "answer",
+      "question": "İlk oturumu açan kullanıcı hangisi?",
+      "acceptedCommands": ["ops", "auid=ops"],
+      "hint": "auid alanındaki adı yaz.",
+      "explanation": "ops hesabını bakım kaydıyla eşleştir. Kimlik eşleşmesi tek başına değişiklik izni anlamına gelmez."
+    },
+    {
+      "question": "Aynı sorgudan yalnızca name alanındaki mutlak dosya yollarını süz.",
+      "acceptedCommands": ["sudo ausearch -k ssh_config -ts today -i | grep -oE ' name=/[^ ]+'", "sudo ausearch -k ssh_config --start today -i | grep -oE ' name=/[^ ]+'"],
+      "expectedOutput": " name=/etc/ssh/sshd_config.d/50-policy.conf",
+      "hint": "Önceki sorgunun grep desenini ' name=/[^ ]+' yap.",
+      "explanation": "auditd ve AIDE aynı dosyayı işaret ediyor. İçerik farkını ve zamanını onay kaydıyla karşılaştır.",
+      "verification": "Bağımsız iki kayıtta aynı değişiklik yolunu doğruladın."
+    }
+  ],
+  "verification": "sudo sshd -t ile yapılandırmayı doğrula. sudo ausearch -k ssh_config -ts today -i çıktısındaki olay zamanını değişiklik kaydıyla karşılaştır. Onay tamamlanana kadar AIDE referansını koru.",
+  "quiz": {
+    "question": "Açıklanamayan bir değişiklik bulunduğunda ilk yaklaşım hangisi?",
+    "choices": ["Referansı hemen yenilemek", "İzlemeyi kapatmak", "Mevcut referansı koruyup dış kayıtlarla incelemek"],
+    "correct": 2,
+    "explanation": "Erken referans yenilemesi beklenmeyen değişikliği normal kabul edebilir."
+  }
+}

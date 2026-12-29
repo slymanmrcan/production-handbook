@@ -1,0 +1,59 @@
+{
+  "id": "red-use",
+  "title": "RED ve USE ile ödeme gecikmesini inceleme",
+  "description": "Müşteriler ödeme sayfasında bekliyor. Son iki dakikanın UTC özetleri bu dizinde. Trafik, 5xx ve p95 değerlerini işçi havuzu verileriyle eşleştir. Hedef p95 en fazla 500 ms, hata oranı %1'in altında.",
+  "category": "Performans",
+  "difficulty": "İleri",
+  "directory": "/srv/incident/metrics",
+  "relatedGuide": ["troubleshooting", "troubleshooting/performance", "how-to/monitoring", "runbooks/incident-response"],
+  "steps": [
+    {
+      "question": "Son iki dakika için HTTP ölçümlerini başlıkla birlikte oku. red.tsv dosyasının ilk üç satırını göster.",
+      "acceptedCommands": ["head -n 3 red.tsv", "head -3 red.tsv", "head -n3 red.tsv"],
+      "table": true,
+      "expectedOutput": "utc     requests  errors_5xx  p95_ms\n12:10       3000           6     210\n12:11       3000         150    1800",
+      "hint": "head -n ile satır sayısını belirt.",
+      "explanation": "Her iki dakikada ortalama 50 istek/s var. Son dakikada hem hatalar hem de p95 arttı.",
+      "verification": "İstek hızı, hata sayısı ve gecikmeyi aynı zaman aralığında karşılaştırdın."
+    },
+    {
+      "type": "answer",
+      "question": "12.11 dakikasında isteklerin yüzde kaçı 5xx ile sonuçlandı?",
+      "acceptedCommands": ["5", "%5", "5%", "yüzde 5"],
+      "hint": "150'yi 3000'e bölüp 100 ile çarp.",
+      "explanation": "Hata oranı %5. Hata ve gecikme hedefleri birlikte aşılmış. Şimdi kaynaklarda doygunluk işareti ara."
+    },
+    {
+      "question": "Hizmete ayrılan işçi havuzu için pool.tsv dosyasının ilk üç satırını göster.",
+      "acceptedCommands": ["head -n 3 pool.tsv", "head -3 pool.tsv", "head -n3 pool.tsv"],
+      "table": true,
+      "expectedOutput": "utc     busy  capacity  queued  rejected\n12:10      8        40       0         0\n12:11     40        40     182       125",
+      "hint": "Başlığı ve ölçümleri head -n 3 ile oku.",
+      "explanation": "Meşgul işçi sayısı kapasiteye ulaştı. Kuyruk ve reddedilen işler de artmış. Her reddi doğrudan bir HTTP hatasıyla eşleştirmek için istek kimlikleri gerekir.",
+      "verification": "Havuz kullanımı, kuyruk ve ret sayılarını USE açısından değerlendirdin."
+    },
+    {
+      "question": "12.11 satırını bağımlılık özetinden seç. Dosya adı dependencies.tsv.",
+      "acceptedCommands": ["grep '^12:11' dependencies.tsv", "grep 12:11 dependencies.tsv", "grep -F '12:11' dependencies.tsv"],
+      "expectedOutput": "12:11 db_p95_ms=14 bank_p95_ms=1720 cache_p95_ms=2",
+      "hint": "grep ile 12:11 metnini ara.",
+      "explanation": "Banka yanıtları en uzun gecikmeye sahip. Yüzdelikler hangi isteğin nerede beklediğini göstermediği için örnek bir istek iziyle kontrol et.",
+      "verification": "Darboğaz şüphesini ilgili dış bağımlılığa kadar daralttın."
+    },
+    {
+      "question": "İzleme ekibinin verdiği req-81 kimliğini traces.log içinde grep ile ara.",
+      "acceptedCommands": ["grep req-81 traces.log", "grep -F 'req-81' traces.log"],
+      "expectedOutput": "12:11:31.000 req-81 worker=17 start\n12:11:31.015 req-81 bank call\n12:11:32.715 req-81 bank timeout\n12:11:32.720 req-81 response=504 worker=17 released",
+      "hint": "Aranacak istek kimliğini dosya adından önce yaz.",
+      "explanation": "Bu istekte işçi 1,7 saniye banka yanıtını bekledi. Tek kayıt genelleme için yetersiz. Daha geniş örneklemi bağımlılık ekibiyle incele.",
+      "verification": "Kullanıcı hatasını tekil istek süresi ve işçi beklemesiyle ilişkilendirdin."
+    }
+  ],
+  "verification": "Yeni dakika özetlerinde tail -n 5 red.tsv ve tail -n 5 pool.tsv ile p95, hata oranı, kuyruk ve retleri tekrar değerlendir. Benzer yükte hedeflerin sağlandığını doğrula.",
+  "quiz": {
+    "question": "Havuzun tam kullanımının yanında hangi veri bekleyen iş biriktiğini gösteriyor?",
+    "choices": ["3000 HTTP isteği", "182 kuyruktaki iş", "40 işçi kapasitesi"],
+    "correct": 1,
+    "explanation": "Kullanım tam olsa da bekleyen iş bulunmayabilir. Kuyruk uzunluğu doğrudan beklemeye ilişkin bir sinyaldir."
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "id": "nginx-502",
+  "title": "Nginx 502 Bad Gateway hatası",
+  "description": "Dağıtım sonrasında portal.example.com/healthz adresi 502 döndürüyor. web-01 üzerinde Nginx’in hedeflediği portu portal sürecinin dinlediği portla karşılaştır.",
+  "difficulty": "Orta",
+  "category": "Nginx",
+  "relatedGuide": ["how-to/reverse-proxy", "how-to/nginx", "recipes/nginx", "file-templates/nginx"],
+  "quiz": {
+    "question": "Bir sonraki dağıtımda uygulamanın portu değişirse Nginx site dosyasında hangi yönergenin hedefini kontrol edersin?",
+    "choices": ["server_name", "proxy_pass", "access_log"],
+    "correct": 1,
+    "explanation": "proxy_pass isteğin iletileceği hedefi belirler. server_name sanal sunucuyu seçer, access_log erişim kayıtlarını yönetir."
+  },
+  "steps": [
+    {
+      "question": "Çalışan Nginx’e dokunmadan yapılandırma dosyalarının sözdizimini test et.",
+      "acceptedCommands": ["sudo nginx -t"],
+      "expectedOutput": "nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\nnginx: configuration file /etc/nginx/nginx.conf test is successful",
+      "hint": "sudo nginx komutunu test anlamına gelen küçük -t seçeneğiyle kullan.",
+      "explanation": "Dosyalar sözdizimi testini geçti. Nginx’in uygulamaya bağlanabildiğini ayrıca kontrol etmelisin.",
+      "verification": "nginx -t ile yapılandırma testinin sınırlarını gördün."
+    },
+    {
+      "question": "Nginx hata günlüğünün son iki satırını tail ile getir.",
+      "acceptedCommands": ["sudo tail -n 2 /var/log/nginx/error.log", "tail -n 2 /var/log/nginx/error.log", "tail -n2 /var/log/nginx/error.log", "tail -2 /var/log/nginx/error.log"],
+      "expectedOutput": "2026/05/12 10:11:02 [error] 1128#1128: *61 connect() failed (111: Connection refused) while connecting to upstream, client: 203.0.113.45, server: portal.example.com, request: \"GET / HTTP/1.1\", upstream: \"http://127.0.0.1:3000/\", host: \"portal.example.com\"\n2026/05/12 10:11:09 [error] 1128#1128: *62 connect() failed (111: Connection refused) while connecting to upstream, client: 203.0.113.45, server: portal.example.com, request: \"GET /healthz HTTP/1.1\", upstream: \"http://127.0.0.1:3000/healthz\", host: \"portal.example.com\"",
+      "hint": "sudo tail komutuna -n 2 ve /var/log/nginx/error.log yolunu ekle.",
+      "explanation": "İstekler Nginx’e ulaşmış. Hem ana sayfa hem de sağlık kontrolü için uygulamaya bağlantı kurulurken Connection refused hatası alınmış.",
+      "verification": "error.log içindeki upstream alanından başarısız bağlantının hedefini buldun."
+    },
+    {
+      "type": "answer",
+      "question": "Nginx, /healthz isteğini uygulamanın hangi portuna iletmeye çalışmış?",
+      "acceptedCommands": ["3000", "127.0.0.1:3000"],
+      "hint": "İkinci satırdaki upstream adresinde 127.0.0.1 ile /healthz arasındaki sayıyı oku.",
+      "explanation": "Nginx 127.0.0.1:3000 adresine bağlanmaya çalışıyor. Şimdi uygulamanın hangi adreste dinlediğini bul."
+    },
+    {
+      "question": "Dinleyen TCP soketlerini sayısal portlar ve süreç bilgisiyle listele. grep ile portal sürecini filtrele.",
+      "acceptedCommands": ["sudo ss -lntp | grep portal", "sudo ss -tlnp | grep portal", "sudo ss -ltnp | grep portal", "sudo ss -lntp | grep -i portal", "sudo ss -lntp | grep 'portal'", "sudo ss -lntp | grep \"portal\""],
+      "expectedOutput": "LISTEN 0 511 127.0.0.1:3001 0.0.0.0:* users:((\"portal\",pid=3342,fd=21))",
+      "hint": "sudo ss -lntp çıktısını | grep portal ile süz.",
+      "explanation": "portal yalnızca 127.0.0.1:3001 üzerinde dinliyor. Nginx günlüğündeki 3000 ile uygulamanın 3001 portu eşleşmiyor.",
+      "verification": "ss ile uygulamanın gerçek dinleme adresini proxy hedefiyle karşılaştırdın."
+    },
+    {
+      "question": "Nginx’i aradan çıkar. curl ile portal sürecinin dinlediği IPv4 adresindeki /healthz yoluna HTTP HEAD isteği gönder.",
+      "acceptedCommands": ["curl -I http://127.0.0.1:3001/healthz", "curl --head http://127.0.0.1:3001/healthz", "curl -sI http://127.0.0.1:3001/healthz", "curl -Is http://127.0.0.1:3001/healthz", "curl -I 127.0.0.1:3001/healthz"],
+      "expectedOutput": "HTTP/1.1 200 OK\nContent-Type: text/plain\nContent-Length: 2\nDate: Tue, 12 May 2026 10:12:04 GMT\nConnection: keep-alive",
+      "hint": "curl -I ile yalnızca başlıkları iste. http:// ile başla, ss çıktısındaki yerel adresi kullan ve sonuna /healthz ekle.",
+      "explanation": "Uygulama 3001 portundan 200 döndürüyor. Dağıtımda kararlaştırılan portu kontrol ederek Nginx hedefi ile uygulama ayarını eşleştir.",
+      "verification": "curl -I ile uygulamanın doğrudan yanıtını dışarıdaki 502 yanıtından ayırdın."
+    }
+  ],
+  "verification": "Portlar eşleştirildikten sonra sudo nginx -t ile yapılandırmayı doğrula. Değişiklik devreye alındığında curl -I https://portal.example.com/healthz ile 200 yanıtını ve hata günlüğünde yeni bağlantı reddi olmadığını kontrol et."
+}

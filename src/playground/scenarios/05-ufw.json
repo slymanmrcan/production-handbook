@@ -1,0 +1,58 @@
+{
+  "id": "ufw-https",
+  "title": "UFW kurallarında HTTPS engeli",
+  "description": "web-01 üzerindeki site çoğu kullanıcıya açılıyor. 198.51.100.27 adresindeki ofis istemcisinin HTTPS bağlantısı ise zaman aşımına uğruyor. Kuralları değiştirmeden nedeni bul.",
+  "difficulty": "Orta",
+  "category": "UFW",
+  "relatedGuide": ["security/firewall", "how-to/port-checks", "troubleshooting/network", "reference/commands/network"],
+  "quiz": {
+    "question": "UFW’de izin görünmesine ve Nginx’in dinlemesine rağmen dış bağlantı zaman aşımına uğruyor. Hangi katmanı da kontrol etmelisin?",
+    "choices": ["Bulut güvenlik duvarı", "Log saklama süresi", "Swap boyutu"],
+    "correct": 0,
+    "explanation": "Bulut sağlayıcısının ağ kuralları, paketler sunucuya ulaşmadan önce trafiği engelleyebilir."
+  },
+  "steps": [
+    {
+      "question": "UFW’nin etkin olup olmadığını ve varsayılan trafik politikalarını ayrıntılı olarak göster.",
+      "acceptedCommands": ["sudo ufw status verbose"],
+      "table": true,
+      "expectedOutput": "Status: active\nLogging: on (low)\nDefault: deny (incoming), allow (outgoing), deny (routed)\nNew profiles: skip\n\nTo                         Action      From\n--                         ------      ----\n2222/tcp                   ALLOW IN    203.0.113.10\n80/tcp                     ALLOW IN    Anywhere\n443/tcp                    DENY IN     198.51.100.0/24\n443/tcp                    ALLOW IN    Anywhere\n80/tcp (v6)                ALLOW IN    Anywhere (v6)\n443/tcp (v6)               ALLOW IN    Anywhere (v6)",
+      "hint": "sudo ufw status komutuna varsayılan politikaları da gösteren verbose seçeneğini ekle.",
+      "explanation": "UFW etkin. Default satırı, açıkça bir kuralla eşleşmeyen trafik için uygulanan politikayı gösterir.",
+      "verification": "ufw status verbose ile etkinliği ve varsayılan politikaları okudun."
+    },
+    {
+      "type": "answer",
+      "question": "Hiçbir kuralla eşleşmeyen yeni bir gelen bağlantıya hangi varsayılan işlem uygulanır? İngilizce işlem adını yaz.",
+      "acceptedCommands": ["deny", "deny (incoming)"],
+      "hint": "Default satırında (incoming) ifadesinin hemen soluna bak.",
+      "explanation": "Gelen trafik için varsayılan işlem deny. Şimdi HTTPS isteğinin belirli bir kuralla eşleşip eşleşmediğini incele."
+    },
+    {
+      "question": "Sunucuda TCP 443 portunu hangi sürecin dinlediğini ss ile kontrol et. Yalnızca bu portu göster.",
+      "acceptedCommands": ["sudo ss -lntp '( sport = :443 )'", "sudo ss -lntp 'sport = :443'", "sudo ss -lntp \"( sport = :443 )\"", "sudo ss -lntp \"sport = :443\"", "sudo ss -tlnp 'sport = :443'", "sudo ss -ltnp 'sport = :443'"],
+      "table": true,
+      "expectedOutput": "State  Recv-Q Send-Q Local Address:Port Peer Address:Port Process\nLISTEN 0      511          0.0.0.0:443        0.0.0.0:*   users:((\"nginx\",pid=1128,fd=7),(\"nginx\",pid=1127,fd=7))\nLISTEN 0      511             [::]:443           [::]:*   users:((\"nginx\",pid=1128,fd=8),(\"nginx\",pid=1127,fd=8))",
+      "hint": "sudo ss -lntp ile başla. Yerel port filtresini tek tırnak içinde '( sport = :443 )' olarak ekle.",
+      "explanation": "Nginx hem IPv4 hem IPv6 üzerinde 443 portunu dinliyor. Ofis istemcisinin IPv4 adresi için kural sırasına bak.",
+      "verification": "ss ile 443 portunda Nginx dinleyicisinin bulunduğunu doğruladın."
+    },
+    {
+      "question": "UFW kurallarını geçerli sıra numaralarıyla listele.",
+      "acceptedCommands": ["sudo ufw status numbered"],
+      "table": true,
+      "expectedOutput": "Status: active\n\n     To                         Action      From\n     --                         ------      ----\n[ 1] 2222/tcp                   ALLOW IN    203.0.113.10\n[ 2] 80/tcp                     ALLOW IN    Anywhere\n[ 3] 443/tcp                    DENY IN     198.51.100.0/24\n[ 4] 443/tcp                    ALLOW IN    Anywhere\n[ 5] 80/tcp (v6)                ALLOW IN    Anywhere (v6)\n[ 6] 443/tcp (v6)               ALLOW IN    Anywhere (v6)",
+      "hint": "sudo ufw status komutunun numaralı görünümü için numbered seçeneğini kullan.",
+      "explanation": "Aynı hedef porta birden fazla kural uygulanabilir. Kaynak adresi ve hedef portu birlikte eşleştirerek yukarıdan aşağıya ilerle.",
+      "verification": "ufw status numbered ile belirli bir kaynak ağına ait kuralın genel izinden önce geldiğini gördün."
+    },
+    {
+      "type": "answer",
+      "question": "198.51.100.27 adresinden TCP 443’e gelen bağlantıyı hangi kural engelliyor? Kural numarasını yaz.",
+      "acceptedCommands": ["3", "[3]", "[ 3]", "3. kural"],
+      "hint": "198.51.100.27, 198.51.100.0/24 ağı içinde. Bu kaynakla ve 443/tcp ile ilk eşleşen satırı bul.",
+      "explanation": "3 numaralı DENY kuralı ofis ağını kapsıyor. Bağlantı daha aşağıdaki genel ALLOW kuralına ulaşmıyor. Kuralın amacını değişiklik öncesinde doğrula."
+    }
+  ],
+  "verification": "Onaylı düzenleme sonrasında sudo ufw status numbered ile sıralamayı ve 203.0.113.10 için SSH iznini tekrar kontrol et. Ofis istemcisinden curl -I https://portal.example.com ile HTTP yanıtı alındığını doğrula."
+}

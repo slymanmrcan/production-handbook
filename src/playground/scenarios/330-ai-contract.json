@@ -1,0 +1,60 @@
+{
+  "id": "ai-compose-contract",
+  "title": "AI’ın önerdiği Compose ağını sözleşmeyle karşılaştır",
+  "description": "Bir uygulama deposunda AGENTS.md altyapı kurallarını içeriyor. AI tarafından önerilen Compose dosyası incelemede. Güvenilir inceleme ortamında dosya yolları ve kaynaklar önceden kontrol edildi. Servisleri başlatmadan ağ sınırlarını karşılaştır.",
+  "category": "AI ile geliştirme",
+  "difficulty": "İleri",
+  "directory": "/srv/review/app",
+  "relatedGuide": ["ai-dev", "ai-dev/context-templates", "ai-dev/infra-context", "ai-dev/app-contracts", "ai-dev/ai-audit-gates", "architecture/overview"],
+  "steps": [
+    {
+      "question": "AGENTS.md içinde backend ağından bahseden satırları göster.",
+      "acceptedCommands": ["grep backend AGENTS.md", "grep -F 'backend' AGENTS.md"],
+      "expectedOutput": "- Keep db on the internal backend network only.\n- The edge proxy must never join backend.",
+      "hint": "grep ile backend ifadesini ara.",
+      "explanation": "İki koşul var. Ağın kendisi iç ağ olmalı ve edge bu ağa katılmamalı.",
+      "verification": "Proje kurallarını sınanabilir iki koşula çevirdin."
+    },
+    {
+      "question": "docker compose config ile modeli sessiz doğrula. Başarılıysa VALID yazdır.",
+      "acceptedCommands": ["docker compose config --quiet && echo VALID", "docker compose config -q && echo VALID"],
+      "expectedOutput": "VALID",
+      "hint": "config --quiet sonrasında && echo VALID kullan.",
+      "explanation": "Compose bu modeli okuyabiliyor. Uygulama deposunun ağ kuralları ayrıca denetlenmeli.",
+      "verification": "Dosyayı dağıtım yapmadan Compose ile doğruladın."
+    },
+    {
+      "question": "docker compose config --format json çıktısında jq ile sadece backend ağının internal değerini göster.",
+      "acceptedCommands": ["docker compose config --format json | jq '.networks.backend.internal'", "docker compose config --format json | jq -r '.networks.backend.internal'"],
+      "expectedOutput": "true",
+      "hint": "jq sorgusunda .networks.backend.internal yolunu kullan.",
+      "explanation": "backend iç ağ olarak tanımlı. Aynı ağa bağlanan servisler yine birbirlerine ulaşabilir.",
+      "verification": "Ağın iç ağ olarak tanımlandığını kontrol ettin."
+    },
+    {
+      "question": "Aynı modeli kullanarak backend ağına katılan servisleri bul. jq ile her servisin ağlarını gösterebilir veya yalnızca backend üyelerini listeleyebilirsin.",
+      "acceptedCommands": ["docker compose config --format json | jq -r '.services | to_entries[] | select(.value.networks | has(\"backend\")) | .key'", "docker compose config --format json | jq -r '.services | to_entries[] | select(.value.networks|has(\"backend\")) | .key'", "docker compose config --format json | jq -c '.services | map_values(.networks | keys)'"],
+      "expectedOutput": "api\ndb\nedge",
+      "outputByCommand": {
+        "docker compose config --format json | jq -c '.services | map_values(.networks | keys)'": "{\"api\":[\"backend\",\"proxy\"],\"db\":[\"backend\"],\"edge\":[\"backend\",\"proxy\"]}"
+      },
+      "hint": "↑ ile önceki komutu getir. Borudan sonraki kısmı jq -c '.services | map_values(.networks | keys)' ile değiştir. keys ağ adlarını çıkarır.",
+      "explanation": "api ve db ile birlikte edge de veri ağına katılıyor. Bu durum sunucuda port açılmasa bile kurala aykırı.",
+      "verification": "Ağ üyeliklerini servis bazında çıkardın."
+    },
+    {
+      "type": "answer",
+      "question": "Öneri yeniden incelenmeden önce hangi servis backend ağından çıkarılmalı?",
+      "acceptedCommands": ["edge", "edge proxy"],
+      "hint": "AGENTS.md içindeki ikinci koşulu hatırla.",
+      "explanation": "Edge yalnızca API ile paylaştığı proxy ağında kalmalı. Düzeltilmiş dosyanın modelini tekrar kontrol etmeden yayına izin verme."
+    }
+  ],
+  "verification": "Düzeltme sonrası docker compose config --format json | jq '.services.edge.networks | keys' ile yalnız proxy ağını bekle. Aynı incelemeyi db için yap ve yalnız backend gördüğünü doğrula.",
+  "quiz": {
+    "question": "Dosya VALID çıktısı verdiği halde neden dağıtım durduruldu?",
+    "choices": ["Ağın adında küçük harf var", "Geçerli Compose modeli proje izolasyon kuralını ihlal ediyor", "İç ağlar Compose tarafından desteklenmiyor"],
+    "correct": 1,
+    "explanation": "Compose modeli teknik olarak geçerli olabilir. Projenin erişim kurallarını doğrulamak ayrı bir inceleme adımıdır."
+  }
+}

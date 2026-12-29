@@ -1,0 +1,65 @@
+{
+  "id": "compose-first-launch",
+  "title": "İlk Compose yayınında API’yi devreye al",
+  "description": "İzole kabul ortamındaki tek servisli rates projesinde imaj ve güvenlik kontrolleri tamamlandı. Önceden tanımlanmış host Nginx, 4100 portuna yönlendiriyor. API’yi başlatıp iki uçtan doğrula.",
+  "directory": "/srv/rates",
+  "category": "Docker Compose",
+  "difficulty": "Başlangıç",
+  "relatedGuide": ["how-to/docker-compose", "architecture/port-strategy", "file-templates/docker-compose", "checklists/app-launch", "getting-started/roadmap"],
+  "steps": [
+    {
+      "question": "Compose modelini değerleri göstermeden doğrula. Geçerse OK yazdır.",
+      "acceptedCommands": ["docker compose config -q && echo OK", "docker compose config --quiet && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "config -q ve ardından && echo OK kullan.",
+      "explanation": "Model okunabiliyor. Bu kontrolde uygulama henüz çalıştırılmadı.",
+      "verification": "Çalıştırmadan önce Compose yapılandırmasını doğruladın."
+    },
+    {
+      "question": "api servisini arka planda başlat ve sağlık kontrolünü en fazla 60 saniye bekle.",
+      "acceptedCommands": ["docker compose up -d --wait --wait-timeout 60 api", "docker compose up --wait --wait-timeout 60 api", "docker compose up --detach --wait --wait-timeout 60 api"],
+      "expectedOutput": " Container rates-api-1  Creating\n Container rates-api-1  Created\n Container rates-api-1  Starting\n Container rates-api-1  Started\n Container rates-api-1  Waiting\n Container rates-api-1  Healthy",
+      "hint": "docker compose up -d sonrasında --wait --wait-timeout 60 api ekle.",
+      "explanation": "Bu serviste bir healthcheck tanımlı. Compose onun başarılı olmasını bekledi.",
+      "verification": "API’yi tanımlı bekleme süresiyle başlattın."
+    },
+    {
+      "question": "Compose ile api servisinin 8080 portu için host adresini ve portunu bul.",
+      "acceptedCommands": ["docker compose port api 8080", "docker compose port --protocol tcp api 8080"],
+      "expectedOutput": "127.0.0.1:4100",
+      "hint": "docker compose port sonrasında servis adı ve konteyner portu gelir.",
+      "explanation": "Sunucu yalnızca loopback üzerinden bu eşlemeyi kullanıyor.",
+      "verification": "Port yayınının 127.0.0.1 ile sınırlı olduğunu kontrol ettin."
+    },
+    {
+      "type": "answer",
+      "question": "Host üzerindeki Nginx hangi port numarasını hedeflemeli?",
+      "acceptedCommands": ["4100"],
+      "hint": "Çıktıda iki noktadan sonraki sayıya bak.",
+      "explanation": "Nginx, 4100 üzerinden konteyner içindeki 8080 portuna ulaşır."
+    },
+    {
+      "question": "Yerel eşlemedeki /healthz yanıtını curl ile oku.",
+      "acceptedCommands": ["curl -fsS http://127.0.0.1:4100/healthz", "curl -sSf http://127.0.0.1:4100/healthz"],
+      "expectedOutput": "{\"status\":\"ok\",\"version\":\"1.3.2\"}",
+      "hint": "curl -fsS ile HTTP adresine /healthz ekle.",
+      "explanation": "Yerel uygulama beklenen sürümü bildiriyor. Nginx üzerinden de aynı yanıtı kontrol et.",
+      "verification": "Host üzerinden API sağlığını doğruladın."
+    },
+    {
+      "question": "rates.example.com alan adında aynı yolu HTTPS ile sınayıp yanıtı oku.",
+      "acceptedCommands": ["curl -fsS https://rates.example.com/healthz", "curl -sSf https://rates.example.com/healthz"],
+      "expectedOutput": "{\"status\":\"ok\",\"version\":\"1.3.2\"}",
+      "hint": "Önceki çağrıda yerel adresi https://rates.example.com ile değiştir.",
+      "explanation": "Proxy aynı sürümü sunuyor. Kullanıcı yolunu tamamlamak için örnek bir kur sorgusu da yapılabilir.",
+      "verification": "HTTPS üzerinden sunulan sürümü yerel yanıtla karşılaştırdın."
+    }
+  ],
+  "verification": "docker compose ps ile api durumunu ve curl -fsS https://rates.example.com/healthz ile dönen sürümü birkaç dakika sonra yeniden doğrula.",
+  "quiz": {
+    "question": "Healthcheck tanımlanmayan bir serviste --wait neyi bekler?",
+    "choices": ["İlk gerçek kullanıcı isteğini", "Sertifika doğrulamasını", "Servisin çalışır duruma gelmesini"],
+    "correct": 2,
+    "explanation": "Uygulamanın hazır olduğunu ayırt etmek için anlamlı bir sağlık kontrolü gerekir."
+  }
+}

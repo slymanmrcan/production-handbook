@@ -1,0 +1,57 @@
+{
+  "id": "archive-recovery",
+  "title": "Yarım kalan SQL arşivi için sağlam kopya bulma",
+  "description": "Geri yükleme provası dosya hatasıyla durdu. Karantina dizininde aynı yedeğin yerel ve uzak kopyaları ile güvenilir kaynaktan doğrulanmış offsite.sha256 kaydı var. İki dosyayı da değiştirmeden incele.",
+  "category": "Yedekleme ve kurtarma",
+  "difficulty": "Başlangıç",
+  "directory": "/srv/dr/check",
+  "relatedGuide": ["runbooks/backup-restore-fail", "how-to/backups", "reference/commands/file"],
+  "steps": [
+    {
+      "question": "local.sql.gz ve offsite.sql.gz dosyalarının adlarını ve bayt cinsinden boyutlarını stat ile sırayla göster.",
+      "acceptedCommands": ["stat -c '%n %s' local.sql.gz offsite.sql.gz", "stat --format='%n %s' local.sql.gz offsite.sql.gz"],
+      "expectedOutput": "local.sql.gz 1048576\noffsite.sql.gz 1592904",
+      "hint": "stat -c '%n %s' sonrasında iki dosya adını sırayla yaz.",
+      "explanation": "İki kopya farklı boyutta. Boyut farkı hangisinin kullanılabilir olduğunu tek başına göstermez.",
+      "verification": "Aynı arşivin kopyalarını bayt cinsinden karşılaştırdın."
+    },
+    {
+      "question": "Yerel kopyayı açmadan gzip bütünlük testinden geçir.",
+      "acceptedCommands": ["gzip -t local.sql.gz", "gzip --test local.sql.gz"],
+      "expectedOutput": "gzip: local.sql.gz: unexpected end of file",
+      "hint": "gzip komutunun -t seçeneğini kullan.",
+      "explanation": "Akış beklenmedik bir yerde sona erdi. Kısmi çıktıyı SQL istemcisine aktarmak tutarsız veri bırakabilir.",
+      "verification": "Kesik arşivi geri yükleme öncesinde ayıkladın."
+    },
+    {
+      "question": "Uzak kopyayı offsite.sha256 içindeki kayıtla sha256sum üzerinden karşılaştır.",
+      "acceptedCommands": ["sha256sum -c offsite.sha256", "sha256sum --check offsite.sha256"],
+      "expectedOutput": "offsite.sql.gz: OK",
+      "hint": "sha256sum -c komutuna dosya listesi içeren kayıt dosyasını ver.",
+      "explanation": "İndirilen kopya güvenilir kayıttaki baytlarla eşleşiyor. Kaynak arşivin kendisinin sağlamlığını da kontrol et.",
+      "verification": "İndirme sonrası bütünlüğü bağımsız kayıtla sınadın."
+    },
+    {
+      "question": "Uzak kopyayı gzip ile test et ve yalnız başarı durumunda OK yazdır.",
+      "acceptedCommands": ["gzip -t offsite.sql.gz && echo OK", "gzip --test offsite.sql.gz && echo OK", "gunzip -t offsite.sql.gz && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "Testten sonra && echo OK ekle.",
+      "explanation": "Uzak kopya sıkıştırma katmanında sağlıklı. SQL'in geri yüklenebilirliğini ayrı bir ortamda sınamak gerekiyor.",
+      "verification": "Alternatif kopyanın gzip testini tamamladın."
+    },
+    {
+      "type": "answer",
+      "question": "İzole geri yükleme testine hangi dosya adıyla devam edersin?",
+      "acceptedCommands": ["offsite.sql.gz", "./offsite.sql.gz", "/srv/dr/check/offsite.sql.gz"],
+      "hint": "Hem doğrulama kaydıyla eşleşen hem de gzip testini geçen kopyayı seç.",
+      "explanation": "Uzak kopya iki kontrolü de geçti. Yerel kopyayı aktarım sorununun incelenmesi için sakla."
+    }
+  ],
+  "verification": "sha256sum -c offsite.sha256 && gzip -t offsite.sql.gz başarıyla bitmeli. İzole geri yüklemeden sonra beklenen satır sayılarıyla karşılaştır ve yerel aktarım hatasını olay kaydına ekle.",
+  "quiz": {
+    "question": "İki kopya da bütünlük testinde başarısız olursa ne yaparsın?",
+    "choices": ["Arşivleri korur, kurtarma sorumlusuna haber verir ve önceki doğrulanmış kopyayı araştırırım", "Dosya uzantısını değiştiririm", "Daha büyük dosyayı canlı veritabanında denerim"],
+    "correct": 0,
+    "explanation": "Kurtarma noktası geriye kayabilir. Olası veri kaybını ve yeni kurtarma süresini ekiple değerlendir."
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "id": "clone-fstab",
+  "title": "Tar ile taşınan sistemde kök disk eşleştirmesi",
+  "description": "Kurtarma ortamında sistem arşivi boş hedefe açılmış. Yeni kök /mnt/yeni-disk altında. İlk açılıştan önce arşiv, aygıt ve fstab kaydını karşılaştır. Diske yazma ve sistemi yeniden başlatma.",
+  "category": "Yedekleme ve kurtarma",
+  "difficulty": "İleri",
+  "directory": "/mnt/backup",
+  "relatedGuide": ["how-to/system-clone", "how-to/storage-lvm", "reference/commands/disk"],
+  "steps": [
+    {
+      "question": "server-full-backup.tar.gz içinde etc/fstab kaydını dosyayı çıkarmadan tar ile listele.",
+      "acceptedCommands": ["tar -tzf server-full-backup.tar.gz etc/fstab", "tar tzf server-full-backup.tar.gz etc/fstab"],
+      "expectedOutput": "etc/fstab",
+      "hint": "Listeleme için -t, gzip için -z, arşiv adı için -f kullan. Son argüman etc/fstab.",
+      "explanation": "Arşivdeki göreli yol eski sistemin disk eşleştirmelerini taşıyor.",
+      "verification": "Arşivde fstab dosyasını yazma yapmadan buldun."
+    },
+    {
+      "question": "findmnt ile /mnt/yeni-disk bağlantı noktasının kaynak aygıtını başlıksız yazdır.",
+      "acceptedCommands": ["findmnt -n -o SOURCE /mnt/yeni-disk", "findmnt -no SOURCE /mnt/yeni-disk"],
+      "expectedOutput": "/dev/vdc2",
+      "hint": "findmnt -n -o SOURCE sonrasında bağlantı noktasını yaz.",
+      "explanation": "Hedef kök /dev/vdc2 üzerinde. Kurtarma sisteminin kendi kök diskine işlem uygulamamalısın.",
+      "verification": "Açılan arşivin hedef aygıtını teyit ettin."
+    },
+    {
+      "question": "sudo blkid ile bu aygıtın yalnız UUID değerini göster.",
+      "acceptedCommands": ["sudo blkid -s UUID -o value /dev/vdc2", "sudo blkid -o value -s UUID /dev/vdc2"],
+      "expectedOutput": "f2a8d371-b80f-44a1-a8fa-9ee734a78b15",
+      "hint": "Alan için -s UUID, tek değer için -o value kullan.",
+      "explanation": "Yeni dosya sisteminin kalıcı kimliğini aldın. Sanal disk adı başka bir açılışta değişebilir.",
+      "verification": "Yeni kök dosya sisteminin kalıcı kimliğini okudun."
+    },
+    {
+      "question": "Hedefteki /mnt/yeni-disk/etc/fstab içinden ikinci alanı / olan satırı awk ile seç.",
+      "acceptedCommands": ["awk '$2 == \"/\"' /mnt/yeni-disk/etc/fstab", "awk '$2==\"/\"' /mnt/yeni-disk/etc/fstab"],
+      "expectedOutput": "UUID=913c81b2-ec83-4e05-990f-e5b77c985825 / ext4 defaults 0 1",
+      "hint": "awk koşulunda $2 ile ikinci alanı seç. Koşulun tamamı tek tırnak içinde olmalı.",
+      "explanation": "Klonlanan sistemdeki fstab hâlâ kaynak diskin kimliğini kullanıyor. Kök disk satırı açılış öncesi düzeltilmeli.",
+      "verification": "Eski UUID ile yeni aygıt arasındaki uyuşmazlığı saptadın."
+    },
+    {
+      "type": "answer",
+      "question": "Yeni kök satırında UUID= sonrasında hangi değer yer almalı?",
+      "acceptedCommands": ["f2a8d371-b80f-44a1-a8fa-9ee734a78b15", "UUID=f2a8d371-b80f-44a1-a8fa-9ee734a78b15"],
+      "hint": "blkid çıktısındaki kimliği kopyala.",
+      "explanation": "Yeni diskin UUID değeri kullanılmalı. Ayrı /boot veya EFI bölümlerini de kendi kimlikleriyle doğrula."
+    }
+  ],
+  "verification": "Düzeltme sonrası hedef ortamda findmnt --verify --tab-file /mnt/yeni-disk/etc/fstab çalıştır. Önyükleyicinin hedef diskini ve arşiv dışında kalan dosya sistemlerini ayrıca doğrula. Açılışı önce izole ortamda dene.",
+  "quiz": {
+    "question": "Arşiv --one-file-system ile yalnız / üzerinden alınmışsa ayrı bir /boot için hangi kontrol gerekir?",
+    "choices": ["Ayrı /boot içeriğinin de yedeklenip geri yüklendiğini kontrol etmek", "Arşivin adını /boot yapmak", "Kök UUID'sini /boot için de kullanmak"],
+    "correct": 0,
+    "explanation": "Tar farklı bir dosya sistemine geçmediğinde bağlantı noktasının içeriği arşiv dışında kalır."
+  }
+}

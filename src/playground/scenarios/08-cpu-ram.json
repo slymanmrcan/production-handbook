@@ -1,0 +1,58 @@
+{
+  "id": "cpu-ram",
+  "title": "CPU ve RAM kullanımını inceleme",
+  "description": "Dört vCPU’lu web-01 üzerinde rapor üretimi başlayınca yanıt süreleri arttı. Bellek, CPU ve disk bekleme verilerini karşılaştırıp ilk inceleyeceğin süreci bul.",
+  "difficulty": "Orta",
+  "category": "Performans",
+  "relatedGuide": ["troubleshooting/performance", "runbooks/cpu-spike", "runbooks/oom-kill", "how-to/monitoring", "troubleshooting/cheat-sheet"],
+  "quiz": {
+    "question": "Bir sonraki ölçümde CPU’nun çoğu boşta ama vmstat çıktısında b ve wa sürekli yüksek. Önce hangi alanı incelersin?",
+    "choices": ["Disk ve diğer I/O beklemeleri", "TLS sertifika tarihleri", "SSH dosya izinleri"],
+    "correct": 0,
+    "explanation": "b, I/O bekleyen süreçleri, wa ise I/O beklemesine ayrılan CPU zamanını gösterir. Depolama ve ağ dosya sistemlerini inceleyerek nedeni daraltabilirsin."
+  },
+  "steps": [
+    {
+      "question": "RAM ve swap kullanımını okunabilir birimlerle göster.",
+      "acceptedCommands": ["free -h", "free --human"],
+      "table": true,
+      "expectedOutput": "               total        used        free      shared  buff/cache   available\nMem:           7.7Gi       2.6Gi       370Mi        84Mi       5.0Gi       5.1Gi\nSwap:          2.0Gi          0B       2.0Gi",
+      "hint": "free komutunu insan tarafından okunabilir birimler için -h ile kullan.",
+      "explanation": "Linux boş belleği önbellek için kullanabilir. Yeni uygulamaların swap kullanmadan ne kadar bellek alabileceğini available sütunundan tahmin edebilirsin.",
+      "verification": "free -h ile RAM, önbellek ve swap değerlerini birlikte okudun."
+    },
+    {
+      "type": "answer",
+      "question": "Yeni uygulamalar için tahmini kullanılabilir RAM ne kadar? Mem satırındaki değeri birimiyle yaz.",
+      "acceptedCommands": ["5.1Gi", "5.1 Gi", "5.1GiB", "5.1 GiB", "5,1Gi", "5,1 Gi", "5,1GiB", "5,1 GiB"],
+      "hint": "Mem satırının en sağındaki available değerine bak. free sütunundaki 370Mi yalnızca tamamen boş bellektir.",
+      "explanation": "Yaklaşık 5,1 GiB kullanılabilir RAM var ve swap kullanımı sıfır. Bu ölçümde belirgin bir bellek sıkışması görünmüyor."
+    },
+    {
+      "question": "vmstat ile bir saniye arayla toplam üç satır veri al. Son iki satırdaki CPU ve bekleme değerlerini karşılaştır.",
+      "acceptedCommands": ["vmstat 1 3"],
+      "table": true,
+      "expectedOutput": "procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------\n r  b   swpd   free   buff  cache   si   so    bi    bo   in    cs us sy id wa st gu\n 2  0      0 381120  96000 5145800   0    0    24    36  482  1023 12  3 84  1  0  0\n 8  0      0 379264  96000 5146200   0    0     0    12 3821  7012 93  6  1  0  0  0\n 7  0      0 378880  96000 5147000   0    0     0     8 3910  7194 92  6  2  0  0  0",
+      "hint": "vmstat komutundan sonra önce saniye cinsinden aralığı, sonra rapor sayısını yaz.",
+      "explanation": "İlk satırdaki CPU oranları açılıştan bu yana ortalamayı gösterir. Son iki ölçümde r dört vCPU’yu aşıyor, id %1–2 ve wa sıfır. CPU talebi yüksek.",
+      "verification": "vmstat ile çalışmaya hazır süreçleri, boş CPU zamanını ve I/O beklemesini karşılaştırdın."
+    },
+    {
+      "question": "ps aux çıktısını CPU kullanımına göre azalan sırada listele. head ile başlık dahil ilk dört satırı getir.",
+      "acceptedCommands": ["ps aux --sort=-%cpu | head -n 4", "ps aux --sort=-%cpu | head -4", "ps aux --sort=-%cpu | head -n4", "ps aux --sort=-pcpu | head -n 4", "ps aux --sort=-pcpu | head -4", "ps aux --sort -%cpu | head -n 4"],
+      "table": true,
+      "expectedOutput": "USER       PID  %CPU %MEM     VSZ     RSS TTY STAT START   TIME COMMAND\nreports   4286 352.0 12.9 2684100 1048576 ?   Rl   10:34  17:36 /opt/reports/export-worker\nportal    3342  11.2  3.2 1124832  262144 ?   Sl   10:09   3:21 /opt/portal/portal\nwww-data  1128   1.4  0.2   57704   17408 ?   S    07:20   2:47 nginx: worker process",
+      "hint": "ps aux komutunda --sort=-%cpu kullan. Sonuna | head -n 4 ekle.",
+      "explanation": "ps, CPU zamanını sürecin çalışma süresine oranlar. Çok iş parçacıklı bir süreç birden fazla çekirdek kullandığında %100’ü aşabilir.",
+      "verification": "ps aux ile CPU tüketimi yüksek süreçleri sıralayıp rapor işçisini belirledin."
+    },
+    {
+      "type": "answer",
+      "question": "CPU talebini araştırırken ilk inceleyeceğin sürecin PID değeri nedir?",
+      "acceptedCommands": ["4286", "PID 4286", "PID=4286"],
+      "hint": "En büyük %CPU değerinin bulunduğu satırdaki ikinci sütunu oku.",
+      "explanation": "4286 numaralı export-worker ortalama 3,52 çekirdek kullanmış. Rapor işinin eşzamanlılığını ve zamanlamasını incele. Tek ölçümle süreci sonlandırma kararı verme."
+    }
+  ],
+  "verification": "Rapor işi bittikten sonra vmstat 1 3 ile çalışmaya hazır süreç sayısının azaldığını ve boş CPU oranının arttığını kontrol et. free -h ile kullanılabilir RAM’i, uygulama metrikleriyle yanıt süresini yeniden karşılaştır."
+}

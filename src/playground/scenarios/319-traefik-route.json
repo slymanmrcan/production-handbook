@@ -1,0 +1,56 @@
+{
+  "id": "traefik-route",
+  "title": "Traefik yönlendirmesini etiketlerden izle",
+  "description": "Traefik v3 üzerinde ilk kez inventory.example.com açılıyor. edge ve stock-api konteynerleri hazır, TLS sertifikası yüklü. Yalnızca izin verilen servisin doğru iç porta yönlendiğini denetle.",
+  "category": "Trafik yönetimi",
+  "difficulty": "Orta",
+  "relatedGuide": ["recipes/traefik", "recipes", "how-to/reverse-proxy", "architecture/overview"],
+  "steps": [
+    {
+      "question": "edge komut argümanlarını docker inspect ile satır satır yazdır ve providers.docker ayarlarını süz.",
+      "acceptedCommands": ["docker inspect -f '{{range .Config.Cmd}}{{println .}}{{end}}' edge | grep providers.docker", "docker inspect edge --format '{{range .Config.Cmd}}{{println .}}{{end}}' | grep -F providers.docker"],
+      "expectedOutput": "--providers.docker=true\n--providers.docker.exposedbydefault=false\n--providers.docker.network=proxy",
+      "hint": "Şablonda range .Config.Cmd içinde println . kullan, end ile kapat. Çıktıyı grep providers.docker ile süz.",
+      "explanation": "Docker sağlayıcısı etkin. Yönlendirmeye katılmak için açık izin gerekiyor ve varsayılan ağ proxy.",
+      "verification": "Otomatik yayın politikasını ve varsayılan ağı okudun."
+    },
+    {
+      "question": "proxy ağına bağlı konteyner adlarını şablonla çıkar ve alfabetik sırala.",
+      "acceptedCommands": ["docker network inspect proxy -f '{{range .Containers}}{{println .Name}}{{end}}' | sort", "docker network inspect -f '{{range .Containers}}{{println .Name}}{{end}}' proxy | sort"],
+      "expectedOutput": "edge\nstock-api",
+      "hint": "docker network inspect -f ile range .Containers içinde println .Name kullan. Sonuna | sort ekle.",
+      "explanation": "Ağ üyeliği doğru. Hangi alan adının bu servise bağlandığını etiketler belirliyor.",
+      "verification": "Yönlendiricinin uygulama ağına katıldığını doğruladın."
+    },
+    {
+      "question": "stock-api etiketlerini docker inspect ile JSON olarak al. jq ile sadece traefik. anahtarlarını to_entries[] üzerinden anahtar=değer biçiminde yazdır.",
+      "acceptedCommands": ["docker inspect -f '{{json .Config.Labels}}' stock-api | jq -r 'to_entries[] | select(.key | startswith(\"traefik.\")) | .key + \"=\" + .value'", "docker inspect stock-api | jq -r '.[0].Config.Labels | to_entries[] | select(.key | startswith(\"traefik.\")) | .key + \"=\" + .value'"],
+      "expectedOutput": "traefik.enable=true\ntraefik.http.routers.stock.entrypoints=websecure\ntraefik.http.routers.stock.rule=Host(`inventory.example.com`)\ntraefik.http.routers.stock.tls=true\ntraefik.http.services.stock.loadbalancer.server.port=8080",
+      "hint": "docker inspect -f '{{json .Config.Labels}}' stock-api çıktısına jq -r 'to_entries[] | select(.key | startswith(\"traefik.\")) | .key + \"=\" + .value' uygula.",
+      "explanation": "Servis açıkça etkinleştirilmiş. Host kuralı, TLS giriş noktası ve hedef port aynı uygulamayı tanımlıyor.",
+      "verification": "Traefik etiketlerinden yönlendirme kuralını çıkardın."
+    },
+    {
+      "type": "answer",
+      "question": "Traefik HTTPS isteğini aldıktan sonra uygulamanın hangi TCP portuna bağlanacak?",
+      "acceptedCommands": ["8080", "8080/tcp"],
+      "hint": "loadbalancer.server.port değerini oku.",
+      "explanation": "443 dış bağlantıyı karşılar. Servis trafiği proxy ağında 8080 portuna gider."
+    },
+    {
+      "question": "DNS geçişinden önce curl --resolve ile inventory.example.com:443 için 127.0.0.1 kullanarak /healthz yolunu doğrula.",
+      "acceptedCommands": ["curl -fsS --resolve inventory.example.com:443:127.0.0.1 https://inventory.example.com/healthz", "curl --resolve inventory.example.com:443:127.0.0.1 -fsS https://inventory.example.com/healthz"],
+      "expectedOutput": "{\"service\":\"stock-api\",\"ready\":true}",
+      "hint": "curl -fsS --resolve alanadı:443:127.0.0.1 ardından tam HTTPS adresini yaz.",
+      "explanation": "İstek yerel Traefik’e gitti. HTTPS alan adı ve Host bilgisi korununca doğru uygulama seçildi.",
+      "verification": "DNS kaydını değiştirmeden gerçek yönlendirmeyi denedin."
+    }
+  ],
+  "verification": "DNS geçişinden sonra curl -fsS https://inventory.example.com/healthz ile dışarıdan aynı yanıtı al. docker port stock-api çıktısında host eşlemesi bulunmamalı.",
+  "quiz": {
+    "question": "exposedbydefault=false iken hangi etiket Docker sağlayıcısına bu servisi dahil etmesini söyler?",
+    "choices": ["traefik.enable=true", "traefik.http.routers.stock.tls=true", "traefik.docker.network=proxy"],
+    "correct": 0,
+    "explanation": "enable katılımı belirler. TLS ve ağ etiketleri katılan servisin yönlendirmesini düzenler."
+  }
+}

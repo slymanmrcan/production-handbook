@@ -1,0 +1,57 @@
+{
+  "id": "release-readiness",
+  "title": "Canlıya geçiş için Go / No-Go kararı ver",
+  "description": "Sipariş uygulamasının yayın kurulundasın. Aday sürüm trafik almıyor. Diğer zorunlu kontroller tamamlandı. Sağlık, geri dönüş ve yedekten kurtarma kanıtlarını kontrol ederek kararı kayda geçir.",
+  "category": "Uygulama yayını",
+  "difficulty": "Başlangıç",
+  "directory": "/srv/review/release-42",
+  "relatedGuide": ["checklists/prod-ready", "checklists/app-launch", "getting-started/roadmap", "how-to/disaster-recovery-drill"],
+  "steps": [
+    {
+      "question": "docker inspect ile orders-candidate için sağlık durumunu göster.",
+      "acceptedCommands": ["docker inspect -f '{{.State.Health.Status}}' orders-candidate", "docker inspect orders-candidate --format '{{.State.Health.Status}}'"],
+      "expectedOutput": "healthy",
+      "hint": "Şablonda .State.Health.Status kullan.",
+      "explanation": "Konteynerin kendi kontrolü başarılı. İstek yolunu da sınamalısın.",
+      "verification": "Aday konteynerin sağlık durumunu kontrol ettin."
+    },
+    {
+      "question": "Yalnızca test ekibine açık https://preview.example.com/healthz adresinin gövdesini al.",
+      "acceptedCommands": ["curl -fsS https://preview.example.com/healthz", "curl -sSf https://preview.example.com/healthz"],
+      "expectedOutput": "{\"version\":\"v4.2.0\",\"status\":\"ok\"}",
+      "hint": "curl -fsS ardından HTTPS adresini yaz.",
+      "explanation": "Test adresi doğru sürüme ulaşıyor. Sırada geri dönüş hazırlığı var.",
+      "verification": "Aday sürümün proxy üzerinden beklenen yanıtı verdiğini doğruladın."
+    },
+    {
+      "question": "Kurulun onayladığı rollback.txt raporunu göster.",
+      "acceptedCommands": ["cat rollback.txt", "cat ./rollback.txt"],
+      "expectedOutput": "candidate=v4.2.0 previous=v4.1.9\nprevious_image=verified schema_compatible=yes rehearsal=passed",
+      "hint": "cat komutuyla dosyayı oku.",
+      "explanation": "Önceki imaj ve şema uyumluluğu prova edilmiş. Bu prova veri kaybı halinde yedeğin işe yarayacağını göstermez.",
+      "verification": "Geri dönüş raporunun doğru aday sürüme ait olduğunu kontrol ettin."
+    },
+    {
+      "question": "Son yedeğin restore-test.log dosyasındaki son üç satırını getir.",
+      "acceptedCommands": ["tail -n 3 restore-test.log", "tail -3 restore-test.log"],
+      "expectedOutput": "09:15 gzip_integrity=passed\n09:17 restore_target=orders_scratch\n09:18 restore=failed reason=missing_extension",
+      "hint": "tail -n 3 ile son üç satırı göster.",
+      "explanation": "Arşiv okunabiliyor ancak eksik eklenti nedeniyle izole geri yükleme tamamlanamamış. Zorunlu bir kontrol başarısız.",
+      "verification": "Arşiv bütünlüğüyle başarılı geri yükleme arasındaki farkı gördün."
+    },
+    {
+      "type": "answer",
+      "question": "Karar matrisine göre GO, GO with Risk veya NO-GO seçeneklerinden hangisini kaydedersin?",
+      "acceptedCommands": ["NO-GO", "NO GO", "NOGO"],
+      "hint": "Yedekten dönüş zorunlu kontroller arasında.",
+      "explanation": "Sağlıklı bir uygulama bile başarısız veri kurtarma testini telafi etmez. İzole ortamdaki eklentiyi düzeltip provayı yeniden tamamlamadan trafik açma."
+    }
+  ],
+  "verification": "Yeni prova sonrası tail -n 3 restore-test.log ile başarıyı ve veri kontrollerini doğrula. Tüm zorunlu maddeler geçince kararı yenile. Yayın sonrası ilk 15 dakika sağlık ve hata oranlarını izle.",
+  "quiz": {
+    "question": "Hangi kanıt eksik olan kontrolü tamamlar?",
+    "choices": ["Aynı yedeğin izole ortama geri yüklenmesi ve veri doğrulamasının geçmesi", "Bir kez daha HTTP 200 almak", "Arşiv dosyasının boyutunu ölçmek"],
+    "correct": 0,
+    "explanation": "Kurtarılabilirliği göstermek için gerçek geri yükleme ve veri kontrolleri birlikte gerekir."
+  }
+}
