@@ -1,0 +1,79 @@
+---
+import { Icon } from '@astrojs/starlight/components';
+import DefaultTitle from '@astrojs/starlight/components/PageTitle.astro';
+
+const { lang, handbookSection, headings, entry } = Astro.locals.starlightRoute;
+const base = import.meta.env.BASE_URL;
+const home = Astro.url.pathname === base;
+// Prefer the whole guide's verification section over checks for individual steps.
+const checks = headings.filter(({ text }) =>
+  /^(?:[\d.]+\s+)?(?:Doğrulama|Verify|Verification)(?:\s|$)/i.test(text)
+);
+const verification = checks.findLast(({ depth }) => depth === 2) ?? checks.at(-1);
+---
+
+{home ? (
+  <div class="introduction">
+    <DefaultTitle />
+    <p>{entry.data.description}</p>
+  </div>
+) : (
+  <>
+    {lang === 'tr' && typeof handbookSection === 'string' && (
+      <nav aria-label="Rehber bağlantıları" data-pagefind-ignore>
+        <a href={base}>Ana sayfa</a>
+        <Icon name="right-caret" size="1rem" />
+        <span>{handbookSection}</span>
+        {verification && (
+          <a class="verify" href={`#${verification.slug}`}>
+            <Icon name="approve-check-circle" size="1.1rem" />
+            Doğrulamaya git
+          </a>
+        )}
+      </nav>
+    )}
+    <DefaultTitle />
+  </>
+)}
+
+<style>
+  .introduction {
+    padding-bottom: clamp(1.35rem, 3vw, 2rem);
+    border-bottom: 1px solid var(--handbook-border);
+  }
+  .introduction :global(h1#_top) {
+    font-size: clamp(1.875rem, 1.45rem + 1.6vw, 2.75rem);
+  }
+  .introduction p {
+    margin-top: 0.85rem;
+    font-size: clamp(1rem, 1.35vw, 1.1rem);
+    line-height: 1.7;
+    text-wrap: pretty;
+    color: var(--sl-color-gray-2);
+  }
+  nav, .verify {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+  nav {
+    flex-wrap: wrap;
+    margin-bottom: 0.75rem;
+    font-size: 0.825rem;
+    font-weight: 500;
+    color: var(--sl-color-gray-2);
+  }
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+  a:hover {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .verify {
+    margin-left: auto;
+    color: var(--sl-color-accent-high);
+    font-weight: 600;
+  }
+</style>

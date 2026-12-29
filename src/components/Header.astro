@@ -1,18 +1,18 @@
 ---
+import { Icon } from '@astrojs/starlight/components';
 import Search from '@astrojs/starlight/components/Search.astro';
 import SiteTitle from '@astrojs/starlight/components/SiteTitle.astro';
 import ThemeSelect from '@astrojs/starlight/components/ThemeSelect.astro';
-import SectionLinks from './SectionLinks.astro';
-
-const isHome = Astro.url.pathname === import.meta.env.BASE_URL;
 ---
 
-<div class:list={['handbook-header', { 'home-header': isHome }]}>
-  <div class="brand"><SiteTitle /></div>
-  <div class="sections"><SectionLinks /></div>
+<div class="handbook-header">
+  <SiteTitle />
+  <div class="search"><Search /></div>
   <div class="controls">
-    <Search />
-    <div class="theme"><ThemeSelect /></div>
+    <a href="https://github.com/slymanmrcan/production-handbook" aria-label="GitHub deposu">
+      <Icon name="github" size="1.17rem" /> GitHub
+    </a>
+    <ThemeSelect />
   </div>
 </div>
 
@@ -21,116 +21,84 @@ const isHome = Astro.url.pathname === import.meta.env.BASE_URL;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    column-gap: 0.75rem;
     height: 100%;
-    max-width: 88rem;
-    margin-inline: auto;
+    gap: 1rem;
   }
-  .home-header {
-    max-width: var(--handbook-home-width);
-  }
-  .brand {
-    min-width: 0;
-  }
-  .brand :global(.site-title) {
-    gap: 0.55rem;
+  .handbook-header :global(.site-title) {
+    gap: 0.65rem;
     color: var(--sl-color-white);
-    font-size: 1.05rem;
-    font-weight: 680;
-    letter-spacing: -0.02em;
+    font-size: clamp(1.125rem, 1.8vw, 1.3rem);
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -0.035em;
   }
-  .brand :global(.site-title img) {
-    flex: none;
-    width: 1.75rem;
-    height: 1.75rem;
+  .handbook-header :global(.site-title img) {
+    width: 2rem;
+    height: 2rem;
+  }
+  .search :global(button[data-open-modal]) {
+    color: var(--sl-color-gray-2);
+    justify-content: center;
+    min-width: 2.5rem;
   }
   .controls {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 0.5rem;
-    grid-area: 1 / 2;
-  }
-  .controls :global(button[data-open-modal]) {
-    justify-content: center;
-    width: 2.35rem;
-    height: 2.35rem;
-    border: 1px solid var(--handbook-border);
-    border-radius: 0.5rem;
-    background: var(--handbook-subtle);
-  }
-  .controls :global(button[data-open-modal]:hover) {
-    border-color: var(--sl-color-gray-4);
-  }
-  .sections,
-  .theme {
     display: none;
   }
-  .home-header .theme {
-    display: flex;
-  }
-  .theme :global(select) {
-    min-height: 2.35rem;
-    --sl-select-width: 7.5em;
-  }
-  @media (max-width: 49.999rem) {
-    .home-header {
-      grid-template-rows: auto auto;
+  @media (max-width: 22rem) {
+    .handbook-header {
+      gap: 0.4rem;
     }
-    .home-header .sections {
-      display: flex;
-      justify-content: flex-start;
-      overflow-x: auto;
-      grid-area: 2 / 1 / 3 / -1;
-      border-top: 1px solid var(--handbook-border);
-      padding-block: 0.3rem;
-    }
-    .home-header .sections :global(nav) {
-      flex-wrap: nowrap;
-    }
-    .theme :global(label) {
-      --sl-inline-padding: 0rem;
-    }
-    .theme :global(select) {
-      --sl-select-width: 2.5rem;
-      padding: 0;
-      color: transparent;
+    .handbook-header :global(.site-title) {
+      gap: 0.45rem;
+      font-size: 1.06rem;
     }
   }
   @media (min-width: 50rem) {
     .handbook-header {
-      grid-template-columns: auto 1fr auto;
-      column-gap: 1.25rem;
+      grid-template-columns: 1fr min(33vw, 28rem) 1fr;
     }
-    .sections,
-    .theme {
-      display: block;
+    .search :global(button[data-open-modal]) {
+      max-width: none;
+      background: var(--handbook-subtle);
+      border: 1px solid var(--handbook-border);
+      font-size: 0.875rem;
+      justify-content: flex-start;
+      gap: 0.7rem;
+      padding-inline: 0.9rem 0.6rem;
+    }
+    .search :global(button[data-open-modal]:hover) {
+      border-color: var(--sl-color-accent);
+    }
+    .search :global(button[data-open-modal] > svg) {
+      font-size: 1.15rem;
+    }
+    .search :global(button[data-open-modal] > kbd) {
+      background: var(--sl-color-black);
+      border: 1px solid var(--handbook-border);
+    }
+    .controls, .controls a {
+      display: flex;
+      align-items: center;
+      color: var(--sl-color-gray-1);
+      font-size: 0.875rem;
+      font-weight: 500;
     }
     .controls {
-      grid-area: 1 / 3;
-      gap: 0.65rem;
+      justify-content: flex-end;
+      gap: 1.3rem;
     }
-    .controls :global(button[data-open-modal]) {
-      justify-content: flex-start;
-      width: clamp(9.5rem, 15vw, 13.5rem);
-      height: 2.25rem;
-      padding-inline: 0.7rem;
+    .controls a {
+      text-decoration: none;
       gap: 0.5rem;
-      font-size: 0.8125rem;
+      padding-inline-end: 1.3rem;
+      border-inline-end: 1px solid var(--handbook-border);
     }
-    .theme {
-      border-inline-start: 1px solid var(--handbook-border);
-      padding-inline-start: 0.65rem;
+    .controls a:hover {
+      color: var(--sl-color-accent-high);
     }
-  }
-  @media (min-width: 50rem) and (max-width: 67.999rem) {
-    .controls :global(button[data-open-modal]) {
-      justify-content: center;
-      width: 2.35rem;
-      padding-inline: 0;
-    }
-    .controls :global(button[data-open-modal] > :is(span, kbd)) {
-      display: none;
+    .controls :global(select) {
+      --sl-inline-padding: 0px;
+      --sl-select-width: 7.5em;
     }
   }
 </style>

@@ -1,0 +1,50 @@
+---
+import { Icon } from '@astrojs/starlight/components';
+import DefaultSidebar from '@astrojs/starlight/components/PageSidebar.astro';
+const base = import.meta.env.BASE_URL;
+const frequentlyUsed = [
+  ['Docker kurulumu', 'how-to/docker'],
+  ['SSH güvenliği', 'security/ssh'],
+  ['Güvenlik duvarı (UFW)', 'security/firewall'],
+  ['Nginx ve reverse proxy', 'how-to/reverse-proxy'],
+  ['TLS sertifikası', 'how-to/tls'],
+  ['Yedekleme', 'how-to/backups'],
+];
+---
+
+<DefaultSidebar />
+{Astro.url.pathname === base && (
+  <nav aria-label="Sık kullanılan rehberler" class="sl-hidden lg:sl-block print:hidden">
+    <h2>Sık kullanılanlar</h2>
+    {frequentlyUsed.map(([label, path]) => (
+      <a href={`${base}${path}/`}><Icon name="document" size="1rem" />{label}</a>
+    ))}
+  </nav>
+)}
+
+<style>
+  nav {
+    margin: 0.75rem var(--sl-sidebar-pad-x);
+    width: calc(var(--sl-sidebar-width) - 2 * var(--sl-sidebar-pad-x));
+    border-top: 1px solid var(--handbook-border);
+    padding-top: 1.5rem;
+  }
+  h2 {
+    font-size: 0.875rem;
+    font-weight: 650;
+    color: var(--sl-color-white);
+    margin-bottom: 0.6rem;
+  }
+  a {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.845rem;
+    color: var(--sl-color-gray-2);
+    text-decoration: none;
+    padding-block: 0.35rem;
+  }
+  a:hover {
+    color: var(--sl-color-accent-high);
+  }
+</style>

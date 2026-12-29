@@ -1,3 +1,15 @@
 {
-  "search.label": "Rehberde ara"
+  "search.label": "Rehberde ara…",
+  "tableOfContents.onThisPage": "Bu sayfada",
+  "tableOfContents.overview": "Genel bakış",
+  "pagefind.clear_search": "Aramayı temizle",
+  "pagefind.load_more": "Daha fazla sonuç göster",
+  "pagefind.search_label": "Rehberde ara",
+  "pagefind.filters_label": "Filtreler",
+  "pagefind.zero_results": "“[SEARCH_TERM]” için sonuç bulunamadı.",
+  "pagefind.many_results": "“[SEARCH_TERM]” için [COUNT] sonuç",
+  "pagefind.one_result": "“[SEARCH_TERM]” için bir sonuç",
+  "pagefind.alt_search": "“[SEARCH_TERM]” bulunamadı. “[DIFFERENT_TERM]” için sonuçlar gösteriliyor.",
+  "pagefind.search_suggestion": "“[SEARCH_TERM]” bulunamadı. Bu aramaları deneyebilirsin.",
+  "pagefind.searching": "“[SEARCH_TERM]” aranıyor…"
 }

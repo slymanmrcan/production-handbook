@@ -1,68 +1,61 @@
-:root {
-  --handbook-home-width: 78rem;
-  --handbook-landing: #0b0f17;
-  --handbook-surface: #111827;
-  --handbook-subtle: #0e1420;
-  --handbook-border: #1f2937;
-  --handbook-shadow: 0 1px 3px 0 #00000033;
+@import '@fontsource-variable/inter';
 
+:root {
+  --handbook-surface: #24252a;
+  --handbook-subtle: #1b1c20;
+  --handbook-border: #36383f;
+  --sl-font: 'Inter Variable';
   --sl-nav-height: 3.75rem;
   --sl-nav-pad-y: 0.5rem;
   --sl-menu-button-size: 2.35rem;
-  --sl-content-width: 48rem;
-  --sl-sidebar-width: 17rem;
-  --sl-content-pad-x: clamp(1.25rem, 3.5vw, 3.25rem);
-  --sl-content-gap-y: 1.15rem;
-  --sl-line-height: 1.7;
-  --sl-text-h1: clamp(1.75rem, 3.2vw, 2.35rem);
-  --sl-text-h2: clamp(1.35rem, 2.3vw, 1.65rem);
-  --sl-text-h3: clamp(1.125rem, 1.9vw, 1.3rem);
+  --sl-content-width: 47.5rem;
+  --sl-sidebar-width: 17.5rem;
+  --sl-content-pad-x: clamp(1.25rem, 4.1vw, 4.25rem);
+  --sl-content-gap-y: 1.1rem;
+  --sl-line-height: 1.75;
+  --sl-text-h1: clamp(1.875rem, 3.1vw, 2.5rem);
+  --sl-text-h2: clamp(1.45rem, 2.1vw, 1.675rem);
+  --sl-text-h3: clamp(1.125rem, 1.9vw, 1.25rem);
 
-  --sl-color-white: #f9fafb;
-  --sl-color-gray-1: #e5e7eb;
-  --sl-color-gray-2: #9ca3af;
-  --sl-color-gray-3: #6b7280;
-  --sl-color-gray-4: #4b5563;
-  --sl-color-gray-5: #1f2937;
-  --sl-color-gray-6: var(--handbook-surface);
-  --sl-color-black: #0b0f17;
-  --sl-color-accent-low: #172554;
-  --sl-color-accent: #2563eb;
-  --sl-color-accent-high: #60a5fa;
-  --sl-color-bg-nav: #0b0f17f2;
+  --sl-color-white: #f3f3f5;
+  --sl-color-gray-1: #dbdde5;
+  --sl-color-gray-2: #b8bdca;
+  --sl-color-gray-3: #a0a6b7;
+  --sl-color-gray-4: #737a8b;
+  --sl-color-gray-5: #434754;
+  --sl-color-gray-6: #2b2e37;
+  --sl-color-black: #1f2024;
+  --sl-color-accent-low: #293654;
+  --sl-color-accent: #93b4ff;
+  --sl-color-accent-high: #a2bfff;
+  --sl-color-bg-nav: var(--sl-color-black);
   --sl-color-bg-sidebar: var(--handbook-subtle);
-  --sl-color-bg-inline-code: #1e293b;
+  --sl-color-bg-inline-code: var(--sl-color-gray-6);
   --sl-color-hairline-light: var(--handbook-border);
   --sl-color-hairline: var(--handbook-border);
   --sl-color-hairline-shade: var(--handbook-border);
 }
 
 :root[data-theme='light'] {
-  --handbook-landing: #ffffff;
-  --handbook-surface: #ffffff;
-  --handbook-subtle: #f8fafc;
-  --handbook-border: #e2e8f0;
-  --handbook-shadow: 0 1px 2px 0 #0f172a0d;
+  --handbook-surface: #fff;
+  --handbook-subtle: #f8f9fc;
+  --handbook-border: #e2e5eb;
 
-  --sl-color-white: #0f172a;
-  --sl-color-gray-1: #1e293b;
-  --sl-color-gray-2: #475569;
-  --sl-color-gray-3: #64748b;
-  --sl-color-gray-4: #94a3b8;
-  --sl-color-gray-5: #cbd5e1;
-  --sl-color-gray-6: #f1f5f9;
-  --sl-color-gray-7: #f8fafc;
-  --sl-color-black: #ffffff;
-  --sl-color-accent-low: #eff6ff;
-  --sl-color-accent: #2563eb;
-  --sl-color-accent-high: #1d4ed8;
-  --sl-color-bg-nav: #fffffff2;
-  --sl-color-bg-sidebar: #f8fafc;
-  --sl-color-bg-inline-code: #f1f5f9;
+  --sl-color-white: #182236;
+  --sl-color-gray-1: #374156;
+  --sl-color-gray-2: #4f5c70;
+  --sl-color-gray-3: #626e83;
+  --sl-color-gray-4: #949db1;
+  --sl-color-gray-5: #c7d1e0;
+  --sl-color-gray-6: #eef1f7;
+  --sl-color-gray-7: var(--handbook-subtle);
+  --sl-color-black: #fff;
+  --sl-color-accent-low: #e7efff;
+  --sl-color-accent: #315dc8;
+  --sl-color-accent-high: #2856bd;
 }
 
 header.header {
-  backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--handbook-border);
 }
 
@@ -71,16 +64,9 @@ header.header {
   outline-offset: 2px;
 }
 
-[data-has-hero] body {
-  background: var(--handbook-landing);
-}
-
-[data-has-hero] main > .content-panel {
-  padding-block-start: 0.5rem;
-}
-
-[data-has-hero] main > .content-panel > .sl-container {
-  max-width: var(--handbook-home-width);
+#starlight__search .pagefind-ui__search-input:focus {
+  outline: 2px solid var(--sl-color-accent);
+  outline-offset: -2px;
 }
 
 /* Doc Page Title */
@@ -95,9 +81,10 @@ header.header {
 
 [data-has-sidebar] #_top {
   margin: 0;
-  font-weight: 740;
-  letter-spacing: -0.03em;
+  font-weight: 730;
+  letter-spacing: -0.04em;
   line-height: 1.2;
+  text-wrap: balance;
 }
 
 /* Left Sidebar Navigation */
@@ -106,7 +93,8 @@ header.header {
 }
 
 .sidebar-content {
-  padding-block-start: 1.15rem;
+  padding-block: 2rem;
+  gap: 1.65rem;
 }
 
 .sidebar-content :is(.top-level a, .top-level summary) {
@@ -117,13 +105,17 @@ header.header {
 }
 
 .sidebar-content .top-level > li + li {
-  margin-block-start: 0.5rem;
+  margin-block-start: 0.12rem;
 }
 
 .sidebar-content .top-level .large {
-  font-size: 0.8125rem;
-  font-weight: 680;
-  color: var(--sl-color-white);
+  font-size: 0.83rem;
+  font-weight: 500;
+  color: var(--sl-color-gray-2);
+}
+
+.sidebar-content .group-label {
+  text-wrap: balance;
 }
 
 .sidebar-content .top-level :is(a, summary):hover {
@@ -144,7 +136,7 @@ header.header {
 
 /* Right TOC Sidebar */
 .right-sidebar {
-  border-inline-start: 1px solid var(--handbook-border);
+  border-inline-start: none;
 }
 
 .right-sidebar-panel {
@@ -152,16 +144,19 @@ header.header {
 }
 
 .right-sidebar-panel h2 {
-  margin-block-end: 0.65rem;
-  color: var(--sl-color-gray-2);
-  font-size: 0.8125rem;
+  margin-block-end: 0.85rem;
+  color: var(--sl-color-white);
+  font-size: 0.875rem;
   font-weight: 650;
 }
 
 .right-sidebar-panel a {
-  padding-block: 0.32rem;
+  padding-block: 0.47rem;
+  padding-inline-start: calc(0.95rem + var(--depth) * 0.85rem);
   border-inline-start: 1px solid var(--handbook-border);
-  font-size: 0.8125rem;
+  border-radius: 0;
+  color: var(--sl-color-gray-2);
+  font-size: 0.85rem;
   line-height: 1.4;
 }
 
@@ -170,7 +165,7 @@ header.header {
 }
 
 .right-sidebar-panel a[aria-current='true'] {
-  border-inline-start-color: var(--sl-color-accent-high);
+  border-inline-start: 2px solid var(--sl-color-accent-high);
   color: var(--sl-color-accent-high);
   font-weight: 600;
 }
@@ -190,9 +185,18 @@ mobile-starlight-toc nav {
 }
 
 /* Content Typography */
+.sl-markdown-content .sl-heading-wrapper {
+  text-wrap: balance;
+}
+
 .sl-markdown-content :is(h2, h3, h4):not(:where(.not-content *)) {
+  font-weight: 650;
+  letter-spacing: -0.022em;
+}
+
+.sl-markdown-content h2:not(:where(.not-content *)) {
   font-weight: 680;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.03em;
 }
 
 .sl-markdown-content > .level-h2:not(:first-child),
@@ -221,6 +225,38 @@ mobile-starlight-toc nav {
   --ec-brdCol: var(--handbook-border);
 }
 
+.sl-markdown-content .expressive-code .is-terminal .header {
+  min-height: 2.5rem;
+  justify-content: flex-start;
+  padding-inline: 1rem 3rem;
+  background: var(--handbook-subtle);
+}
+
+.sl-markdown-content .expressive-code .is-terminal:has(pre[data-language='bash']) .title:empty::before {
+  content: 'Bash';
+  font: 550 0.8rem var(--__sl-font);
+  color: var(--sl-color-gray-2);
+}
+
+.sl-markdown-content .expressive-code .is-terminal .header::before {
+  display: none;
+}
+
+.sl-markdown-content .expressive-code .is-terminal .copy {
+  inset-block-start: 0;
+  height: 2.5rem;
+  align-items: center;
+}
+
+.sl-markdown-content .expressive-code .is-terminal .copy button {
+  align-self: center;
+  background: transparent;
+}
+
+.sl-markdown-content .expressive-code .is-terminal .copy button:not(:hover, :focus-visible) {
+  opacity: 0.8;
+}
+
 .sl-markdown-content :not(pre) > code:not(:where(.not-content *)) {
   padding: 0.14rem 0.35rem;
   border-radius: 0.28rem;
@@ -229,7 +265,15 @@ mobile-starlight-toc nav {
 }
 
 .sl-markdown-content .starlight-aside {
-  border-radius: 0.5rem;
+  border-radius: 0.7rem;
+  border: 1px solid color-mix(in srgb, var(--sl-color-asides-border) 32%, transparent);
+  border-inline-start: 3px solid var(--sl-color-asides-border);
+  background: color-mix(in srgb, var(--sl-color-asides-border) 7%, var(--sl-color-bg));
+}
+
+.sl-markdown-content .starlight-aside--tip {
+  --sl-color-asides-border: var(--sl-color-accent);
+  --sl-color-asides-text-accent: var(--sl-color-accent-high);
 }
 
 .sl-markdown-content table:not(:where(.not-content *)) {
@@ -267,16 +311,10 @@ mobile-starlight-toc nav {
   font-weight: 650;
 }
 
-@media (max-width: 49.999rem) {
-  :root:has(.home-header) {
-    --sl-nav-height: 6rem;
-  }
-}
-
 @media (min-width: 50rem) {
   :root {
-    --sl-nav-height: 3.85rem;
-    --sl-nav-pad-x: var(--sl-content-pad-x);
+    --sl-nav-height: 4.35rem;
+    --sl-nav-pad-x: 1.85rem;
   }
 }
 

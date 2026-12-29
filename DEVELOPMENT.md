@@ -42,7 +42,7 @@ Dokümanlarda, reçetelerde ve şablonlarda tutarlılık için aşağıdaki hede
 ## 4. Dizin Sınırları & Dokunulmaması Gerekenler
 
 - **`docs/`**: Yalnızca canlı sitede yayınlanacak son kullanıcı dokümanları bulunur. Repo-içi geliştirme dosyaları (`AGENTS.md`, `DEVELOPMENT.md`, `requirements.txt`) **repo kökünde** tutulur.
-- **`src/navigation.mjs`**: Üst menüyü ve bölüme göre görünen yan menüyü tanımlar. Yeni rehberleri ilgili bölüme ekleyin.
+- [`src/navigation.mjs`](src/navigation.mjs) tüm sayfalarda görünen bölüm ağacını ve okuma sırasını tanımlar. Yeni rehberleri ilgili bölüme ekleyin.
 - **`docs/android/`**: Ayrı ve korunan Android yayınlama dokümantasyonudur. Silinmez, bozulmaz ve İngilizce olarak korunur.
 - **`dist/`**: `npm run build` statik çıktısıdır. Kaynak dosyalar üzerinden güncellenir.
 - **`engine-readme.md`**: İç ticari/SaaS planıdır (`.gitignore` içinde). Public dokümanlara taşınmaz.

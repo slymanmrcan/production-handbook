@@ -6,6 +6,13 @@ import { visit } from 'unist-util-visit';
 const docsDir = fileURLToPath(new URL('../docs/', import.meta.url));
 const sourceOrigin = 'https://handbook.local';
 const explicitAnchor = /\s+\{\s*#([\w-]+)\s*\}$/;
+const alertTypes = {
+  NOTE: 'note',
+  TIP: 'tip',
+  IMPORTANT: 'caution',
+  WARNING: 'caution',
+  CAUTION: 'danger',
+};
 const fenceLanguages = {
   apt: 'text',
   alloy: 'text',
@@ -42,6 +49,23 @@ export function handbookMarkdown({ base }) {
     const sourceUrl = new URL(page, sourceOrigin);
     const ids = new Set();
     const title = tree.children[0]?.depth === 1 ? tree.children[0] : null;
+
+    // Render legacy GitHub alerts with the same Starlight asides as newer guides.
+    if (!page.startsWith('android/')) {
+      visit(tree, 'blockquote', (quote) => {
+        const first = quote.children[0];
+        const marker = first?.type === 'paragraph' && first.children[0];
+        if (marker?.type !== 'text') return;
+        const match = marker.value.match(/^\[!(\w+)\]\s*>?\s*/);
+        if (!match || !Object.hasOwn(alertTypes, match[1])) return;
+
+        marker.value = marker.value.slice(match[0].length);
+        if (!marker.value) first.children.shift();
+        if (!first.children.length) quote.children.shift();
+        quote.type = 'containerDirective';
+        quote.name = alertTypes[match[1]];
+      });
+    }
 
     visit(tree, 'heading', (heading) => {
       const tail = heading.children.at(-1);

@@ -1,11 +1,21 @@
-// The header and the contextual sidebar share the same section definitions.
+// Chapters in the handbook sidebar, in reading order.
 export const sections = [
   {
-    label: "Kurulum",
-    landing: "getting-started/roadmap",
+    label: "Başlangıç",
     items: [
-      { label: "Yol haritası (Day 0 → 2)", slug: "getting-started/roadmap" },
-      { label: "Temel Sistem (Day 0)", items: [
+      { label: "Genel bakış", slug: "index" },
+      { label: "Kurulum yol haritası", slug: "getting-started/roadmap" },
+      { label: "Kontrol listeleri", items: [
+        { label: "İlk Kurulum (Day 0)", slug: "checklists/server-first-setup" },
+        { label: "Docker App Launch (Day 1)", slug: "checklists/app-launch" },
+        { label: "Canlıya Geçiş (Go / No-Go)", slug: "checklists/prod-ready" },
+      ]},
+    ],
+  },
+  {
+    label: "Rehberler",
+    items: [
+      { label: "Temel sistem", items: [
         { label: "Genel Bakış", slug: "how-to" },
         { label: "İlk bağlantı ve temel sistem", slug: "how-to/base-os" },
         { label: "Cloud-Init (First Boot)", slug: "how-to/cloud-init" },
@@ -18,7 +28,50 @@ export const sections = [
         { label: "Swap Bellek", slug: "how-to/swap" },
         { label: "Ağ / Port Kontrolleri", slug: "how-to/port-checks" },
       ]},
-      { label: "Container & Reverse Proxy (Day 1)", items: [
+      { label: "Güvenlik", items: [
+        { label: "Güvenlik Genel Bakış", slug: "security" },
+        { label: "Zorunlu Temel Güvenlik", items: [
+          { label: "SSH Hardening", slug: "security/ssh" },
+          { label: "WireGuard VPN (Admin)", slug: "security/wireguard" },
+          { label: "Firewall (UFW)", slug: "security/firewall" },
+          { label: "Docker Gateway Mimarisi", slug: "security/docker-gateway" },
+          { label: "Docker Güvenliği (Hardening)", slug: "security/docker" },
+          { label: "Secret Yönetimi (Şifreler)", slug: "security/secrets" },
+          { label: "Fail2ban", slug: "security/fail2ban" },
+          { label: "Otomatik Güncellemeler", slug: "security/updates" },
+          { label: "Servis Temizliği", slug: "security/services" },
+        ]},
+        { label: "İzleme ve Tespit", items: [
+          { label: "Güvenlik İzleme ve Alarmlar", slug: "security/monitoring" },
+          { label: "Falco (Container Runtime)", slug: "security/falco" },
+          { label: "Dosya Bütünlüğü (AIDE)", slug: "security/fim" },
+          { label: "Malware & Rootkit", slug: "security/malware" },
+          { label: "Merkezi Güvenlik Araçları", slug: "security/advanced-tools" },
+        ]},
+        { label: "İleri Seviye (Derin Savunma)", collapsed: true, items: [
+          { label: "Google Auth (2FA)", slug: "security/2fa" },
+          { label: "SSHGuard", slug: "security/sshguard" },
+          { label: "CrowdSec", slug: "security/crowdsec" },
+          { label: "Kernel Hardening (Sysctl)", slug: "security/sysctl" },
+          { label: "Kernel Sözlüğü (Detay)", slug: "security/sysctl-glossary" },
+          { label: "AppArmor (MAC)", slug: "security/apparmor" },
+          { label: "Derleyici Kısıtlama", slug: "security/compilers" },
+          { label: "Kaynak Kısıtlama (CPU/RAM)", slug: "security/resource-limits" },
+          { label: "Tmp Güvenliği (Noexec)", slug: "security/tmp-hardening" },
+          { label: "Servis Sözlüğü", slug: "security/service-glossary" },
+          { label: "Bastion Host (Jump Box)", slug: "security/bastion" },
+        ]},
+        { label: "Denetim & Honeypot", collapsed: true, items: [
+          { label: "Uyumluluk (OpenSCAP)", slug: "security/compliance" },
+          { label: "Lynis Denetimi", slug: "security/lynis" },
+          { label: "Docker Bench (CIS)", slug: "security/docker-bench" },
+          { label: "Trivy (Image Taraması)", slug: "security/trivy" },
+          { label: "auditd (Değişiklik Takibi)", slug: "security/auditd" },
+          { label: "Honeypot & Tarpit", slug: "security/tarpit" },
+          { label: "Cowrie Log Analizi", slug: "security/cowrie-analysis" },
+        ]},
+      ]},
+      { label: "Docker ve yayınlama", items: [
         { label: "Mimari Genel Bakış", slug: "architecture/overview" },
         { label: "Port Stratejisi", slug: "architecture/port-strategy" },
         { label: "Docker Kurulum & Storage", slug: "how-to/docker" },
@@ -31,7 +84,7 @@ export const sections = [
         { label: "Zamanlanmış Görevler (Cron)", slug: "how-to/cron" },
         { label: "Güvenli CI/CD Deploy Hattı", slug: "how-to/cicd-deploy" },
       ]},
-      { label: "İzleme & Yedekleme (Day 2)", collapsed: true, items: [
+      { label: "İzleme ve yedekleme", items: [
         { label: "Monitoring", slug: "how-to/monitoring" },
         { label: "Monitoring Stack", slug: "how-to/monitoring-stack" },
         { label: "Merkezi Loglama", slug: "how-to/centralized-logging" },
@@ -41,7 +94,7 @@ export const sections = [
         { label: "Sistem Snapshot (Timeshift)", slug: "how-to/snapshots" },
         { label: "Sistem Klonlama (Tar)", slug: "how-to/system-clone" },
       ]},
-      { label: "Bulut Sağlayıcıları", collapsed: true, items: [
+      { label: "Bulut sağlayıcıları", items: [
         { label: "Ortak Bulut Kuralları", slug: "cloud/shared" },
         { label: "IAM Guardrails", slug: "cloud/shared/iam-guardrails" },
         { label: "Cloud Secret Yönetimi", slug: "cloud/shared/secrets" },
@@ -70,57 +123,9 @@ export const sections = [
     ],
   },
   {
-    label: "Güvenlik",
-    landing: "security",
+    label: "Başvuru kaynakları",
     items: [
-      { label: "Güvenlik Genel Bakış", slug: "security" },
-      { label: "Zorunlu Temel Güvenlik", items: [
-        { label: "SSH Hardening", slug: "security/ssh" },
-        { label: "WireGuard VPN (Admin)", slug: "security/wireguard" },
-        { label: "Firewall (UFW)", slug: "security/firewall" },
-        { label: "Docker Gateway Mimarisi", slug: "security/docker-gateway" },
-        { label: "Docker Güvenliği (Hardening)", slug: "security/docker" },
-        { label: "Secret Yönetimi (Şifreler)", slug: "security/secrets" },
-        { label: "Fail2ban", slug: "security/fail2ban" },
-        { label: "Otomatik Güncellemeler", slug: "security/updates" },
-        { label: "Servis Temizliği", slug: "security/services" },
-      ]},
-      { label: "İzleme ve Tespit", items: [
-        { label: "Güvenlik İzleme ve Alarmlar", slug: "security/monitoring" },
-        { label: "Falco (Container Runtime)", slug: "security/falco" },
-        { label: "Dosya Bütünlüğü (AIDE)", slug: "security/fim" },
-        { label: "Malware & Rootkit", slug: "security/malware" },
-        { label: "Merkezi Güvenlik Araçları", slug: "security/advanced-tools" },
-      ]},
-      { label: "İleri Seviye (Derin Savunma)", collapsed: true, items: [
-        { label: "Google Auth (2FA)", slug: "security/2fa" },
-        { label: "SSHGuard", slug: "security/sshguard" },
-        { label: "CrowdSec", slug: "security/crowdsec" },
-        { label: "Kernel Hardening (Sysctl)", slug: "security/sysctl" },
-        { label: "Kernel Sözlüğü (Detay)", slug: "security/sysctl-glossary" },
-        { label: "AppArmor (MAC)", slug: "security/apparmor" },
-        { label: "Derleyici Kısıtlama", slug: "security/compilers" },
-        { label: "Kaynak Kısıtlama (CPU/RAM)", slug: "security/resource-limits" },
-        { label: "Tmp Güvenliği (Noexec)", slug: "security/tmp-hardening" },
-        { label: "Servis Sözlüğü", slug: "security/service-glossary" },
-        { label: "Bastion Host (Jump Box)", slug: "security/bastion" },
-      ]},
-      { label: "Denetim & Honeypot", collapsed: true, items: [
-        { label: "Uyumluluk (OpenSCAP)", slug: "security/compliance" },
-        { label: "Lynis Denetimi", slug: "security/lynis" },
-        { label: "Docker Bench (CIS)", slug: "security/docker-bench" },
-        { label: "Trivy (Image Taraması)", slug: "security/trivy" },
-        { label: "auditd (Değişiklik Takibi)", slug: "security/auditd" },
-        { label: "Honeypot & Tarpit", slug: "security/tarpit" },
-        { label: "Cowrie Log Analizi", slug: "security/cowrie-analysis" },
-      ]},
-    ],
-  },
-  {
-    label: "Şablon & Reçete",
-    landing: "recipes",
-    items: [
-      { label: "Uygulama Reçeteleri", items: [
+      { label: "Uygulama reçeteleri", items: [
         { label: "Reçeteler Genel Bakış", slug: "recipes" },
         { label: ".NET Core Hardening", slug: "recipes/dotnet" },
         { label: "React + Nginx", slug: "recipes/react" },
@@ -130,7 +135,7 @@ export const sections = [
         { label: "Nginx Proxy Security", slug: "recipes/nginx" },
         { label: "Traefik Proxy", slug: "recipes/traefik" },
       ]},
-      { label: "Hazır Konfigürasyon Şablonları", items: [
+      { label: "Dosya şablonları", items: [
         { label: "Docker Compose (Base)", slug: "file-templates/docker-compose" },
         { label: "PostgreSQL (Prod)", slug: "file-templates/postgres" },
         { label: "MariaDB (Prod)", slug: "file-templates/mariadb" },
@@ -142,60 +147,7 @@ export const sections = [
         { label: "Env Example (.env)", slug: "file-templates/env-example" },
         { label: "Systemd Service", slug: "file-templates/systemd" },
       ]},
-      { label: "Kontrol Listeleri (Checklists)", items: [
-        { label: "İlk Kurulum (Day 0)", slug: "checklists/server-first-setup" },
-        { label: "Docker App Launch (Day 1)", slug: "checklists/app-launch" },
-        { label: "Canlıya Geçiş (Go / No-Go)", slug: "checklists/prod-ready" },
-      ]},
-    ],
-  },
-  {
-    label: "Olay & Arıza",
-    landing: "runbooks",
-    items: [
-      { label: "Runbook Başlangıç", slug: "runbooks" },
-      { label: "Olay & Deploy Kesintileri", items: [
-        { label: "Olay Yönetimi", slug: "runbooks/incident-response" },
-        { label: "Şüpheli Sunucu ve Yetkisiz Erişim", slug: "runbooks/suspected-compromise" },
-        { label: "Servis Kesintisi", slug: "runbooks/service-down" },
-        { label: "Deploy Geri Alma", slug: "runbooks/deploy-rollback" },
-        { label: "Config Deploy Hatası", slug: "runbooks/config-deploy-fail" },
-        { label: "SSH Lockout", slug: "runbooks/ssh-lockout" },
-      ]},
-      { label: "Sistem & Kaynak Sorunları", items: [
-        { label: "Disk Dolu", slug: "runbooks/disk-full" },
-        { label: "Inode Dolu", slug: "runbooks/inode-full" },
-        { label: "Disk IO", slug: "runbooks/disk-io" },
-        { label: "OOM Kill / Memory Leak", slug: "runbooks/oom-kill" },
-        { label: "CPU Spike", slug: "runbooks/cpu-spike" },
-      ]},
-      { label: "Ağ, DNS & TLS", items: [
-        { label: "TLS Yenileme", slug: "runbooks/tls-renewal" },
-        { label: "Sertifika Süresi Doldu", slug: "runbooks/cert-expired" },
-        { label: "DNS Sorunları", slug: "runbooks/dns-issues" },
-        { label: "Network Latency", slug: "runbooks/network-latency" },
-        { label: "LB Healthcheck", slug: "runbooks/lb-healthcheck" },
-        { label: "DDoS / Rate Limit", slug: "runbooks/ddos-rate-limit" },
-      ]},
-      { label: "Veritabanı & Yedekleme", items: [
-        { label: "Veritabanı Down", slug: "runbooks/db-down" },
-        { label: "Replication Lag", slug: "runbooks/replication-lag" },
-        { label: "Backup Restore Fail", slug: "runbooks/backup-restore-fail" },
-      ]},
-      { label: "Teşhis & Troubleshooting", items: [
-        { label: "Metodoloji (USE/RED)", slug: "troubleshooting" },
-        { label: "Hızlı Teşhis (Cheat Sheet)", slug: "troubleshooting/cheat-sheet" },
-        { label: "Performans Analizi (CPU/RAM)", slug: "troubleshooting/performance" },
-        { label: "Ağ Analizi (Network)", slug: "troubleshooting/network" },
-        { label: "Yaygın Sorunlar", slug: "troubleshooting/common-issues" },
-      ]},
-    ],
-  },
-  {
-    label: "Araçlar & AI",
-    landing: "reference",
-    items: [
-      { label: "Komut Referansı (CLI)", items: [
+      { label: "Komut referansı", items: [
         { label: "Komut İndeksi", slug: "reference" },
         { label: "Sistem & Servis", slug: "reference/commands/system" },
         { label: "Ağ & Port", slug: "reference/commands/network" },
@@ -203,7 +155,7 @@ export const sections = [
         { label: "Docker Komutları", slug: "reference/commands/docker" },
         { label: "Dosya İşlemleri", slug: "reference/commands/file" },
       ]},
-      { label: "Hazır Bash Scriptleri", items: [
+      { label: "Bash scriptleri", items: [
         { label: "Script Kütüphanesi", slug: "scripts" },
         { label: "Server Bootstrap (Init)", slug: "scripts/library/bootstrap" },
         { label: "Haftalık Bakım (Cleaner)", slug: "scripts/library/maintenance" },
@@ -219,7 +171,7 @@ export const sections = [
           { label: "Güvenlik", slug: "scripts/safety" },
         ]},
       ]},
-      { label: "AI ile Geliştirme", items: [
+      { label: "AI ile geliştirme", items: [
         { label: "Genel Yaklaşım", slug: "ai-dev" },
         { label: "Altyapı Bağlamı (AI Ne Bilsin?)", slug: "ai-dev/infra-context" },
         { label: "Uygulama-Sunucu Kontratı", slug: "ai-dev/app-contracts" },
@@ -227,7 +179,55 @@ export const sections = [
         { label: "Hazır Context Şablonları", slug: "ai-dev/context-templates" },
         { label: "AI Ops Rehberi", slug: "ai-dev/prompt-and-review-playbook" },
       ]},
-      { label: "Android Publishing", collapsed: true, items: [
+    ],
+  },
+  {
+    label: "Sorun giderme",
+    items: [
+      { label: "Olay müdahalesi", items: [
+        { label: "Runbook Başlangıç", slug: "runbooks" },
+        { label: "Olay & Deploy Kesintileri", items: [
+          { label: "Olay Yönetimi", slug: "runbooks/incident-response" },
+          { label: "Şüpheli Sunucu ve Yetkisiz Erişim", slug: "runbooks/suspected-compromise" },
+          { label: "Servis Kesintisi", slug: "runbooks/service-down" },
+          { label: "Deploy Geri Alma", slug: "runbooks/deploy-rollback" },
+          { label: "Config Deploy Hatası", slug: "runbooks/config-deploy-fail" },
+          { label: "SSH Lockout", slug: "runbooks/ssh-lockout" },
+        ]},
+        { label: "Sistem & Kaynak Sorunları", items: [
+          { label: "Disk Dolu", slug: "runbooks/disk-full" },
+          { label: "Inode Dolu", slug: "runbooks/inode-full" },
+          { label: "Disk IO", slug: "runbooks/disk-io" },
+          { label: "OOM Kill / Memory Leak", slug: "runbooks/oom-kill" },
+          { label: "CPU Spike", slug: "runbooks/cpu-spike" },
+        ]},
+        { label: "Ağ, DNS & TLS", items: [
+          { label: "TLS Yenileme", slug: "runbooks/tls-renewal" },
+          { label: "Sertifika Süresi Doldu", slug: "runbooks/cert-expired" },
+          { label: "DNS Sorunları", slug: "runbooks/dns-issues" },
+          { label: "Network Latency", slug: "runbooks/network-latency" },
+          { label: "LB Healthcheck", slug: "runbooks/lb-healthcheck" },
+          { label: "DDoS / Rate Limit", slug: "runbooks/ddos-rate-limit" },
+        ]},
+        { label: "Veritabanı & Yedekleme", items: [
+          { label: "Veritabanı Down", slug: "runbooks/db-down" },
+          { label: "Replication Lag", slug: "runbooks/replication-lag" },
+          { label: "Backup Restore Fail", slug: "runbooks/backup-restore-fail" },
+        ]},
+      ]},
+      { label: "Arıza teşhisi", items: [
+        { label: "Metodoloji (USE/RED)", slug: "troubleshooting" },
+        { label: "Hızlı Teşhis (Cheat Sheet)", slug: "troubleshooting/cheat-sheet" },
+        { label: "Performans Analizi (CPU/RAM)", slug: "troubleshooting/performance" },
+        { label: "Ağ Analizi (Network)", slug: "troubleshooting/network" },
+        { label: "Yaygın Sorunlar", slug: "troubleshooting/common-issues" },
+      ]},
+    ],
+  },
+  {
+    label: "Ekler",
+    items: [
+      { label: "Android Publishing", items: [
         { label: "Overview", slug: "android" },
         { label: "Keystore Basics", slug: "android/01-keystore-basics" },
         { label: "Keystore Deep Dive", slug: "android/keystore" },

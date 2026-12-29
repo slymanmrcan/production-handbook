@@ -1,18 +1,93 @@
 ---
-title: Sunucu kurulum rehberi
-description: Ubuntu veya Debian sunucusunu hazırla, Docker ile uygulamanı yayınla ve canlı sistemi adım adım işlet.
-template: splash
-hero:
-  title: 'Sunucu Kurulum ve İşletim Rehberi'
-  tagline: Ubuntu ve Debian sunucular için adım adım kurulum, güvenlik sertleştirme, hazır Docker şablonları ve arıza müdahale dokümantasyonu.
-  actions:
-    - text: Yol haritasından başla
-      link: getting-started/roadmap/
-    - text: Hazır şablonlar
-      link: recipes/
-      variant: secondary
+title: Sunucu El Kitabı
+description: Ubuntu ve Debian sunucuları için ilk bağlantıdan uygulama yayınına, güvenlikten günlük bakıma kadar adım adım rehberler.
+tableOfContents:
+  maxHeadingLevel: 2
+prev: false
+next: false
 ---
 
 import Home from '../src/components/Home.astro';
 
-<Home />
+<Home>
+
+<span id="kurulum-adimlari" />
+
+## Kurulum sırası
+
+<ol class="reading-path">
+  <li id="sunucuyu-hazrla">
+    <a href="getting-started/roadmap/#day-0">Sunucuyu hazırla</a>
+    <p>İlk SSH bağlantısını kur, kullanıcıları ve güvenlik duvarını ayarla.</p>
+  </li>
+  <li id="uygulamay-yaynla">
+    <a href="getting-started/roadmap/#day-1">Uygulamayı yayınla</a>
+    <p>Docker Compose ile servisleri başlat, alan adını bağla ve HTTPS’i kur.</p>
+  </li>
+  <li id="canl-sistemi-islet">
+    <a href="getting-started/roadmap/#day-2">Canlı sistemi işlet</a>
+    <p>İzlemeyi etkinleştir, yedekleri planla ve geri yüklemeyi test et.</p>
+  </li>
+</ol>
+
+<span id="kategoriler-ve-hizli-erisim" />
+
+## Konu dizini
+
+<div class="topics">
+<section>
+
+### Sistem yönetimi
+
+- [İlk bağlantı ve temel ayarlar](how-to/base-os.md)
+- [Kullanıcılar](how-to/user-management.md) ve [dosya izinleri](how-to/file-permissions.md)
+- [Disk ve depolama yönetimi](how-to/storage-lvm.md)
+
+</section>
+<section>
+
+### Sunucu güvenliği
+
+- [SSH erişimini güvenli hale getirme](security/ssh.md)
+- [Güvenlik duvarı kuralları](security/firewall.md)
+- [Docker ve ağ izolasyonu](security/docker-gateway.md)
+
+</section>
+<section>
+
+### Docker ve yayınlama
+
+- [Docker kurulumu](how-to/docker.md)
+- [Docker Compose ile servis yönetimi](how-to/docker-compose.md)
+- [Nginx ile reverse proxy](how-to/reverse-proxy.md)
+
+</section>
+<section>
+
+### İzleme ve bakım
+
+- [Prometheus ve Grafana kurulumu](how-to/monitoring-stack.md)
+- [Merkezi loglama](how-to/centralized-logging.md)
+- [Yedekleme ve geri yükleme](how-to/backups.md)
+
+</section>
+</div>
+
+## Kontrol listeleri
+
+- [İlk kurulum kontrolleri](checklists/server-first-setup.md) — Sunucuya erişimi ve güvenlik ayarlarını doğrula.
+- [Uygulama yayını](checklists/app-launch.md) — Servislerin çalıştığını ve birbirine bağlandığını kontrol et.
+- [Canlıya geçiş](checklists/prod-ready.md) — Kullanıcı trafiğini açmadan önce son kontrolleri yap.
+
+## Sorun giderme
+
+Sorunun kaynağını bilmiyorsan [hızlı teşhis rehberinden](troubleshooting/cheat-sheet.md) başla. Belirtiyi biliyorsan doğrudan ilgili müdahale adımlarına geç.
+
+- [Sunucuya SSH ile bağlanamıyorum](runbooks/ssh-lockout.md)
+- [Uygulama yanıt vermiyor](runbooks/service-down.md)
+- [Disk doldu](runbooks/disk-full.md)
+- [TLS sertifikasının süresi doldu](runbooks/cert-expired.md)
+
+[Tüm müdahale rehberleri →](runbooks/index.md)
+
+</Home>

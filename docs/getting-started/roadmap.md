@@ -14,7 +14,7 @@ Sunucunun IP adresine, sağlayıcının verdiği başlangıç hesabına ve kendi
 
 **Day 0 hedefi:** Yetkili hesabınla SSH üzerinden bağlanabiliyorsun ve Docker çalışıyor.
 
-Henüz sunucun yoksa [bulut hazırlığından](../cloud/shared/index.md) başla. Sağlayıcıya özel rehberler **Kurulum** menüsünde bulunur.
+Henüz sunucun yoksa [bulut hazırlığından](../cloud/shared/index.md) başla. Sağlayıcıya özel rehberleri yan menüde **Rehberler → Bulut sağlayıcıları** altında bulabilirsin.
 
 1. **İlk bağlantıyı kur.** Sunucuna [SSH ile bağlan](../how-to/base-os.md#1-ilk-baglant-ssh), sistemi güncelle ve günlük yönetim için bir sudo hesabı oluştur.
 2. **Sistemi gözden geçir.** Sunucunun saatini, ağını ve diskini kontrol et. Ayrı bir ayar gerekiyorsa [ağ ve DNS](../how-to/network-baseline.md), [disk ve LVM](../how-to/storage-lvm.md) veya [swap](../how-to/swap.md) rehberine bak.

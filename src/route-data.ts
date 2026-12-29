@@ -11,8 +11,8 @@ export const onRequest = defineRouteMiddleware(({ locals }) => {
   const section = route.sidebar.find(containsCurrentPage);
 
   if (section?.type === 'group') {
-    route.sidebar = section.entries;
-    route.handbookSection = section.label;
+    const chapter = section.entries.find(containsCurrentPage);
+    route.handbookSection = chapter?.type === 'group' ? chapter.label : section.label;
   }
 
   if (route.entry.id === 'android' || route.entry.id.startsWith('android/')) {

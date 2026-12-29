@@ -8,12 +8,11 @@ Bu yapı, saldırı yüzeyini **tek bir noktaya** indirger ve bu noktayı çok s
 
 ```mermaid
 graph LR
-    User[💻 Sen (Laptop)] -->|SSH (22)| Bastion[🏰 Bastion Host\n(Public IP)]
-    Bastion -->|SSH (Internal)| App1[App Server 1\n(Private IP)]
-    Bastion -->|SSH (Internal)| DB1[DB Server 1\n(Private IP)]
+    User["💻 Sen (Laptop)"] -->|"SSH (22)"| Bastion["🏰 Bastion Host<br/>(Public IP)"]
+    Bastion -->|"SSH (Internal)"| App1["App Server 1<br/>(Private IP)"]
+    Bastion -->|"SSH (Internal)"| DB1["DB Server 1<br/>(Private IP)"]
 
-    style Bastion fill:#f96,stroke:#333
-    style User fill:#fff,stroke:#333
+    style Bastion fill:#e7efff,stroke:#315dc8,color:#182236
 ```
 
 - **Bastion:** Public IP'ye sahip tek sunucu. Çok sıkı güvenlik önlemleri var (2FA, IP Whitelist).
