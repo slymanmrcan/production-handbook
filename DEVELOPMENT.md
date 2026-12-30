@@ -73,13 +73,15 @@ Dokümanlarda, reçetelerde ve şablonlarda tutarlılık için aşağıdaki hede
 
 **Kendini dene**
 
-Ana sayfadaki **Kendini dene** bağlantıları ilgili rehberin sanal terminalini açar. Dosya izinleri, swap, UFW, otomatik güncellemeler, SSH, Docker, Nginx reverse proxy, systemd ve disk doluluğu için alıştırmalar bulunur. **Adım adım** düğmesi mevcut senaryolara gider. Terminal yalnızca desteklenen komutları ve örnek dosyaları simüle eder. Girdiler bir kabukta çalıştırılmaz, sunucuya gönderilmez ve ders ilerlemesine yazılmaz. Pencereyi kapatıp açtığınızda taslağınız korunur. Sayfayı yenilemek veya **Baştan başla** oturumu temizler.
+Ana sayfadaki **Kendini dene** bağlantıları ilgili rehberin sanal terminalini açar. **Adım adım** düğmesi mevcut senaryolara gider. Terminal kodu ilk açılışta yüklenir. Girdiler yalnızca tarayıcı belleğinde işlenir. Bir kabukta çalıştırılmaz, sunucuya gönderilmez ve ders ilerlemesine yazılmaz. Pencereyi kapatıp açtığınızda taslağınız korunur. Sayfayı yenilemek veya **Baştan başla** oturumu temizler.
 
-Yeni bir alıştırma için [lab.ts](src/playground/lab.ts) içindeki `labs` listesine rehber yolunu, kısa etiketi ve oturum oluşturan fonksiyonu ekleyin. Başlangıç durumunu, desteklenen komutları ve güncel durumu denetleyen hedefleri tanımlayın. [Arayüz](src/playground/lab-ui.ts) **Komutlar**, `help` ve tek eşleşmede `Tab` ile tamamlama için aynı listeyi kullanır. **Komutlar** listesinden bir örnek seçmek giriş alanını doldurur. Göndermek için `Enter` gerekir.
+Yeni bir alıştırma için [lab.ts](src/playground/lab.ts) içindeki `labs` listesine rehber yolunu, ana sayfa grubunu, kısa etiketi ve oturum oluşturan fonksiyonu ekleyin. [Alıştırma dosyalarında](src/playground/labs/) başlangıç durumunu, desteklenen komutları ve güncel durumu denetleyen hedefleri tanımlayın. [Arayüz](src/playground/lab-ui.ts) **Komutlar**, `help` ve tek eşleşmede `Tab` ile tamamlama için aynı listeyi kullanır. **Komutlar** listesinden bir örnek seçmek giriş alanını doldurur. Göndermek için `Enter` gerekir.
 
 Başarılı akışı, hatalı sıralamayı ve düzeltmeleri [testlere](tests/lab.test.mjs) ekleyip `npm test` çalıştırın. `npm run build` ana sayfa bağlantılarını ve ilgili rehberdeki terminal bileşenlerini denetler. Tarayıcıda swap alıştırmasını açıp `free -h` çıktısını etkinleştirme öncesi ve sonrasında karşılaştırın. `sudo nano /etc/fstab` ile satır ekleyin, **Kaydet ve çık** düğmesine basın ve `cat /etc/fstab` ile dosyayı okuyun. `sudo findmnt --verify` ile denetleyin. İki mod arasında geçiş yaptığınızda her birinin kendi durumunu koruduğunu doğrulayın.
 
 Docker alıştırmasında `docker inspect -f '{{json .HostConfig.LogConfig}}' orders-api-1` çıktısını daemon ayarını yükledikten sonra ve API konteynerini yeniden oluşturduktan sonra karşılaştırın. İlkinde eski ayarları, ikincisinde `10m` ve `3` sınırlarını görmelisiniz. Disk alıştırmasında `df -h /var/log` ile kullanımın düştüğünü, `sudo du -xsh /var/log` ile dizin boyutunun aynı kaldığını kontrol edin.
+
+Compose alıştırmasında temel servisler hazırdır. `nano compose.override.yaml` ile yalnız ağları ve sağlık bağımlılığını yazın. `docker compose config --quiet` ile YAML'ı ve alıştırmanın kurallarını denetleyin. Önce hatalı bir girinti, ardından **İpucu** içindeki örneği deneyin. Doğrulama sonrası dosyayı değiştirirseniz `docker compose up -d --wait` tekrar denetim istemeli. Cron ve DNS alıştırmalarındaki `sleep` komutları gerçek bekleme yapmadan sanal saati ilerletir.
 
 **Mevcut dersleri genişletme**
 

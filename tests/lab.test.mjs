@@ -28,9 +28,222 @@ test('sessions restrict commands and files and never mix with each other', () =>
     assert.equal(finished(), false);
     failed('cat /etc/passwd');
     failed('sudo nano /tmp/anything');
+    failed('nano ../etc/passwd');
+    failed('nano /etc/fstab');
     failed('echo $(whoami)');
     failed('sudo ufw enable; echo hello');
   }
+});
+
+test('Compose accepts handwritten YAML and only deploys the checked private network', () => {
+  const { run, failed, edit, finished } = session('how-to/docker-compose');
+  const path = '/home/ops/compose.override.yaml';
+  const check = 'docker compose config --quiet';
+  const up = 'docker compose up -d --wait';
+  const dns = 'docker compose exec backend getent hosts db';
+  const ports = `docker inspect -f '{{json .HostConfig.PortBindings}}' "$(docker compose ps -q db)"`;
+  const valid = `services:
+  db:
+    networks:
+      - backend_net
+  backend:
+    networks: [backend_net, frontend_net]
+    depends_on:
+      db: {condition: service_healthy}
+networks:
+  backend_net: {internal: true}
+`;
+  failed(check);
+  failed(dns);
+  failed(ports);
+  for (const invalid of [
+    'services: [', 'null', 'services: &list [*list]', valid + 'services: {}',
+    valid.replace('internal: true', 'internal: "false"'),
+    valid.replace('- backend_net', '- frontend_net'),
+    valid.replace('db:\n', 'db:\n    ports: []\n'),
+    valid.replace('service_healthy', 'service_started'),
+    valid.replace('frontend_net', 'other'),
+  ]) {
+    edit(path, invalid);
+    failed(check + ' && ' + up);
+    failed(up);
+  }
+  edit(path, valid);
+  assert.equal(createLab('how-to/docker-compose').run('nano compose.override.yaml').edit, path);
+  assert.equal(run('cat compose.override.yaml'), valid);
+  run(check);
+  edit(path, valid + '# edited');
+  failed(up);
+  run(check + ' && ' + up);
+  assert.match(run('docker compose ps'), /healthy/);
+  assert.match(run(dns), /172\.21\.0\.2/);
+  assert.equal(finished(), false);
+  assert.equal(run(ports), '{}');
+  assert.equal(finished(), true);
+  edit(path, '');
+  failed(check);
+  assert.equal(finished(), false);
+  assert.match(run(dns), /172\.21\.0\.2/);
+});
+
+test('Fail2Ban uses the active jail until verified SSH settings are loaded', () => {
+  const { run, failed, edit, finished } = session('security/fail2ban');
+  const path = '/etc/fail2ban/jail.d/sshd.local';
+  const testJail = 'sudo fail2ban-client -t';
+  const reload = 'sudo fail2ban-client reload';
+  const limit = 'sudo fail2ban-client get sshd maxretry';
+  const firewall = 'sudo iptables -S | grep f2b-sshd';
+  const next = run('cat ' + path).replace('port = 22', 'port = 2222').replace('maxretry = 8', 'maxretry = 5');
+  for (const invalid of [next + 'port=2222', next.replace('true', 'false'), next.replace('1h', '10m'), next.replace('[sshd]', '[web]')]) {
+    edit(path, invalid);
+    failed(testJail + ' && ' + reload);
+  }
+  edit(path, next);
+  run(testJail);
+  assert.equal(run(limit), '8');
+  assert.match(run(firewall), /--dports 22 /);
+  edit(path, next.replace('10m', '600'));
+  failed(reload);
+  run(testJail + ' && ' + reload);
+  assert.match(run('sudo fail2ban-client status sshd'), /198\.51\.100\.23/);
+  assert.equal(run(limit), '5');
+  assert.equal(finished(), false);
+  assert.match(run(firewall), /--dports 2222 /);
+  assert.equal(finished(), true);
+});
+
+test('cron requires a system user, a newline and both trigger and result checks', () => {
+  const { run, failed, edit, finished } = session('how-to/cron');
+  const path = '/etc/cron.d/app-backup';
+  const entry = '0 3 * * * root /bin/bash /root/scripts/backup-db.sh >> /var/log/backup.log 2>&1\n';
+  const wait = 'sleep 120';
+  const journal = 'sudo journalctl -u cron -n 1 --no-pager';
+  const log = 'sudo tail -n 2 /var/log/backup.log';
+  for (const invalid of [entry.trim(), entry + entry, entry.replace('root ', ''), entry.replace('0 3', '3 0'), entry.replace('>>', '>')]) {
+    edit(path, invalid);
+    failed(wait);
+  }
+  assert.match(run('date -u'), /02:59/);
+  assert.equal(run(log), '');
+  edit(path, '# daily\n' + entry);
+  run(wait);
+  assert.match(run('date -u'), /03:01/);
+  assert.match(run(journal), /03:00:01.*root/);
+  assert.equal(finished(), false);
+  assert.match(run(log), /backup complete/);
+  assert.equal(finished(), true);
+  edit(path, entry.replace('root ', 'ops '));
+  assert.equal(finished(), false);
+});
+
+test('Restic requires new snapshot checks, a separate empty target and a file comparison', () => {
+  const { run, failed, finished } = session('how-to/backups');
+  const restore = 'restic restore 8ab3c214 --target /srv/restore-test';
+  const compare = 'cmp /var/backups/db/orders.dump /srv/restore-test/var/backups/db/orders.dump && echo OK';
+  failed('restic prune');
+  failed(compare);
+  run('restic check --read-data');
+  assert.match(run('restic backup /var/backups/db --tag prod-daily'), /8ab3c214/);
+  assert.match(run('restic snapshots --latest 5'), /8ab3c214/);
+  run('restic check');
+  failed(restore);
+  run('restic check --read-data');
+  failed('restic restore 8ab3c214 --target /');
+  run(restore);
+  failed(restore);
+  assert.equal(finished(), false);
+  assert.equal(run(compare), 'OK');
+  assert.equal(finished(), true);
+});
+
+test('PostgreSQL reads checked settings on reload and verifies a new connection', () => {
+  const { run, failed, edit, finished } = session('recipes/postgres');
+  const path = '/etc/postgresql/16/main/conf.d/90-memory.conf';
+  const sql = 'sudo -u postgres psql -XAtc ';
+  const check = sql + "'SELECT sourcefile, sourceline, error FROM pg_file_settings WHERE error IS NOT NULL;'";
+  const show = sql + "'SHOW work_mem; SHOW log_lock_waits;'";
+  const reload = sql + "'SELECT pg_reload_conf();'";
+  const next = 'work_mem = 4MB\nlog_lock_waits = on\n';
+  run(check);
+  edit(path, next + 'work_mem=256MB\n');
+  failed(check + ' && ' + reload);
+  edit(path, next);
+  failed(reload);
+  failed(check.replace('sudo -u postgres ', ''));
+  run(check);
+  assert.equal(run(show), '64MB\noff');
+  assert.equal(run(reload), 't');
+  assert.equal(run(show), '4MB\non');
+  assert.equal(finished(), false);
+  assert.equal(run(sql + "'SELECT 1;'"), '1');
+  assert.equal(finished(), true);
+  edit(path, 'invalid');
+  failed(reload);
+  assert.equal(run(show), '4MB\non');
+  assert.equal(finished(), false);
+});
+
+test('Redis keeps cache limits, persistence and final verification separate', () => {
+  const { run, failed, finished } = session('recipes/redis');
+  const save = 'redis-cli CONFIG REWRITE';
+  assert.equal(run('redis-cli PING'), 'PONG');
+  assert.match(run('redis-cli INFO memory'), /maxmemory:0/);
+  failed('redis-cli FLUSHALL');
+  failed('redis-cli CONFIG SET maxmemory 1mb');
+  run('redis-cli CONFIG SET maxmemory 256mb');
+  failed(save);
+  run('redis-cli CONFIG SET maxmemory-policy allkeys-lru');
+  run('redis-cli INFO persistence');
+  assert.equal(run(save), 'OK');
+  assert.match(run('redis-cli CONFIG GET maxmemory maxmemory-policy'), /268435456\nmaxmemory-policy\nallkeys-lru/);
+  assert.equal(finished(), false);
+  assert.match(run('redis-cli INFO persistence'), /aof_last_write_status:ok/);
+  assert.equal(finished(), true);
+});
+
+test('DNS distinguishes recursive cache, authoritative answer and a targeted HTTPS probe', () => {
+  const { run, failed, finished } = session('runbooks/dns-issues');
+  const url = 'https://api.example.com/healthz';
+  const local = 'getent hosts api.example.com';
+  const dns = 'dig @192.0.2.53 api.example.com A +noall +answer';
+  assert.match(run(dns), /180.*192\.0\.2\.30/);
+  run('sudo resolvectl flush-caches');
+  assert.match(run(local), /192\.0\.2\.30/);
+  assert.match(run('dig @192.0.2.54 api.example.com A +norecurse +noall +answer'), /192\.0\.2\.45/);
+  failed('sleep 180');
+  run('curl -fsS --resolve api.example.com:443:192.0.2.45 ' + url);
+  failed('curl -fsS ' + url);
+  run('sleep 180');
+  assert.match(run(local), /192\.0\.2\.45/);
+  assert.equal(finished(), false);
+  assert.match(run('curl -fsS ' + url), /edge-02/);
+  assert.equal(finished(), true);
+});
+
+test('TLS requires the complete served chain and a fresh nginx test before reload', () => {
+  const { run, failed, edit, finished } = session('runbooks/cert-expired');
+  const path = '/etc/nginx/snippets/shop-tls.conf';
+  const next = run('cat ' + path).replace('cert.pem', 'fullchain.pem');
+  const ssl = 'openssl s_client -connect shop.example.com:443 -servername shop.example.com </dev/null 2>/dev/null | ';
+  const chain = ssl + "grep -E 's:|i:|Verify return code'";
+  const curl = 'curl -I https://shop.example.com';
+  const reload = 'sudo systemctl reload nginx';
+  assert.match(run(ssl + 'openssl x509 -noout -dates'), /notAfter=Aug/);
+  assert.match(run(chain), /code: 21/);
+  failed(curl);
+  failed('curl -kI https://shop.example.com');
+  failed('sudo nginx -t && ' + reload);
+  edit(path, next.replace('privkey', 'other'));
+  failed('sudo nginx -t');
+  edit(path, next);
+  failed(reload);
+  run('sudo nginx -t');
+  failed(curl);
+  run(reload);
+  assert.match(run(chain), /code: 0/);
+  assert.equal(finished(), false);
+  assert.match(run(curl), /200/);
+  assert.equal(finished(), true);
 });
 
 test('failed checks stop && chains before they can change files or rules', () => {

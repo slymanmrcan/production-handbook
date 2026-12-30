@@ -10,6 +10,7 @@ interface Props {
 const { related = [], home } = Astro.props;
 const guide = Astro.locals.starlightRoute.entry.id;
 const hasLab = Object.hasOwn(labs, guide);
+const labGroups = Object.groupBy(home ? Object.entries(labs) : [], ([, lab]) => lab.group);
 const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.localeCompare(b, 'tr'));
 ---
 
@@ -62,12 +63,21 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
     </div>
   )}
   {home && (
-    <nav class="lab-links" aria-label="Sanal terminal alıştırmaları">
-      <strong>Kendini dene</strong>
-      {Object.entries(labs).map(([slug, { label }]) => (
-        <a href={`${import.meta.env.BASE_URL}${slug}/#start-lab`}>{label}</a>
-      ))}
-    </nav>
+    <details class="lab-links" open>
+      <summary>Kendini dene <span>{Object.keys(labs).length} sanal terminal</span></summary>
+      <nav aria-label="Sanal terminal alıştırmaları">
+        {Object.entries(labGroups).map(([group, entries]) => (
+          <div>
+            <strong>{group}</strong>
+            <div>
+              {entries?.map(([slug, { label }]) => (
+                <a href={`${import.meta.env.BASE_URL}${slug}/#start-lab`}>{label}</a>
+              ))}
+            </div>
+          </div>
+        ))}
+      </nav>
+    </details>
   )}
 </div>
 
@@ -301,7 +311,31 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
   if (dialog) {
     setupPlayground(dialog);
     const lab = dialog.querySelector<HTMLElement>('#lab');
-    if (lab) import('../playground/lab-ui').then(({ setupLab }) => setupLab(dialog, lab));
+    const launch = document.querySelector<HTMLButtonElement>('#start-lab');
+    if (lab && launch) {
+      let openLab: (() => void) | undefined;
+      launch.addEventListener('click', async () => {
+        if (!openLab) {
+          if (launch.hasAttribute('aria-busy')) return;
+          launch.setAttribute('aria-busy', 'true');
+          try {
+            const { setupLab } = await import('../playground/lab-ui');
+            openLab = setupLab(dialog, lab);
+          } catch {
+            launch.textContent = 'Terminal yüklenemedi. Sayfayı yenileyin.';
+            return;
+          } finally {
+            launch.removeAttribute('aria-busy');
+          }
+        }
+        if (!dialog.open) openLab();
+      });
+      launch.hidden = false;
+      if (location.hash === '#start-lab') {
+        launch.focus({ preventScroll: true });
+        launch.click();
+      }
+    }
   }
 </script>
 
@@ -406,15 +440,16 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
     border-top: 1px solid var(--handbook-border);
   }
   .lab-links {
-    display: flex;
-    flex-wrap: wrap;
     grid-column: 1 / -1;
-    align-items: baseline;
-    gap: 0.25rem 1rem;
-    padding-top: 0.7rem;
+    padding-top: 0.5rem;
     border-top: 1px solid var(--handbook-border);
   }
-  .lab-links strong { color: var(--sl-color-white); }
+  .lab-links summary { color: var(--sl-color-white); font-weight: 640; cursor: pointer; padding-block: 0.25rem; }
+  .lab-links summary span { color: var(--sl-color-gray-3); font-weight: 480; margin-left: 0.5rem; }
+  .lab-links nav { margin-top: 0.35rem; display: grid; gap: 0.15rem; }
+  .lab-links nav > div { display: grid; grid-template-columns: 6rem 1fr; align-items: baseline; }
+  .lab-links strong { font-weight: 550; }
+  .lab-links nav > div > div { display: flex; flex-wrap: wrap; gap: 0 1rem; }
   .lab-links a { color: var(--sl-color-accent-high); text-decoration: none; padding-block: 0.2rem; }
   .lab-links a:hover { text-decoration: underline; }
   #resume { padding: 0; min-height: 1.75rem; font-weight: 610; }
@@ -963,6 +998,7 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
     font-weight: 630;
   }
   #start-lab:hover { background: var(--sl-color-accent-high); }
+  #start-lab[aria-busy] { cursor: progress; opacity: 0.7; }
   dialog:has(#lab:not([hidden])) > :not(.toolbar, #lab) { display: none; }
   #lab {
     display: flex;
@@ -1061,7 +1097,9 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
   #lab .tools { flex: none; }
   .lab-note { color: var(--sl-color-gray-3); font-size: 0.78rem; margin-top: 0.35rem; }
   @media (max-width: 44rem) {
-    .lab-links strong { flex-basis: 100%; }
+    .lab-links nav { gap: 0.45rem; }
+    .lab-links nav > div { grid-template-columns: 1fr; }
+    .lab-links nav > div > div { gap: 0 0.75rem; }
     .with-lab :is(#start-lab, .practice) { padding-inline: 0.65rem; font-size: 0.8rem; }
     #lab { padding-block: 0.85rem; }
     #lab .terminal-bar:has(+ [hidden]) span:last-child { display: none; }

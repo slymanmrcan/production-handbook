@@ -3,7 +3,6 @@ import { updateTables } from './terminal';
 
 export function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
   const find = <T extends HTMLElement = HTMLElement>(selector: string) => panel.querySelector<T>(selector)!;
-  const launch = document.querySelector<HTMLButtonElement>('#start-lab')!;
   const heading = dialog.querySelector('h2')!;
   const originalTitle = heading.textContent;
   const guide = panel.dataset.guide as keyof typeof labs;
@@ -228,12 +227,6 @@ export function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
     showHint(help);
     if (!hint.hidden) hint.focus({ preventScroll: true });
   });
-  launch.addEventListener('click', () => {
-    panel.hidden = false;
-    heading.textContent = 'Kendini dene';
-    dialog.showModal();
-    focus();
-  });
   dialog.addEventListener('close', () => {
     panel.hidden = true;
     heading.textContent = originalTitle;
@@ -242,9 +235,10 @@ export function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
   find('#lab-title').textContent = lab.title;
   find('#lab-intro').textContent = lab.intro;
   reset();
-  launch.hidden = false;
-  if (location.hash === '#start-lab') {
-    launch.focus({ preventScroll: true });
-    launch.click();
-  }
+  return () => {
+    panel.hidden = false;
+    heading.textContent = 'Kendini dene';
+    dialog.showModal();
+    focus();
+  };
 }

@@ -1,19 +1,8 @@
-// The lab owns only these in-memory fixtures. No command is passed to a shell.
-type Goal = { label: string; done: boolean; hint: string };
-type Output = { text: string; error?: boolean; edit?: string; clear?: boolean; table?: boolean };
-type Lab = {
-  title: string;
-  intro: string;
-  help: string;
-  files: Map<string, string>;
-  goals: () => Goal[];
-  run: (command: string) => string | Output | undefined;
-};
-
-const fail = (text: string): Output => ({ text, error: true });
-const guard = (text: string) => fail('Simülasyon durdurdu · ' + text);
-const noMatch = fail('grep · Eşleşme yok (çıkış kodu 1).');
-const goal = (label: string, done: boolean, hint: string) => ({ label, done, hint });
+import { fail, guard, goal, noMatch, type Lab, type Output } from './labs/common.ts';
+import { composeLab } from './labs/compose.ts';
+import { fail2banLab, cronLab, backupLab } from './labs/operations.ts';
+import { postgresLab, redisLab } from './labs/databases.ts';
+import { dnsLab, tlsLab } from './labs/connectivity.ts';
 
 const fstab = '/etc/fstab';
 const root = 'LABEL=cloudimg-rootfs / ext4 defaults 0 1';
@@ -785,22 +774,31 @@ sudo tail -n 1 ${log}`,
 }
 
 export const labs = {
-  'how-to/file-permissions': { label: 'Dosya izinleri', create: permissionsLab },
-  'how-to/swap': { label: 'Swap', create: swapLab },
-  'security/firewall': { label: 'UFW', create: () => networkLab(false) },
-  'security/updates': { label: 'Otomatik güncellemeler', create: updatesLab },
-  'security/ssh': { label: 'SSH', create: () => networkLab(true) },
-  'how-to/docker': { label: 'Docker', create: dockerLab },
-  'how-to/reverse-proxy': { label: 'Nginx', create: proxyLab },
-  'how-to/systemd-service': { label: 'systemd', create: serviceLab },
-  'runbooks/disk-full': { label: 'Disk dolu', create: diskLab },
+  'how-to/file-permissions': { group: 'Sistem', label: 'Dosya izinleri', create: permissionsLab },
+  'how-to/swap': { group: 'Sistem', label: 'Swap', create: swapLab },
+  'how-to/systemd-service': { group: 'Sistem', label: 'systemd', create: serviceLab },
+  'how-to/cron': { group: 'Sistem', label: 'Cron', create: cronLab },
+  'security/firewall': { group: 'Güvenlik', label: 'UFW', create: () => networkLab(false) },
+  'security/updates': { group: 'Güvenlik', label: 'Otomatik güncellemeler', create: updatesLab },
+  'security/ssh': { group: 'Güvenlik', label: 'SSH', create: () => networkLab(true) },
+  'security/fail2ban': { group: 'Güvenlik', label: 'Fail2Ban', create: fail2banLab },
+  'how-to/docker': { group: 'Yayınlama', label: 'Docker', create: dockerLab },
+  'how-to/docker-compose': { group: 'Yayınlama', label: 'Docker Compose', create: composeLab },
+  'how-to/reverse-proxy': { group: 'Yayınlama', label: 'Nginx', create: proxyLab },
+  'recipes/postgres': { group: 'Veri', label: 'PostgreSQL', create: postgresLab },
+  'recipes/redis': { group: 'Veri', label: 'Redis', create: redisLab },
+  'how-to/backups': { group: 'Veri', label: 'Yedekleme', create: backupLab },
+  'runbooks/disk-full': { group: 'Arıza', label: 'Disk dolu', create: diskLab },
+  'runbooks/dns-issues': { group: 'Arıza', label: 'DNS', create: dnsLab },
+  'runbooks/cert-expired': { group: 'Arıza', label: 'SSL/TLS', create: tlsLab },
 };
 
 export function createLab(guide: keyof typeof labs) {
   const lab = labs[guide].create();
+  const home = '/home/ops/';
   const commands = [
     ...lab.help.split('\n'),
-    ...[...lab.files.keys()].flatMap(path => [`cat ${path}`, `sudo nano ${path}`]),
+    ...[...lab.files.keys()].flatMap(path => [`cat ${path}`, path.startsWith(home) ? `nano ${path.slice(home.length)}` : `sudo nano ${path}`]),
     'clear',
   ];
   function run(input: string): Output {
@@ -813,15 +811,16 @@ export function createLab(guide: keyof typeof labs) {
       return guard('Düzenleyiciyi ayrı bir komutla aç.');
     const output = [];
     for (const part of parts) {
-      const file = part.match(/^(sudo )?(cat|nano) (\/\S+)$/);
+      const file = part.match(/^(sudo )?(cat|nano) (\S+)$/);
       if (file) {
-        const [, sudo, tool, path] = file;
+        const [, sudo, tool, name] = file;
+        const path = name.startsWith('/') ? name : home + name.replace(/^[~.]\//, '');
         if (!lab.files.has(path)) return fail([...output, `${path}: Bu alıştırmada böyle bir dosya yok. Liste için help yaz.`].join('\n'));
         if (tool === 'cat') {
           output.push(lab.files.get(path)!);
           continue;
         }
-        if (!sudo) return fail('Permission denied. Dosyayı düzenlemek için sudo nano kullan.');
+        if (!sudo && !path.startsWith(home)) return fail('Permission denied. Dosyayı düzenlemek için sudo nano kullan.');
         return { text: '', edit: path };
       }
       const result = lab.run(part);
@@ -834,7 +833,7 @@ export function createLab(guide: keyof typeof labs) {
       if (result) output.push(result);
     }
     const text = output.join('\n');
-    return { text, table: /^( +total |NAME +(TYPE|SERVICE) |State +Recv-Q|Status: active|Filesystem |COMMAND PID )/.test(text) };
+    return { text, table: /^( +total |NAME +(TYPE|SERVICE) |State +Recv-Q|Status: active|Filesystem |COMMAND PID |ID +Time )/.test(text) };
   }
   return { ...lab, commands, run };
 }
