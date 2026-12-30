@@ -1,129 +1,111 @@
-# Sistem ve Süreç Yönetimi
+# Sistem, servis ve süreç komutları
 
-Servis yönetimi, log inceleme ve kilitlenen süreçleri kontrol etmek için hızlı referans.
+**Dene** içinde `nginx` web trafiğini karşılar. `batch` ayrı bir arka plan işidir. Önce durumu okuyun. Kesinti ve öncelik denemelerini yalnız sanal oturumda yapın.
 
-## Hızlı Triyaj
-
-Önce servis mi düştü, sistem mi zorlanıyor, süreç mi kilitlendi?
+## Çalışıyor mu, açılışta başlayacak mı?
 
 ```bash
 systemctl --failed
 systemctl status nginx --no-pager -l
-journalctl -u nginx -b -n 200 -e
-ps aux --sort=-%cpu | head
-ps aux --sort=-%mem | head
-uptime
-free -h
-```
-
-- `systemctl --failed` problemli servisleri tek listede verir.
-- `status -l` log kırpmasını kapatır, tam hata mesajını gösterir.
-- `uptime` load average için hızlı eşiktir; `free -h` bellek baskısını gösterir.
-
-## Servis Yönetimi
-
-Sadece neyi etkilediğini biliyorsan restart et.
-
-```bash
-sudo systemctl start nginx
-sudo systemctl stop nginx
-sudo systemctl restart nginx
-sudo systemctl reload nginx
-sudo systemctl reload-or-restart nginx
-sudo systemctl enable nginx
-sudo systemctl disable nginx
-sudo systemctl mask nginx
-sudo systemctl unmask nginx
-```
-
-- `reload` varsa önce onu dene; stateful servislerde restart daha risklidir.
-- `mask` servisi tamamen kapatır; troubleshooting dışında dikkatli kullan.
-
-## Unit ve Override İncelemesi
-
-Servis dosyasını anlamak ve güvenli override görmek için.
-
-```bash
-systemctl cat nginx
-systemctl show -p FragmentPath,DropInPaths,MainPID,ExecMainStatus nginx
-sudo systemctl edit nginx
-sudo systemctl edit nginx --full
-sudo systemd-analyze verify /etc/systemd/system/nginx.service
-```
-
-- `systemctl cat` vendor unit + drop-in'leri birlikte gösterir.
-- Önce `edit` ile drop-in, mecbursa `--full` ile tam kopya.
-- `verify` unit syntax ve bağımlılık hatalarını yakalar.
-
-## Log İnceleme
-
-Systemd journal en güvenilir ilk kaynaktır.
-
-```bash
-journalctl -u nginx -b -e
-journalctl -u nginx -f
-journalctl -u nginx --since "1 hour ago"
-journalctl -p err -b
-journalctl -xeu nginx
-```
-
-- `-b` mevcut boot'u filtreler; reboot sonrası eski gürültüden kurtarır.
-- `-xeu` servis hatasını context ile verir.
-
-## Süreç Yönetimi
-
-Önce nazik sinyal, sonra zorla kapatma.
-
-```bash
-ps aux | grep python
-kill -TERM 1234
-kill 1234
-kill -9 1234
-pkill -f "python main.py"
-nice -n 10 command
-renice +10 1234
-```
-
-- `TERM` çoğu süreç için doğru ilk adımdır.
-- `kill -9` son çaredir; cleanup ve flush şansını alır.
-- `nice` ve `renice` ile öncelik ayarlanabilir, süreç öldürmeden sorun hafifletilebilir.
-
-## Sistem Sağlığı
-
-CPU, boot ve kernel tarafında ek kontrol gerekirse:
-
-```bash
-systemd-analyze blame
-systemd-analyze critical-chain
-dmesg -T | tail -n 50
-loginctl list-sessions
-who
-last -a | head
-```
-
-- `blame` yavaş boot zincirini gösterir.
-- `dmesg` kernel ve driver hataları için kritiktir.
-
-## Doğrulama
-
-Restart, deploy veya override sonrası:
-
-```bash
 systemctl is-active nginx
 systemctl is-enabled nginx
-systemctl status nginx --no-pager -l
-journalctl -u nginx -b -n 50
+journalctl -u nginx -b -n 20 --no-pager
 ```
 
-## Yüksek Riskli Komutlar
+[systemctl](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html) ile `is-active` şimdiki durumu, `is-enabled` birimin etkinleştirme durumunu sorgular. `status` geçmişin yalnız bir kısmını gösterir. [journalctl](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html) için `-b` bu açılışı, `-u` birimi, `-n` son kayıt sayısını seçer. `-p err` hata ve daha yüksek öncelikleri kapsar.
 
 ```bash
-kill -9 <pid>
-systemctl stop ssh
-systemctl isolate rescue.target
-systemctl daemon-reload
+uptime
+free -h
+ps aux --sort=-%cpu | head
+ps aux --sort=-%mem | head
 ```
 
-- `kill -9` state cleanup bırakmaz; önce `TERM` dene.
-- `systemctl stop ssh` uzaktan erişimi kesebilir.
-- `daemon-reload` unit değişikliği sonrası gerekir, ama yanlış zamanda yaparsan hata gizleyebilir; önce unit doğrula.
+`ps` içindeki CPU yüzdesi sürecin ömrü boyunca ortalamadır. Güncel eğilimi [aralıklı ölçümle](../../troubleshooting/performance.md) karşılaştırın. Komut satırları sır içerebilir. Çıktıyı olduğu gibi paylaşmayın.
+
+## Başlatma, durdurma ve yeniden yükleme
+
+Sanal `batch` servisini durdurun. `inactive` yanıtından hemen sonra çıkış kodunu okuyun. Açılış ayarı aynı kalmalı.
+
+```bash
+sudo systemctl stop batch
+systemctl is-active batch
+echo $?
+systemctl is-enabled batch
+sudo systemctl start batch
+systemctl is-active batch
+```
+
+| İşlem | Etki |
+| --- | --- |
+| `enable`, `disable` | Açılış bağlantılarını değiştirir. `--now` ile çalışma durumunu da değiştirir. |
+| `mask`, `unmask` | Başlatmayı engeller veya engeli kaldırır. Çalışan süreç ayrıca durdurulmadıkça sürebilir. |
+| `reload` | Destekleyen servise kendi yapılandırmasını yeniden okutur. |
+| `restart`, `reload-or-restart` | Bağlantılar kesilebilir. İkinci işlem yeniden yükleme desteklenmiyorsa servisi yeniden başlatabilir. |
+| `daemon-reload` | systemd birimlerini ve bağımlılıklarını yeniden okur. Mevcut sürecin başlatma ayarları korunur. |
+
+Nginx'te önce [yapılandırmayı sınayın](../../how-to/nginx.md). Başarısızsa son çalışan dosyaya dönüp testi yineleyin.
+
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+systemctl is-active nginx
+journalctl -u nginx -b -n 5 --no-pager
+journalctl -u nginx --since "1 hour ago" --no-pager
+```
+
+Gerçek olayda `journalctl -u nginx -f` ile yeni kayıtları izleyin. Bitirmek için Ctrl+C kullanın. Test başarısız olursa `&&` yeniden yüklemeyi engeller. İlk hatayı düzeltip testi yineleyin.
+
+## Arka plan işinin CPU önceliği
+
+Sanal makinede tek `batch` süreci var. Başlangıçta [Nice](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html) değeri 0. Normal zamanlama altında sayıyı artırmak diğer işlere göre önceliği düşürür. CPU yüzdesine üst sınır koymaz.
+
+```bash
+systemctl cat batch
+ps -C batch -o ni=
+sudo cp -n /etc/systemd/system/batch.service.d/50-local.conf /etc/systemd/system/batch.before
+sudo nano /etc/systemd/system/batch.service.d/50-local.conf
+```
+
+Kesitin tamamını değiştirin. Dağıtımla gelen asıl birimi koruyun.
+
+```ini
+[Service]
+Nice=10
+```
+
+```bash
+sudo systemd-analyze verify batch.service
+sudo systemctl daemon-reload
+systemctl show batch -p Nice
+ps -C batch -o ni=
+```
+
+Yönetici yeni değeri okur, çalışan süreç hâlâ 0 gösterir. Dene başlangıç ve hedef dosyasını karşılaştırır. Gerçekte [verify](https://www.freedesktop.org/software/systemd/man/latest/systemd-analyze.html) ile birim ve bağımlılık hatalarını inceleyin. İşin güvenle durdurulabildiğini doğrulayın.
+
+```bash
+sudo systemctl restart batch
+ps -C batch -o ni=
+journalctl -u batch -b -n 5 --no-pager
+```
+
+Yeni süreçte 10 beklenir. Gerçek sunucuda işin bitiş süresini ve kuyruk yaşını da karşılaştırın.
+
+## Geri alın
+
+```bash
+sudo cp /etc/systemd/system/batch.before /etc/systemd/system/batch.service.d/50-local.conf
+sudo systemd-analyze verify batch.service
+sudo systemctl daemon-reload
+sudo systemctl restart batch
+ps -C batch -o ni=
+```
+
+İlk değer geri gelmeli. Bir aşama başarısızsa durun. Dosyanın kaynağını gerçek sunucuda `systemctl show batch -p FragmentPath -p DropInPaths` ile bulun. Açılış gecikmesinde `systemd-analyze blame` ve `systemd-analyze critical-chain` çıktılarını birlikte inceleyin. Paralel başlayan birimlerin sürelerini toplamayın.
+
+| Gerçek sistemde amaç | Kontrol |
+| --- | --- |
+| Çalışan süreci tanımak | `ps -p "$PID" -o pid,ppid,user,stat,comm` ile doğrulanmış sayısal PID'nin adını, sahibini ve üst sürecini kontrol edin. |
+| Geçici öncelik değişikliği | `nice` yeni komuta, `renice` mevcut sürece uygulanır. Önceki değeri kaydedin. Önceliği geri yükseltmek ek yetki gerektirebilir. |
+| Süreci durdurmak | Önce birimin kendi durdurma yolunu kullanın. Elle sinyal gerekiyorsa PID'yi ve sahibini yeniden doğrulayın. `SIGTERM` sonrasında kapanmayı bekleyin. `SIGKILL` uygulamaya temizlik süresi bırakmaz. |
+
+SSH servisini durdurmak veya kurtarma hedefine geçmek uzak yönetimi kesebilir. [Erişim kurtarma planını](../../runbooks/ssh-lockout.md) hazır tutun.

@@ -1,110 +1,71 @@
-# Disk ve Kaynak Yönetimi
+# Disk ve kaynak komutları
 
-Disk, inode, RAM ve CPU dar boğazlarında ilk bakılacak komutlar.
+**Dene** içinde `/var/log` ayrı bir ext4 bölümüdür. Günlük döndürme sonrası alarm sürüyor. Bu örnekte olay kayıtlarının güvenli kopyası alınmış. Dosya silmeden alanın nerede tutulduğunu bulun.
 
-## Hızlı Triyaj
-
-Önce sorunun disk mi, inode mu, bellek mi, yük mü olduğunu ayır.
+## Doğru dosya sistemini bulun
 
 ```bash
-df -hT
-df -ih
-lsblk -f
-findmnt
-free -h
-uptime
+findmnt -n -o SOURCE,FSTYPE -T /var/log
+df -h /var/log
+df -i /var/log
 ```
 
-- `df -hT` doluluk ve dosya sistemi tipini birlikte gösterir.
-- `df -ih` inode tıkanıklığını yakalar; disk boş görünse bile sistem yazamaz.
-- `lsblk -f` ve `findmnt` mount zincirini doğrular.
+[findmnt -T](https://man7.org/linux/man-pages/man8/findmnt.8.html) verilen yolun bulunduğu dosya sistemini seçer. `df -h` blok kullanımını, `df -i` inode kullanımını gösterir. Örnekte alanın %97'si, inode'ların yalnız %6'sı kullanılıyor.
 
-## Disk Analizi
-
-Hangi dizin şişti?
+## Dizin boyutuyla karşılaştırın
 
 ```bash
-du -xhd1 /var
-du -xhd1 /var/log
-du -xah /var | sort -rh | head -n 20
-du -sh /var/lib/docker/* 2>/dev/null
-```
-
-- `-x` ile başka mount'lara sıçrama, yanlış hacmi sayma.
-- `du -xah` ile büyük dosyaları da gör; sadece klasör yeterli olmayabilir.
-- Docker kullanıyorsan `/var/lib/docker` çoğu zaman ilk şüphelidir.
-
-## Açık Ama Silinmiş Dosyalar
-
-Disk dolu görünüp dosya bulunamıyorsa bunu kontrol et.
-
-```bash
-lsof +L1
+sudo du -xsh /var/log
+sudo du -xhd1 /var/log | sort -h
 journalctl --disk-usage
 ```
 
-- `lsof +L1` silinmiş ama proses tarafından açık tutulan dosyaları gösterir.
-- `journalctl --disk-usage` logların ne kadar yer kapladığını hızlıca söyler.
+`du -x` aynı dosya sistemindeki erişilebilir adları sayar. `df` 30 GiB kullanıldığını gösterirken dizin toplamı yaklaşık 6 GiB. İzin hatalarını, farklı bağlama noktalarını, anlık görüntüleri ve silinmiş açık dosyaları araştırın. Journal boyutu tek başına tüm farkı açıklamaz.
 
-## Bellek ve CPU
-
-Yük, swap ve anlık süreç baskısını incele.
+## Açık dosyayı bulun
 
 ```bash
+sudo lsof +L1
+sudo readlink /proc/2431/fd/7
+systemctl show shipper.service -p CanReload --value
+```
+
+[lsof +L1](https://man7.org/linux/man-pages/man8/lsof.8.html) bağlantı sayısı sıfır olan açık dosyaları seçer. Burada PID `2431`, tanıtıcı `7w` ve boyut `25769803776` bayt, yani 24 GiB. `readlink` yolunda dosya tanıtıcısının yalnız numarası kullanılır. Gerçek sistemde aygıtı ve PID'yi yeniden kontrol edin.
+
+## Alanı geri kazanın ve doğrulayın
+
+`CanReload=yes` servisin yeniden yükleme işlemini desteklediğini gösterir. Günlüğü yeniden açıp açmadığını uygulamanın belgelerinden doğrulayın. **Yalnız bu provada** `shipper` için onaylı işlem aşağıdadır.
+
+```bash
+sudo systemctl reload shipper.service
+sudo readlink /proc/2431/fd/7
+sudo lsof +L1 | grep -F '/var/log/'
+echo $?
+```
+
+Örnekte tanıtıcı artık güncel dosyaya işaret eder. `grep` eşleşme bulamadığında 1 döner. İlk komutun hata vermediğini boru hattı dışında da kontrol edin. Gerçek sistemde tanıtıcı numarası değişebilir.
+
+```bash
+df -h /var/log
+sudo tail -n 1 /var/log/shipper/events.log
+```
+
+Kullanım yaklaşık 6 GiB'a düşmeli ve yeni bir kayıt görünmeli. Yazma kesilirse başka dosya silmeyin. Önceki günlük ayarını geri alın, uygulamanın desteklediği yeniden açma yöntemini kullanın ve [disk doluluğu müdahalesine](../../runbooks/disk-full.md) geçin.
+
+## Kaynak baskısını ayırın
+
+```bash
+uptime
 free -h
-vmstat 1
-top
-htop
-ps aux --sort=-%cpu | head
-ps aux --sort=-%mem | head
+vmstat 1 3
 ```
 
-- `available` sütunu, `free`'den daha değerlidir.
-- `vmstat 1` ile CPU wait, swap ve run queue eğilimini gör.
-- `htop` yoksa `top` yeterli; önemli olan anlık tabloyu okumaktır.
+`available` değerini ve son iki aralıktaki `si`, `so`, `b`, `wa` alanlarını karşılaştırın. [Performans teşhisi](../../troubleshooting/performance.md) ile aynı zaman aralığındaki uygulama gecikmesini inceleyin.
 
-## I/O ve Donanım
+| Gerçek sunucudaki soru | Komut ve yorum |
+| --- | --- |
+| Hangi cihaz bağlı? | `lsblk -f` ve `findmnt -T /var/log` ile kaynağı, dosya sistemi türünü ve seçenekleri eşleştirin. |
+| Hangi dizin büyümüş? | `sudo du -xhd1 /var` ile başlayın. Ayrı bağlanmış alt dizinleri ayrıca ölçün. Docker için `docker system df -v` kullanın. |
+| Cihaz bekletiyor mu? | `iostat -xz -y 1 3` ile kuyruk ve bekleme süresini inceleyin. Çekirdek hatalarını `sudo journalctl -k -b --no-pager` ile zaman açısından karşılaştırın. |
 
-Disk gecikmesi veya hata şüphesinde kullan.
-
-```bash
-iostat -xz 1
-dmesg -T | grep -iE 'error|ext4|xfs|nvme|io'
-mount | column -t
-```
-
-- `iostat` çoğu sistemde `sysstat` paketi ile gelir.
-- `dmesg` I/O error, reset ve filesystem uyarılarını gösterir.
-- `mount` ile read-only olmuş veya yanlış bağlanmış filesystem'i doğrula.
-
-## Doğrulama
-
-`df -h /var/log` 30 GiB, `sudo du -xsh /var/log` 6 GiB gösteriyorsa `sudo lsof +L1` çıktısında aynı aygıtta 24 GiB tutan açık dosya arayın. Gerekli olay kayıtlarını koruyup uygulamanın desteklediği günlük açma yöntemini kullanın. Açık tanıtıcının kaybolduğunu, alanın geri geldiğini ve yeni kaydın doğru dosyaya yazıldığını doğrulayın.
-
-Temizlik, genişletme veya mount değişikliği sonrası:
-
-```bash
-df -hT
-df -ih
-findmnt
-lsblk -f
-```
-
-## Yüksek Riskli Komutlar
-
-Bu komutları sadece ne yaptığını biliyorsan çalıştır.
-
-```bash
-mkfs.ext4 /dev/sdX
-wipefs -a /dev/sdX
-fdisk /dev/sdX
-parted /dev/sdX
-lvextend -r -L +10G /dev/vg/data
-resize2fs /dev/vg/data
-xfs_growfs /mount/point
-umount /mount/point
-```
-
-- `mkfs`, `wipefs`, `fdisk` ve `parted` veri kaybettirebilir.
-- `lvextend` ile `resize2fs`/`xfs_growfs` uyumlu ilerlemeli.
-- `umount` üretimde açık dosya varken servisleri bozabilir.
+Biçimlendirme, imza silme ve bölüm düzenleme teşhis adımları değildir. [LVM ve dosya sistemi büyütme](../../how-to/storage-lvm.md) öncesinde aygıtı, dosya sistemini ve geri yüklenebilir yedeği doğrulayın.

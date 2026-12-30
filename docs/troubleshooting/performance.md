@@ -1,122 +1,112 @@
-# Performans Forensics
+# Performans analizi
 
-Bu sayfa CPU, RAM, disk ve OOM gibi host kaynak problemleri için kullanılır. Eğer ana sinyal network ise önce [Network Forensics](network.md) sayfasına git.
+Raporlar yavaşladı. CPU, bellek ve disk ölçümlerini aynı zaman aralığındaki istek hızı, hata oranı ve p95 ile karşılaştırın. **Dene** içinde sunucu değerleri ve iki yük testi örneği eğitim verisidir. Gerçek bir yük testi çalışmaz.
 
-## Semptomları Sınıflandır
-
-- CPU yüksek ama servis cevap veriyor olabilir
-- Disk IO tıkalı olabilir, load yüksek görünebilir
-- RAM baskısı swap ve OOM üretir
-- D state süreçler kernel seviyesinde bekler
-
-İlk soru şu olmalı: sorun kaynak tüketimi mi, yoksa servis mantığı mı?
-
-## Load Average Ne Demek
-
-Load average CPU kullanımının bire bir karşılığı değildir. Bekleyen iş sayısını gösterir.
-
-- `r` artıyorsa CPU kuyruğu vardır
-- `b` artıyorsa bloklu süreçler vardır
-- yük yüksek, CPU düşükse çoğu zaman disk veya NFS bekleniyordur
+## CPU kuyruğunu ve bekleyen işleri ayırın
 
 ```bash
+nproc
 uptime
-vmstat 1
+vmstat 1 3
+ps aux --sort=-%cpu | head
 ```
 
-## CPU Triage
+[Linux yük ortalaması](https://man7.org/linux/man-pages/man5/proc_loadavg.5.html) 1, 5 ve 15 dakika için çalışabilir ve kesilemeyen uykudaki işleri kapsar. Kullanılabilir işlemci sayısı, CPU kotası ve normal trafikle birlikte değerlendirin.
 
-```bash
-mpstat -P ALL 1
-ps aux --sort=-%cpu | head -10
-top -H
-```
+[vmstat](https://man7.org/linux/man-pages/man8/vmstat.8.html) ilk rapordaki hızları açılıştan beri geçen süreye göre hesaplar. Süreç ve bellek değerleri anlıktır. Sonraki iki satır birer saniyelik aralıkları gösterir.
 
-Aranacak sinyaller:
+| Sinyal | Karşılaştırma |
+| --- | --- |
+| `r` sürekli yüksek, `id` düşük | Çalışan ve CPU bekleyen işleri çekirdek kapasitesiyle karşılaştırın. [CPU artışı](../runbooks/cpu-spike.md) akışına geçin. |
+| `b` veya `wa` artıyor | Blok cihazı ve uzak dosya sistemi gecikmelerini inceleyin. |
+| `st` artıyor | Sanal makinenin alamadığı CPU süresini sağlayıcı metrikleriyle eşleştirin. |
 
-- tek çekirdek mi dolu
-- process veya thread bazlı mı sıcaklık var
-- son deploy sonrası mı başladı
+[ps](https://man7.org/linux/man-pages/man1/ps.1.html) süreç ömrü boyunca ortalama CPU oranı gösterir. Gerçek makinede `sysstat` kuruluysa `mpstat -P ALL 1 3` ile çekirdekleri, `pidstat -u 1 3` ile süreçleri birkaç aralık boyunca ölçün.
 
-## Memory Triage
+## Bellek ve OOM
 
 ```bash
 free -h
-ps -eo pid,ppid,cmd,%mem,%cpu --sort=-%mem | head -10
-vmstat 1
-journalctl -k -b --no-pager | rg -i 'oom|out of memory|killed process'
+swapon --show
+ps aux --sort=-%mem | head
+vmstat 1 3
 ```
 
-Belirti seti:
+`available` düşerken `si` ve `so` sürekli yükseliyorsa süreçlerin RSS eğilimine bakın. Bir miktar swap kullanımı tek başına baskı kanıtı sayılmaz. Konteyner bellek sınırına sunucuda boş bellek varken de ulaşılabilir.
 
-- `available` düşük
-- swap in/out sürekli artıyor
-- serviste restart loop var
-- kernel OOM log'u oluşmuş
+Aşağıdaki arama gerçek makinenin çekirdek günlüğünü gerektirir. Önce günlüğe erişebildiğinizi ve olayın bu açılışta yaşandığını doğrulayın.
 
-## Disk ve IO Triage
+```bash title="Gerçek sunucuda çekirdek kayıtları" frame="code"
+sudo journalctl -k -b --no-pager | grep -Ei 'oom|out of memory|killed process'
+```
+
+`grep` için 1 eşleşme bulunmadığını gösterir. Eksik kayıtları ve varsa cgroup v2 kapsamındaki `memory.events` sayaçlarını inceleyin. [OOM müdahalesinde](../runbooks/oom-kill.md) sonlandırılan süreçle en çok büyüyen süreci ayırın.
+
+## Disk alanı ve G/Ç beklemesi
 
 ```bash
 df -h
 df -i
-iostat -xz 1
-iotop -oPa
-du -h --max-depth=1 /var | sort -hr
+ps -eo stat,comm | grep '^D'
+echo $?
 ```
 
-Aranacak sinyaller:
+Eğitim örneğinde `D` durumundaki süreç bulunmaz, `grep` 1 döner. Tek örnek kısa beklemeleri kaçırır. `D` kesilemeyen beklemedir. Uzun sürüyorsa depolama, sürücü ve NFS kayıtlarına bakın. Zorla sonlandırma bekleme nedenini ortadan kaldırmaz.
 
-- mount yüzde 90 üstü
-- inode tükenmesi
-- `await` yüksek
-- `%util` 100'e yakın
-- log dizini veya queue dizini büyüyor
+| Gerçek sistemde bulgu | Nasıl ilerlenir? |
+| --- | --- |
+| Blok veya inode kalmadı | [Disk alanı](../runbooks/disk-full.md) ile [inode tükenmesini](../runbooks/inode-full.md) ayrı değerlendirin. |
+| Cihazda bekleme var | `sysstat` ile `iostat -xz -y 1 3` çalıştırın. `-y` ilk toplu raporu atlar. `await` ve kuyruk derinliğini olağan yükle kıyaslayın. |
+| Yazma hızı arttı | Yetkili oturumda araç ve çekirdek desteği varsa `sudo iotop -oPa` ile yazan süreçleri bulun. [Disk G/Ç](../runbooks/disk-io.md) akışını izleyin. |
 
-## D State ve Kernel Beklemeleri
+[iostat](https://man7.org/linux/man-pages/man1/iostat.1.html) içindeki `%util` paralel çalışan SSD ve RAID cihazlarında tek başına kapasite sınırını göstermez.
 
-`D` state süreçler kill ile çözülmez. Kernel bir cihaz veya network mount cevabı bekliyordur.
+## Sunucu sakinse bağlantı havuzunu inceleyin
+
+Bu provada `pool.tsv` ilk ölçümün sabit kaydıdır. `metrics.tsv` her sanal başlatmada o ayara ait eğitim örneğini alır. Duran serviste son kayıt eski kalır.
 
 ```bash
-ps -eo pid,state,cmd | rg ' D '
-journalctl -k -b --no-pager
-dmesg -T | tail -n 100
+systemctl is-active reports
+systemctl cat reports
+cat pool.tsv
+tail -n 1 metrics.tsv
 ```
 
-Eğer `D` state artıyorsa disk, NFS, storage controller veya driver tarafını incele.
+İlk örnekte 32 bağlantı da kullanımda, 19 iş bekliyor. Gerçekte önce yavaş sorguları, kilitleri ve tüm kopyaların toplam bağlantı bütçesini inceleyin. Havuzu küçültmek beklemeyi artırabilir. Buradaki 8 değeri yalnız bu deney içindir.
 
-## Güvenli Recovery
-
-- Servisi bir kez restart et
-- Son deploy ile çakışıyorsa rollback düşün
-- Concurrency veya worker sayısını geçici azalt
-- Gerekirse `systemctl set-property --runtime <service> MemoryMax=...` ile geçici limit koy
-
-Şunlardan kaçın:
-
-- loop içinde restart
-- `kill -9` ile servis zorlamak
-- root cause olmadan cache temizlemek
-
-## Doğrulama
+**Yalnız Dene içinde** tek ayarı değiştirin. Herhangi bir adım başarısızsa devam etmeyin.
 
 ```bash
-free -h
-df -h
-journalctl -k -b --no-pager | rg -i 'oom|out of memory|killed process'
-systemctl status <service> --no-pager
-curl -fsS http://127.0.0.1:<port>/healthz
+sudo cp -n /etc/systemd/system/reports.service.d/50-local.conf /etc/systemd/system/reports.before
+sudo nano /etc/systemd/system/reports.service.d/50-local.conf
 ```
 
-Beklenen sonuç:
+```ini
+[Service]
+Environment=DB_POOL_SIZE=8
+```
 
-- yeni OOM kaydı olmamalı
-- RSS stabil kalmalı
-- servis health check'i geçmeli
+```bash
+sudo systemd-analyze verify reports.service
+sudo systemctl daemon-reload
+tail -n 1 metrics.tsv
+sudo systemctl restart reports
+systemctl is-active reports
+cat metrics.tsv
+```
 
-## İlgili Runbook'lar
+[daemon-reload](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html) sonrasında henüz yeni ölçüm yoktur. Yeni süreçle gelen örnekte p95 1900 ms'den 240 ms'ye, bekleyen sayısı 19'dan 1'e iner. Bu iki değer havuz boyutundan hesaplanmaz. Üretimde benzer yük, hata oranı ve tamamlanan iş sayısıyla bağımsız ölçüm yapın.
 
-- [CPU Spike](../runbooks/cpu-spike.md)
-- [Disk Dolu](../runbooks/disk-full.md)
-- [Inode Dolu](../runbooks/inode-full.md)
-- [Disk IO](../runbooks/disk-io.md)
-- [OOM Kill / Memory Leak](../runbooks/oom-kill.md)
+## Geri alın ve karşılaştırın
+
+```bash
+sudo cp /etc/systemd/system/reports.before /etc/systemd/system/reports.service.d/50-local.conf
+sudo systemd-analyze verify reports.service
+sudo systemctl daemon-reload
+sudo systemctl restart reports
+systemctl is-active reports
+systemctl cat reports
+tail -n 1 metrics.tsv
+```
+
+Provada ilk ayar ve ilk ölçüm yeniden görünmeli. Gerçekte hata, gecikme veya kuyruk yaşı artarsa denemeyi durdurup önceki güvenli ayarı geri alın. Sürekli yeniden başlatmak yerine [olay kaydına](index.md) karşılaştırılabilir ölçümleri ekleyin.

@@ -79,7 +79,7 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
   // Only a newly created container takes a snapshot of the validated Compose settings.
   let worker = ['security/docker','security/resource-limits','ai-dev/app-contracts'].includes(guide) ?
     { pids: guide === 'security/docker' ? 200 : 100, published: false } : undefined;
-  const orders = guide === 'how-to/docker-compose';
+  const orders = guide === 'how-to/docker-compose' || guide === 'reference/commands/docker';
   let webPids = 100;
   const shop = guide === 'security/docker-gateway';
   const maintenance = guide === 'security/falco';
@@ -431,7 +431,7 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
     const valid = (format: string) => format.startsWith('{{') && format.endsWith('}}') &&
       format.slice(2,-2).split('}} {{').every(key =>
         /^(?:json \.HostConfig\.(?:LogConfig|PortBindings)|\.State\.(?:Running|Status))$/.test(key) ||
-        (orders && key === '.HostConfig.PidsLimit') ||
+        (orders && (key === '.HostConfig.PidsLimit' || key === '.Config.Image')) ||
         (worker && /^(?:\.Config\.User|\.HostConfig\.(?:NetworkMode|Privileged|ReadonlyRootfs|NanoCpus|Memory|PidsLimit)|json \.HostConfig\.(?:CapDrop|SecurityOpt))$/.test(key)));
     if (variable && !(variable === 'PORT_FMT' ? shop : worker)) return;
     if (template && !variable && !valid(template.slice(1,-1))) return;

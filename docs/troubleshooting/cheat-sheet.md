@@ -1,90 +1,92 @@
-# Advanced Cheat Sheet
+# Hızlı teşhis için komutlar
 
-Bu sayfa ilk triage sırasında bakılacak kısa komut setidir. Amaç teşhis koymak değil, doğru probleme hızlıca yaklaşmaktır.
+Önce hatayı gören istemcinin yolunu belirleyin. **Dene** içinde `shop.example.com` isteği sırasıyla `proxy`, `api` ve `postgres` servislerinden geçer. Yalnız giriş katmanı dışarıya port yayımlar. Örnek durum kodları bu uygulamanın hazırlık sözleşmesine aittir.
 
-## İlk Bakış
+## İlk görüntüyü alın
 
 ```bash
+date -u
+hostname
 systemctl --failed
-journalctl -p 3 -xb --no-pager
+systemctl is-active docker
+journalctl -u docker -b -n 20 --no-pager
+docker compose ps -a
+docker compose logs --tail 20 api
+```
+
+Motorun çalışması bütün konteynerlerin hazır olduğunu göstermez. Günlüğü olay saati ve sürümle eşleştirin. Komut satırlarından ve günlüklerden gizli verileri çıkarın.
+
+```bash
+sudo ss -lntup
+ip route
+resolvectl status
+curl -sS -o /dev/null -w '%{http_code}\n' https://shop.example.com/readyz
+echo $?
+```
+
+`-o /dev/null` gövdeyi atar. `-w` HTTP kodunu yazar. `echo $?` son programın çıkış kodunu verir. İlk ölçümde sırasıyla 200 ve 0 beklenir.
+
+## HTTP hatasıyla bağlantı hatasını ayırın
+
+:::caution[Yalnız Dene içinde]
+Aşağıdaki kesinti provası veritabanını ve API'yi sırayla durdurur. Gerçek olayda yalnız okuma komutlarını kullanın.
+:::
+
+```bash
+docker compose stop postgres
+docker compose ps -a
+curl -sS -o /dev/null -w '%{http_code}\n' https://shop.example.com/readyz
+echo $?
+curl -fsS https://shop.example.com/readyz
+echo $?
+```
+
+İlk sorgu 503 yanıtını alır ve 0 ile çıkar. [curl -f](https://curl.se/docs/manpage.html#--fail) aynı 503 yanıtını hata sayar ve 22 döndürür. Ardından PostgreSQL'i başlatıp API'yi durdurun.
+
+```bash
+docker compose start postgres
+curl -fsS https://shop.example.com/readyz
+docker compose stop api
+curl -sS -o /dev/null -w '%{http_code}\n' https://shop.example.com/readyz
+docker compose ps -a
+```
+
+| Gözlem | Önce neyi sınamalı? |
+| --- | --- |
+| 503 | Bu örnekte API isteği aldı. [Veritabanı bağlantısını](../runbooks/db-down.md) denetleyin. |
+| 502 | Proxy ayakta. [Upstream](../runbooks/service-down.md) adı, portu ve servis durumunu kontrol edin. |
+| 000 ve sıfırdan farklı çıkış kodu | HTTP durum kodu alınamadı. `curl` hatasına göre [DNS, TCP veya TLS](network.md) katmanına geçin. |
+
+Gerçek sistemde hata kodunun hangi katmanda üretildiğini erişim günlüğü ve istek kimliğiyle doğrulayın.
+
+## Sanal kesintiyi sonlandırın
+
+```bash
+docker compose start api
+docker compose ps -a
+curl -fsS https://shop.example.com/readyz
+curl -sS -o /dev/null -w '%{http_code}\n' https://shop.example.com/readyz
+```
+
+Üç servis çalışmalı, hazırlık yanıtı tekrar 200 olmalı. Gerçekte bağımlılığın hazır olması zaman alabilir. Kullanıcı işlemini ve [hata oranını](index.md) da tekrar ölçün.
+
+## Kaynak ve günlük kontrolü
+
+```bash
 uptime
+vmstat 1 3
 free -h
 df -h
-ss -tulpn
-ip route
+df -i
+docker stats --no-stream
+journalctl --disk-usage
 ```
 
-Bu çıktıların amacı:
+| Soru | Ayrıntılı inceleme |
+| --- | --- |
+| CPU veya bellek baskısı var mı? | [Süreçleri ve birkaç ölçüm aralığını](performance.md) karşılaştırın. Bir konteyner kendi sınırına ulaşabilir. |
+| Dosya oluşturulamıyor mu? | [Blok, inode ve açık dosyaları](../reference/commands/disk.md) ayırın. |
+| Bağlantılar birikiyor mu? | Gerçek sunucuda `ss -tan` ile hedefe göre `SYN-SENT`, `CLOSE-WAIT` ve `TIME-WAIT` sayılarını normal trafikle karşılaştırın. |
+| Geçmiş hata var mı? | Gerçek sunucuda `sudo journalctl -p err -b --no-pager` ve ilgili birimin olay aralığındaki kayıtlarını inceleyin. |
 
-- servis mi düşmüş
-- host mu sıkışmış
-- network mü bozulmuş
-- disk veya RAM mi tükenmiş
-
-## CPU ve Process
-
-| Sorun | Komut | Ne Aranır |
-| :--- | :--- | :--- |
-| CPU baskısı | `mpstat -P ALL 1` | tek çekirdek mi, tüm host mu dolu |
-| Çalışan süreçler | `ps aux --sort=-%cpu \| head` | en ağır süreçler |
-| Süreç ağacı | `ps fax` | zombie, parent-child zinciri |
-| Kernel beklemesi | `vmstat 1` | `r` ve `b` sütunları |
-| Hangi sys-call takılıyor | `strace -p <PID> -f -e trace=file,network` | dosya mı, ağ mı, lock mı |
-
-## Memory
-
-| Sorun | Komut | Ne Aranır |
-| :--- | :--- | :--- |
-| RAM tüketimi | `ps -eo pid,ppid,cmd,%mem,%cpu --sort=-%mem \| head -10` | büyüyen süreçler |
-| Swap baskısı | `vmstat 1` | `si` ve `so` değerleri |
-| Genel durum | `free -h` | `available` alanı |
-| OOM izi | `journalctl -k -b --no-pager \| rg -i 'oom\|out of memory\|killed process'` | kernel kill mesajı |
-
-## Disk ve IO
-
-| Sorun | Komut | Ne Aranır |
-| :--- | :--- | :--- |
-| Disk doluluğu | `df -h` | mount point yüzde 90 üstü mü |
-| Inode doluluğu | `df -i` | inode exhaustion |
-| IO baskısı | `iostat -xz 1` | `await`, `util`, queue |
-| IO yazan süreç | `iotop -oPa` | hangi process diski zorluyor |
-| Büyük dizin | `du -h --max-depth=1 /var \| sort -hr` | büyüyen klasör |
-
-## Network
-
-| Sorun | Komut | Ne Aranır |
-| :--- | :--- | :--- |
-| Dinleyen portlar | `ss -tulpn` | beklenmeyen servis |
-| Connection state | `ss -plant` | çok fazla `SYN-SENT`, `TIME-WAIT`, `CLOSE-WAIT` |
-| DNS | `resolvectl status` | resolver doğru mu |
-| Route | `ip route get 1.1.1.1` | doğru gateway |
-| Path | `mtr -rw example.com` | loss ve latency nerede başlıyor |
-| Paket yakalama | `tcpdump -i eth0 -nn port 443 -c 50` | handshake, reset, retransmit |
-
-## Logs
-
-```bash
-journalctl -u <unit> -b -n 200 --no-pager
-journalctl -u <unit> --since "1 hour ago" --no-pager
-journalctl -xeu <unit>
-```
-
-Kural:
-
-- önce boot scoped log bak
-- sonra servis scoped log bak
-- sonra kernel log'a in
-
-## Yüksek Riskli Komutlar
-
-```bash
-kill -9 <pid>
-systemctl restart <critical-service>
-ip link set <iface> down
-nft flush ruleset
-```
-
-- `kill -9` cleanup bırakmaz
-- kritik servisi restart etmeden önce etkisini doğrula
-- network interface down erişimi kesebilir
-- firewall flush uzak erişimi düşürebilir
+`strace` ve paket kaydı hassas veri açığa çıkarabilir. Yetki, dar kapsam ve süre sınırı belirleyin. Teşhis için süreçleri zorla sonlandırmayın, ağ arayüzünü kapatmayın ve güvenlik duvarı kurallarını sıfırlamayın.

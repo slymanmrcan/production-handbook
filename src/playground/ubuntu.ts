@@ -15,6 +15,7 @@ import { createLab } from './lab.ts';
 import { fail, guard, type Output } from './labs/common.ts';
 import { netplanSession, portChecks } from './ubuntu-network.ts';
 import { recipeSession } from './ubuntu-recipes.ts';
+import { diagnosticSession } from './ubuntu-diagnostics.ts';
 import { recoverySession } from './ubuntu-recovery.ts';
 import { observabilitySession } from './ubuntu-observability.ts';
 import { deliverySession } from './ubuntu-delivery.ts';
@@ -81,7 +82,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   }
   const proxy = guide === 'how-to/reverse-proxy';
   const site = guide === 'how-to/nginx';
-  const gateway = ['security/docker-gateway','architecture/overview','checklists/app-launch','checklists/prod-ready','ai-dev','ai-dev/infra-context','ai-dev/context-templates','ai-dev/ai-audit-gates'].includes(guide);
+  const gateway = ['security/docker-gateway','architecture/overview','checklists/app-launch','checklists/prod-ready','ai-dev','ai-dev/infra-context','ai-dev/context-templates','ai-dev/ai-audit-gates','troubleshooting/cheat-sheet'].includes(guide);
   const cowrie = guide === 'security/cowrie-analysis' || guide === 'security/tarpit';
   if (gateway || cowrie || guide === 'security/bastion') {
     running.delete('app');
@@ -116,8 +117,9 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   const recovery = recoverySession(guide,lab.files,fs,packages,running);
   const observation = observabilitySession(guide,lab.files,fs,packages,running);
   const recipe = recipeSession(guide,lab.files,fs,packages,running);
+  const diagnostics = diagnosticSession(guide,lab.files,fs,packages,running);
   // These guides own the complete inline state, including unavailable services.
-  if (recovery || observation || recipe) examples = {};
+  if (recovery || observation || recipe || diagnostics) examples = {};
   const units = new Set([...running, 'app', 'cups', 'bluetooth', 'avahi-daemon']);
   const enabled = new Set(running);
   const masked = new Set<string>(), failed = new Set<string>(), holds = new Set<string>();
@@ -138,7 +140,8 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   const storage = guide === 'how-to/storage-lvm' ? storageSession(lab.files,fs,packages) : undefined;
   const delivery = ['how-to/dockerfile-doc','how-to/cicd-deploy','how-to/sonarqube','how-to/renovate'].includes(guide) ?
     deliverySession(guide,fs,lab.files,packages,running) : undefined;
-  const ports = guide === 'how-to/port-checks' ? portChecks(fs,packages,running,firewall!.run) : undefined;
+  const ports = guide === 'how-to/port-checks' || guide === 'reference/commands/network' ?
+    portChecks(fs,packages,running,firewall?.run ?? (() => ({text:readings['ufw status verbose']}))) : undefined;
   const sysctl = guide.startsWith('security/') ? sysctlSession(lab.files,fs,packages) : undefined;
   const totp = guide === 'security/2fa' ? twoFactorSession(lab.files,fs,packages) : undefined;
   const armor = guide === 'security/apparmor' ? appArmorSession(lab.files,fs,packages,running) : undefined;
@@ -268,11 +271,12 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       if (!fs.keyAllowed('ops')) return fail('ops@sunucu.example.com: Permission denied (publickey).');
       return '[Sanal istemci] 127.0.0.1:8081 → ops@sunucu.example.com:22 → 127.0.0.1:81\nSSH tüneli kapatıldı. Panel erişimi sınanmadı.';
     };
-    if (gateway && cmd === 'curl -fsS https://shop.example.com/readyz') return () => {
-      if (!docker.serving('proxy')) return fail('curl: (7) Failed to connect to shop.example.com port 443',7);
-      if (!docker.serving('api')) return fail('curl: (22) The requested URL returned error: 502',22);
-      if (!docker.serving('postgres')) return fail('curl: (22) The requested URL returned error: 503',22);
-      return '{"ready":true,"database":"ok"}';
+    const codeOnly = cmd === "curl -sS -o /dev/null -w '%{http_code}\\n' https://shop.example.com/readyz";
+    if (gateway && (codeOnly || cmd === 'curl -fsS https://shop.example.com/readyz')) return () => {
+      if (!docker.serving('proxy')) return fail('curl: (7) Failed to connect to shop.example.com port 443' + (codeOnly ? '\n000' : ''),7);
+      const status = !docker.serving('api') ? '502' : !docker.serving('postgres') ? '503' : '200';
+      if (codeOnly) return status;
+      return status === '200' ? '{"ready":true,"database":"ok"}' : fail('curl: (22) The requested URL returned error: ' + status,22);
     };
     if (guide === 'how-to/base-os' && raw === 'ssh KULLANICI@SUNUCU_IP') return () =>
       'Welcome to Ubuntu 24.04.2 LTS (GNU/Linux 6.8.0-55-generic x86_64)\n\n  System load:  0.12              Processes:             116\n  Usage of /:   32.0% of 60.00GB  Users logged in:       1\n  Memory usage: 26%               IPv4 address for ens3: 10.0.1.20\n\nLast login: Mon Jan 12 09:00:10 2026 from 203.0.113.10';
@@ -520,7 +524,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   function diagnosticAction(raw: string, cmd: string): Action | undefined {
     if (cmd === 'ps aux --sort=-%cpu | head' || cmd === 'ps aux --sort=-%mem | head') return () =>
       'USER         PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND\n' +
-      'app         3342 11.2  3.1 664112 250904 ?       Sl   07:28  11:52 /opt/portal\n' +
+      (running.has('app') ? 'app         3342 11.2  3.1 664112 250904 ?       Sl   07:28  11:52 /opt/portal\n' : '') +
       'root           1  0.0  0.2  22732 14384 ?        Ss   Jan09   0:07 /sbin/init';
     if (disk && /^(df -[hi]T?|lsof |du )/.test(cmd)) {
       if (['df -hT','df -h','sudo lsof +L1','sudo du -xsh /var/log'].includes(raw)) return () => lab.run(raw);
@@ -539,7 +543,9 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     };
     if (/^ss -(lntup|tulpn|lntp|tlpn|tlnp|lntu|ltunp|ltnp)$/.test(cmd)) return () =>
       'Netid State  Recv-Q Send-Q Local Address:Port Peer Address:Port Process\n' +
-      [['127.0.0.53', 53, 'systemd-resolve', 651], ['0.0.0.0', sshPort, 'sshd', 863],
+      [...(running.has('systemd-resolved') ? [['127.0.0.53', 53, 'systemd-resolve', 651]] : []),
+        ...(running.has('ssh') ? [['0.0.0.0', sshPort, 'sshd', 863]] : []),
+        ...(running.has('worker') ? [['127.0.0.1',4200,'worker',3343]] : []),
         ...(running.has('prometheus-node-exporter') && guide === 'how-to/monitoring' ? [['127.0.0.1',9100,'prometheus-node',1532]] : []),
         ...(running.has('netdata') && guide === 'how-to/netdata' ? [['127.0.0.1',19999,'netdata',1532]] : []),
         ...(running.has('alloy') ? [['127.0.0.1',12345,'alloy',1532]] : []),
@@ -668,6 +674,8 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   function record(unit: string, state: string) {
     const lines = events.get(unit) ?? [];
     lines.push('Jan 12 09:14:08 ' + host + ' systemd[1]: ' + state + ' ' + unitName(unit) + '.');
+    const error = unit === 'worker' && state === 'Started' && diagnostics?.workerError();
+    if (error) lines.push('Jan 12 09:14:08 ' + host + ' worker[3343]: ' + error);
     events.set(unit, lines);
   }
   function unitState(unit: string) {
@@ -687,13 +695,15 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     if (op === 'is-active') return active ? 'active' : fail(failed.has(unit) ? 'failed' : 'inactive');
     if (op === 'status') {
       const name = unit === 'nginx' ? 'A high performance web server and a reverse proxy server' : unit;
+      const pid = unit === 'nginx' ? 1138 : unit === 'ssh' ? 863 : unit === 'worker' ? 3343 : unit === 'shipper' ? 2431 : 1532;
       const text = (active ? '● ' : failed.has(unit) ? '× ' : '○ ') + file + ' - ' + name +
         '\n     Loaded: loaded (' + (unit === 'app' ? '/etc' : '/usr/lib') + '/systemd/system/' + file + '; ' +
         unitState(unit) + '; preset: enabled)\n     Active: ' +
-        (active ? unit === wgUnit || unit === 'cloud-final' ? 'active (exited)' : unit.endsWith('.socket') ? 'active (listening)' : 'active (running)\n   Main PID: ' + (unit === 'nginx' ? 1138 : unit === 'ssh' ? 863 : 1532) + ' (' + unit + ')' :
+        (active ? unit === wgUnit || unit === 'cloud-final' ? 'active (exited)' : unit.endsWith('.socket') ? 'active (listening)' : 'active (running)\n   Main PID: ' + pid + ' (' + unit + ')' :
           failed.has(unit) ? 'failed (Result: exit-code)' : 'inactive (dead)');
       return active ? text : fail(text);
     }
+    if (unit === 'shipper' && diagnostics) return guard('Bu provada yalnız doğrulanmış shipper reload işlemi destekleniyor.');
     if (op === 'unmask') { masked.delete(unit); return ''; }
     if (masked.has(unit) && !['stop','disable','mask'].includes(op)) return fail('Unit ' + file + ' is masked.');
     if (unit === wgUnit && vpn) {
@@ -741,7 +751,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       sshPort = Number(sshChecked.match(/^\s*Port\s+(\d+)/im)?.[1] ?? 22);
       fs.loadSsh(sshChecked);
     }
-    const problem = observation?.apply(unit,op) ?? recipe?.apply(unit,op);
+    const problem = observation?.apply(unit,op) ?? recipe?.apply(unit,op) ?? diagnostics?.apply(unit,op);
     if (problem) return problem;
     if (unit === 'myapp' && limits) {
       const error = limits.apply();
@@ -942,7 +952,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   }
 
   function appOnline() {
-    return ['architecture/port-strategy','how-to/docker-compose','how-to/docker','security/falco'].includes(guide) ? docker.online() : running.has('app');
+    return ['architecture/port-strategy','how-to/docker-compose','how-to/docker','security/falco','reference/commands/docker'].includes(guide) ? docker.online() : running.has('app');
   }
 
   function action(raw: string): Action | undefined {
@@ -987,8 +997,11 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
         return () => fs.write('/etc/sysctl.d/99-hardening.conf','root',body) ?? body;
       return;
     }
-    const local = recipe?.action(raw,cmd) ?? observation?.action(raw,cmd) ?? recovery?.(raw,cmd);
+    const local = diagnostics?.action(raw,cmd) ?? recipe?.action(raw,cmd) ?? observation?.action(raw,cmd) ?? recovery?.(raw,cmd);
     if (local) return local;
+    if (guide === 'reference/commands/docker' && cmd === "curl -fsS -o /dev/null -w '%{http_code}\\n' http://127.0.0.1:4000/readyz") return () =>
+      !docker.online() ? fail('curl: (7) Failed to connect to 127.0.0.1 port 4000\n000',7) :
+      docker.serving('db') ? '200' : fail('curl: (22) The requested URL returned error: 503\n503',22);
     if (recipe && /^(docker |curl |psql |mysql |mariadb |redis-cli |my_print_defaults |mysqld )/.test(cmd) &&
         !['docker --version','docker version','docker compose version'].includes(cmd)) return;
     if (recovery && /^(?:gzip |restic (?!version$)|update-grub$|docker )/.test(cmd)) return;
@@ -1020,7 +1033,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     if (/^(apt(?:-get)? |systemctl |journalctl )/.test(cmd) &&
         !lab.commands.includes(raw) && !Object.hasOwn(readings,cmd)) return;
     // Workshop setup, grading and completion rules belong to the separate exercise.
-    if (!recipe && !recovery && !observation && !storage && !netplan && !delivery && !serviceGuide && !proxy && !site && lab.commands.includes(raw) && (!workshop || workshop.verify.some(([name]) => name === raw) ||
+    if (!diagnostics && !recipe && !recovery && !observation && !storage && !netplan && !delivery && !serviceGuide && !proxy && !site && lab.commands.includes(raw) && (!workshop || workshop.verify.some(([name]) => name === raw) ||
         /^(sudo )?(cat|nano) /.test(raw))) return () => lab.run(raw);
     if (Object.hasOwn(examples, raw)) return () => examples[raw];
     if (Object.hasOwn(readings, raw)) return () => readings[raw];

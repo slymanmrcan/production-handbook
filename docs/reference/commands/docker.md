@@ -1,103 +1,126 @@
-# Docker Komutları
+# Docker ve Compose komutları
 
-Container, image ve compose seviyesinde hızlı operatör referansı.
+**Dene** içinde [Compose rehberinin](../../how-to/docker-compose.md) `orders` projesi çalışıyor. `web` yerel `127.0.0.1:4000` üzerinden erişilir. `db` yalnız proje ağında kalır. İmajlar, kimlikler ve ölçümler eğitim örneğidir. Gerçek Docker erişimini yalnız yetkili operatöre verin.
 
-## Hızlı Triyaj
-
-Önce ne çalışıyor, ne düşmüş, ne log basıyor?
+## Projeyi ve çalışan servisleri bulun
 
 ```bash
-docker ps
+docker compose version
+docker compose config --quiet
+docker compose config --services
+docker compose ps -a
 docker ps -a
+```
+
+`docker ps` tüm motoru, `docker compose ps` seçili projeyi gösterir. `-a` durmuş konteynerleri de listeler. `config --quiet` modelin okunabildiğini sınar. Tüm modeli veya tüm `inspect` çıktısını paylaşmayın. Ortam değişkenleri gizli değer içerebilir.
+
+## Günlük, port ve sağlık
+
+```bash
+docker compose logs --tail 20 web
+docker logs --tail 20 orders-db-1
+docker inspect -f '{{.Config.Image}} {{.State.Status}}' orders-web-1
+docker compose port web 8080
+docker port orders-db-1
+curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4000/readyz
+```
+
+`docker port orders-db-1` bu örnekte boş döner. `5432/tcp` ibaresi tek başına host yayını göstermez. Eğitim imajındaki `getent` ve `nc` ile bağımlılığı içeriden kontrol edin. Kabuksuz imajlara teşhis aracı kurmayın.
+
+```bash
+docker compose exec web getent hosts db
+docker compose exec web nc -zv db 5432
+docker stats --no-stream
+```
+
+TCP bağlantısı kimlik doğrulama veya sorgu başarısını kanıtlamaz. `stats` anlık örnektir. Sürekli baskıyı izleme verileriyle karşılaştırın.
+
+## Çalışan süreç ile hazır olmayı ayırın
+
+**Yalnız Dene içinde** bağımlılığı durdurun. Örnekte konteynerin sağlık denetimi web sürecinin canlılığını ölçer. `web` hâlâ `healthy` görünebilir. Veritabanını da sınayan `/readyz` yolu ise 503 döndürür. `curl -f` bu HTTP yanıtını çıkış kodu 22 ile bildirir.
+
+```bash
+docker compose stop db
+docker compose ps -a
+docker inspect -f '{{.State.Running}}' orders-web-1
+curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4000/readyz
+echo $?
+```
+
+```bash
+docker compose start db
 docker compose ps
-docker stats
-docker system df
+curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4000/readyz
 ```
 
-- `docker ps` ile canlı konteynerleri gör.
-- `docker compose ps` multi-service stack'lerde daha anlamlıdır.
-- `docker system df` image, container ve volume tüketimini ayırır.
+HTTP kodu yeniden 200 olmalı. Gerçekte servis başladıktan sonra hazır olması zaman alabilir. Süre sınırı içinde düzelmezse [veritabanı müdahalesine](../../runbooks/db-down.md) geçin.
 
-## Log ve İnceleme
+## Ayarı değiştirin ve geri alın
 
-Sorunlu konteynerin içini ve geçmişini kontrol et.
+İlk kimliği ve PID sınırını kaydedin. Sanal dosyada yalnız `services.web.pids_limit` değerini `100` yerine `160` yapın. `db` ayarlarını koruyun. Bunlar eğitim değerleridir.
 
 ```bash
-docker logs --tail 200 -f <container>
-docker inspect <container>
-docker exec -it <container> sh
-docker diff <container>
-docker image inspect <image>
-docker history <image>
+docker compose ps -q web
+docker inspect -f '{{.HostConfig.PidsLimit}}' orders-web-1
+cp -n compose.yaml compose.before
+nano compose.yaml
 ```
 
-- `docker logs` uygulama hatasını görmek için ilk duraktır.
-- `docker inspect` network, volume, env ve restart policy'yi gösterir.
-- `docker exec` kısa teşhis içindir; prod'da kalıcı değişiklik için kullanma.
-
-## Compose Akışı
-
-Stack bazlı deploy ve doğrulama için.
+[restart](https://docs.docker.com/reference/cli/docker/compose/restart/) mevcut konteyneri yeniden başlatır. Bu farkı görmek için yalnız provada çalıştırın.
 
 ```bash
-docker compose config
-docker compose pull
-docker compose up -d
-docker compose up -d --no-deps --force-recreate <service>
-docker compose logs --tail 100 -f
-docker compose restart <service>
+docker compose config --quiet
+docker compose restart web
+docker compose ps -q web
+docker inspect -f '{{.HostConfig.PidsLimit}}' orders-web-1
 ```
 
-- `docker compose config` compose dosyasını birleştirip nihai hali gösterir.
-- `--force-recreate` yalnızca gerçekten yeniden yaratman gerekiyorsa kullan.
-- `pull` sonrası `config` ve `ps` ile doğrula.
+Kimlik ve sınır değişmemeli. [up](https://docs.docker.com/reference/cli/docker/compose/up/) değişen servisi yeniden oluşturur. `--no-deps` bağımlılıkları başlatmaz. `--wait` tanımlı sağlık denetimini bekler.
 
-## Image ve Cache Yönetimi
+```bash
+docker compose up -d --no-deps --wait web
+docker compose ps -q web
+docker inspect -f '{{.HostConfig.PidsLimit}}' orders-web-1
+curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4000/readyz
+```
 
-Yeni sürüm çekme, eski image temizleme, build cache kontrolü.
+Yeni kimliği ve `160` değerini doğrulayın. Ardından ilk dosyayı geri yükleyip sınırın `100` olduğunu sınayın.
+
+```bash
+cp compose.before compose.yaml
+docker compose config --quiet && docker compose up -d --no-deps --wait web
+docker inspect -f '{{.HostConfig.PidsLimit}}' orders-web-1
+curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4000/readyz
+```
+
+## Alan, imaj ve kalıcı veri
 
 ```bash
 docker image ls
-docker pull <image>
-docker rmi <image_id>
-docker builder prune
-docker system df -v
-```
-
-- `rmi` sadece artık kullanılmayan image'larda güvenlidir.
-- `builder prune` disk rahatlatır ama build cache'i atar.
-
-## İmajın kaynağını ve sürümünü doğrulayın
-
-```bash
-docker image inspect -f '{{json .RepoDigests}}' registry.example.com/stock:3.2.1 |
-  jq -er '.[] | select(startswith("registry.example.com/stock@sha256:"))'
-docker inspect -f '{{.Config.Image}} {{.Image}}' stock-api
-```
-
-Aynı imaj birden çok depoda bulunabilir. Listenin ilk elemanına güvenmeyin. Onaylı tam depo ve digest çifti eşleşmiyorsa geçişi durdurun. Konteynerdeki `.Image` yerel imaj kimliğidir. Bunu manifest digest’iyle karşılaştırmayın. `docker pull` çalışan konteyneri değiştirmez. Yeni sürümde sağlık denetimi ve eski sürüme dönüş imkânını koruyun.
-
-## Temizlik ve Bakım
-
-Alan açmak için kullan, ama etkisini ölçmeden çalıştırma.
-
-```bash
-docker container prune
-docker image prune
 docker volume ls
-docker volume inspect <volume>
-docker system prune
-docker system prune -a
-docker system prune --volumes
+docker system df
+docker network ls
 ```
 
-- `prune` komutları geri dönüşsüz temizlik yapar.
-- `--volumes` ve `-a` prod'da çok daha risklidir; önce neyi sileceğini anla.
-- Kullanılmayan volume silmek, veri kaybı anlamına gelebilir.
+Gerçek sunucuda `docker system df -v` ile boyutları, `docker volume inspect` ile ilgili hacmin kaynağını inceleyin. [system prune](https://docs.docker.com/reference/cli/docker/system/prune/) durmuş konteynerleri ve kullanılmayan kaynakları silebilir. `--volumes` anonim hacimleri de kapsar. [compose down -v](https://docs.docker.com/reference/cli/docker/compose/down/) projedeki tanımlı adlandırılmış hacimleri ve bağlı anonim hacimleri de kaldırır. Yedek, sahiplik ve geri yükleme kontrolü olmadan temizlik yapmayın.
 
-## Doğrulama
+### İmajın kaynağını ve sürümünü doğrulayın
 
-Yeniden başlatma döngüsündeki bir işçide hata yolunu `docker inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' pdf-worker` ile karşılaştırın. Kaynak dosyanın varlığını ve okuma yetkisini doğrulayın. Aşağıdaki parçayı mevcut `volumes` listesine uygularken diğer kayıtları koruyun.
+Yerel imaj kimliği ile kayıt deposundaki manifest özetini ayrı kontrol edin. `docker compose pull` çalışan konteyneri değiştirmez. Aşağıdaki denetim gerçek sürüm kaydını gerektirir. `APPROVED_REF` için onaylı tam `depo@sha256:…` değerini kullanın.
+
+```bash title="Gerçek sürüm ve yerel imajla" frame="code"
+set -Eeuo pipefail
+: "${APPROVED_REF:?Onaylı depo ve digest gerekli}"
+image=registry.example.com/stock:3.2.1
+docker image inspect -f '{{json .RepoDigests}}' "$image" | jq -e --arg ref "$APPROVED_REF" 'index($ref) != null'
+test "$(docker image inspect -f '{{.Id}}' "$image")" = "$(docker inspect -f '{{.Image}}' stock-api)"
+```
+
+Eşleşme yoksa dağıtımı durdurun. Aynı platformdaki önceki onaylı imajı ve yapılandırmayı birlikte geri alın. [Geri dönüş](../../runbooks/deploy-rollback.md) sonrası bir kullanıcı isteğini de sınayın.
+
+### Eksik dosya bağını inceleyin
+
+Örneğin PDF işçisinde `docker inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' pdf-worker` ile beklenen hedefi arayın. Kaynağın varlığını ve servis kullanıcısının okuma iznini doğrulayın. Aşağıdaki kesit mevcut `volumes` listesine eklenir.
 
 ```yaml
 - type: bind
@@ -108,26 +131,4 @@ Yeniden başlatma döngüsündeki bir işçide hata yolunu `docker inspect -f '{
     create_host_path: false
 ```
 
-Onaylı bakımda `docker compose config -q && docker compose up -d --no-deps --wait worker` çalıştırın. Yeniden oluşturma sayacı sıfırlar. Aynı yeni konteynerde `docker inspect -f '{{.RestartCount}}' pdf-worker` değerini iki kez karşılaştırın. Örnek PDF işinin doğru çıktısını kontrol edin.
-
-Değişiklikten sonra hızlı kontrol:
-
-```bash
-docker ps
-docker compose ps
-docker logs --tail 50 <container>
-curl -fsS http://127.0.0.1:8080/health
-```
-
-## Yüksek Riskli Komutlar
-
-```bash
-docker rm -f <container>
-docker compose down -v
-docker volume prune
-docker system prune -a --volumes
-```
-
-- `docker rm -f` çalışan servisi anında keser.
-- `docker compose down -v` volume bağlı state'i silebilir.
-- `prune --volumes` çoğu stack için son çare olmalıdır.
+Onaylı bakımda `docker compose config --quiet && docker compose up -d --no-deps --wait worker` çalıştırın. Aynı yeni konteynerde `docker inspect -f '{{.RestartCount}}' pdf-worker` değerini iki kez karşılaştırın. Bir deneme işinin çıktısını kontrol edin.

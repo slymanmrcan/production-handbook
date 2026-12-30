@@ -2,9 +2,9 @@ import type { Workshop } from './workshop.ts';
 import { nginx, script, service } from './profiles.ts';
 
 export const recovery = {
-  troubleshooting: script('measure', "awk 'NR>1 {total+=$2; errors+=$3} END {print 100*errors/total}' red.tsv > error-rate.txt", {
+  troubleshooting: script('measure', "awk 'NR>1 {total+=$2; errors+=$3} END {if (!total) exit 2; print 100*errors/total}' red.tsv > error-rate.txt", {
     title: 'İstek hata oranı için ölçüm betiği kur',
-    intro: 'Başlıklı red.tsv dosyasında ikinci sütun toplam istek, üçüncü sütun 5xx sayısı. Örnek yükte hata yüzdesini hesaplayıp error-rate.txt içine yaz.',
+    intro: 'Başlıklı red.tsv dosyasında ikinci sütun istek, üçüncü sütun 5xx sayısı. Toplam istek sıfırsa 2 ile çık. Aksi halde hata yüzdesini error-rate.txt içine yaz.',
     prepare: [['head -3 red.tsv', 'time requests 5xx\n12:10 100 4\n12:11 100 6']],
     verify: [['head -1 error-rate.txt', null, '5']],
   }),
@@ -108,10 +108,10 @@ export const recovery = {
     target: 'proxy_http_version 1.1;\nproxy_set_header Connection "";',
     verify: [["curl -sS -o /dev/null -w '%{time_starttransfer}' https://orders.example.com/healthz", '0.420', '0.094']],
   }),
-  'troubleshooting/network': script('latency', 'dig +short orders.example.com A > route.txt\ncurl -sS -o /dev/null -w "%{time_connect} %{time_starttransfer}" https://orders.example.com/healthz >> route.txt', {
+  'troubleshooting/network': script('latency', 'dig +short orders.example.com A > route.txt\ncurl -fsS -o /dev/null -w "%{time_connect} %{time_starttransfer}" https://orders.example.com/healthz >> route.txt', {
     title: 'DNS ve HTTP gecikmesini birlikte kaydet',
-    intro: 'DNS araçlarını kur. orders.example.com IPv4 adresini route.txt dosyasına yaz. Bağlantı ve ilk bayt sürelerini aynı dosyaya ekle.',
-    packages: 'dnsutils curl', verify: [['head -2 route.txt', null, '192.0.2.45\n0.040 0.095']],
+    intro: 'DNS araçlarını ve curl kur. orders.example.com IPv4 adresini route.txt dosyasına yaz. İsteğin başından bağlantıya ve ilk bayta kadar geçen süreleri ekle. Süreler eğitim örneğidir.',
+    packages: 'dnsutils curl', verify: [['head -2 route.txt', null, '192.0.2.45\n0.040000 0.095000']],
   }),
   'runbooks/lb-healthcheck': nginx('probe', {
     title: 'Yük dengeleyicinin sağlık yolunu düzelt',
