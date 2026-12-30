@@ -1,6 +1,6 @@
 # Otomatik Güvenlik Güncellemeleri
 
-Sunucunuzun güvenliği için en kritik adım, güvenlik yamalarını zamanında almaktır. **Unattended Upgrades**, bu işi sizin yerinize sessizce halleder.
+`unattended-upgrades` izin verdiğiniz kaynaklardaki güncellemeleri zamanlayıcıyla kurar. Bu örnek Ubuntu içindir. Debian'da dağıtımla gelen `Origins-Pattern` kurallarını koruyun. Değişiklikten önce APT ayarlarının yedeğini alın ve [bakım penceresini](../how-to/package-management.md) planlayın.
 
 ## 1. Kurulum
 
@@ -11,11 +11,9 @@ sudo apt update
 sudo apt install -y unattended-upgrades apt-listchanges
 ```
 
-## 2. Aktifleştirme (Otomatikleştirme)
+## 2. Günlük denetimi açın
 
-Çoğu rehber `dpkg-reconfigure` kullanır ama bu interaktiftir (otomasyona gelmez). Biz doğrudan ayar dosyasını oluşturacağız.
-
-Şu dosyayı oluşturun/düzenleyin: `/etc/apt/apt.conf.d/20auto-upgrades`
+Önce mevcut değerleri okuyun. Başka ayarları silmeden aşağıdaki üç anahtarı düzenleyin. Süreler gün cinsindendir. Zamanlayıcının rastgele gecikmesi nedeniyle çalışma saati değişebilir.
 
 ```bash
 sudo nano /etc/apt/apt.conf.d/20auto-upgrades
@@ -30,15 +28,13 @@ APT::Periodic::AutocleanInterval "7";
 ```
 
 - **Update-Package-Lists "1":** Her gün paket listesini güncelle (`apt update`).
-- **Unattended-Upgrade "1":** Her gün güncellemeleri kur (`apt upgrade`).
+- **Unattended-Upgrade "1":** Her gün izin verilen güncellemeleri denetle ve uygun olanları kur.
 - **AutocleanInterval "7":** 7 günde bir önbelleği temizle.
 
-## 3. Konfigürasyon (Zamanlama ve Reboot)
+## 3. İzin verilen kaynaklar ve yeniden başlatma
 
 Ana ayarlar `/etc/apt/apt.conf.d/50unattended-upgrades` dosyasındadır.
-Burası "Neleri güncelleyeyim?" ve "Reboot edeyim mi?" sorularının cevabıdır.
-
-Dosyayı açın:
+Dağıtımın sağladığı diğer kaynakları koruyun. Dene örneğinde güvenlik satırı özellikle kapalı başlar.
 
 ```bash
 sudo nano /etc/apt/apt.conf.d/50unattended-upgrades
@@ -49,74 +45,74 @@ Bu dosyada çoğu ayar `//` ile yorum satırı halindedir. Aşağıdaki adımlar
 1.  **Allowed-Origins (Kontrol Edin):**
     Genelde varsayılan olarak açıktır. `${distro_id}:${distro_codename}-security` satırının başında `//` **olmadığından** emin olun.
 
-    ```javascript
+    ```apt
     Unattended-Upgrade::Allowed-Origins {
         "${distro_id}:${distro_codename}-security";
     };
     ```
 
-2.  **Temizlik ve Reboot (Aktif Hale Getirin):**
-    Bu satırlar varsayılan olarak **kapalıdır** (`//` ile başlar). Başındaki `//` işaretlerini silerek açın:
+2.  **Temizlik ve yeniden başlatma** politikalarını ayrı değerlendirin. Otomatik yeniden başlatma varsayılan olarak kapalıdır. Bakım penceresi, konsol erişimi ve açılış sonrası servis kontrolleri hazır olmadan açmayın. Otomatik paket temizliği için de önce kaldırılacak bağımlılıkları inceleyin.
 
-    ```javascript
-    // Gereksiz kernel ve bağımlılıkları temizle
-    Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
-    Unattended-Upgrade::Remove-Unused-Dependencies "true";
-
-    // Otomatik Yeniden Başlatma
-    Unattended-Upgrade::Automatic-Reboot "true";
-    Unattended-Upgrade::Automatic-Reboot-Time "04:00";
+    ```apt
+    Unattended-Upgrade::Automatic-Reboot "false";
     ```
 
-> [!WARNING] > **Automatic Reboot:** Kernel güncellemeleri yeniden başlatma gerektirir. Eğer bunu açarsanız, sunucunuz gece 04:00'te kapanıp açılabilir. Docker konteynerlerinizin `restart: always` modunda olduğundan emin olun!
+    Bu ayar yalnızca makinenin yeniden başlatılmasını denetler. Paket kurulumu sırasında servisler yeniden başlayabilir.
 
 ## 4. İleri Düzey Ayarlar
 
-### Paket Engelleme (Blacklist)
+### Geçici paket istisnası
 
-Bazen bir güncelleme sisteminizi bozabilir (örn: Nginx konfigürasyonu değişebilir). O paketi güncellemelerden hariç tutmak için `Package-Blacklist` kısmını kullanın.
+:::caution[Güvenlik yamalarını engellemeyin]
+`libc6`, çekirdek, OpenSSH veya web sunucusunu topluca hariç tutmayın. Bir istisna, o paketin yamalarıyla birlikte ona bağımlı güncellemeleri de engelleyebilir. [Ubuntu belgelerine](https://ubuntu.com/server/docs/how-to/software/automatic-updates/) göre eşleştirme paket adının başından yapılır. Tam ad için sonuna `$` ekleyin.
+:::
 
-`/etc/apt/apt.conf.d/50unattended-upgrades` dosyasında:
+Yalnız doğrulanmış bir uyumsuzlukta gerekçeyi, sorumluyu, geçici önlemi ve bitiş tarihini kaydedin. Aşağıdaki hayalî paket adı sadece eşleştirmeyi gösterir.
 
-```javascript
+```apt
 Unattended-Upgrade::Package-Blacklist {
-    "nginx";
-    "libc6";
-    "libc6-dev";
-    // Regex de kullanabilirsiniz:
-    // "linux-image.*";
+    "ornek-uygulama$";
 };
 ```
 
+**Dene** içinde önce 5. bölümdeki kuru denemeyi çalıştırın. Sonra yukarıdaki bloğu `50unattended-upgrades` dosyasına ekleyip tekrar deneyin.
+
+```bash
+apt-config dump | grep Package-Blacklist
+sudo unattended-upgrade --dry-run --debug
+```
+
+Örnekte yalnız `ornek-uygulama` dışarıda kalır. Sondaki `$` işaretini kaldırırsanız `ornek-uygulama-cli` de eşleşir. Denemeden sonra eklediğiniz bloğu kaldırın. Başka istisna yoksa Dene içinde `grep` eşleşme bulamaz. İki paket de yeniden denetlenmelidir.
+
+Gerçek sunucuda istisna süresi dolduğunda ilgili satırı kaldırın. Kuru denemeyi yineleyin, ardından bakım penceresinde kurulan sürümü doğrulayın. Beklenmeyen paketler dışlandıysa yedek ayarlara dönün.
+
 ### Diğer Depoları (Docker, Nginx) Dahil Etme
 
-Varsayılan olarak sadece Ubuntu güvenlik yamaları alınır. Eğer Docker veya Nginx gibi dış kaynaklardan kurduğunuz paketlerin de güncellenmesini istiyorsanız `Allowed-Origins` kısmına ekleme yapmalısınız.
-
-Ancak bu biraz karmaşıktır (`origin` ve `suite` değerlerini bilmeniz gerekir). Genelde güvenlik için sadece temel OS güncellemelerini açık tutmak ve uygulama güncellemelerini (Docker gibi) manuel yapmak daha güvenlidir.
+Haricî bir depoyu eklemek tek başına otomatik güncellemeye izin vermez. Deponun imzasını ve `InRelease` içindeki `Origin` ile `Suite` alanlarını doğrulayın. Kuru denemede beklenen kaynakları ve güncellenecek paketleri karşılaştırın.
 
 ### E-Posta Bildirimi
 
-Güncellemelerden haberdar olmak isterseniz (mailx veya postfix gerekir):
+Bu ayar için sunucuda e-posta gönderimi yapılandırılmış olmalı. Örnek adresi kendi alıcı adresinizle değiştirin ve test iletisinin teslim edildiğini doğrulayın.
 
-```javascript
+```apt
 Unattended-Upgrade::Mail "admin@example.com";
 Unattended-Upgrade::MailReport "on-change"; // Sadece güncelleme olursa yaz
 ```
 
 ## 5. Test Etme (Dry Run)
 
-Yaptığımız ayarlar çalışıyor mu? Simülasyon yapalım:
+Ayarları paket kurmadan sınayın.
 
 ```bash
 apt-config dump | grep Periodic
 sudo unattended-upgrade --dry-run --debug
 ```
 
-Tarayıcıda **Dene** ile önce paketi kurun. `20auto-upgrades` dosyasına günlük ayarları kaydedin ve `50unattended-upgrades` içinde güvenlik kaynağının başındaki `//` işaretini silin. `apt-config` kaydedilen sıklığı gösterir. `--dry-run` paket kurmadan kaynak seçimini sınar. Bu örnek yalnızca yukarıdaki temel ayarları kapsar.
+Tarayıcıda **Dene** ile önce paketi kurun. `20auto-upgrades` dosyasına günlük ayarları kaydedin ve `50unattended-upgrades` içinde güvenlik kaynağının başındaki `//` işaretini silin. `apt-config` kaydedilen sıklığı gösterir. `--dry-run` paket kurmadan kaynak seçimini sınar. Sanal paketler örnektir. Dene, istisna olarak küçük harf, rakam ve kısa çizgi içeren basit adları ve sondaki `$` işaretini tanır. Tam düzenli ifade desteği, bağımlılık çözümü, e-posta teslimi ve gerçek paket kurulumu bu denemenin kapsamı dışındadır.
 
 ## 6. Logları İzleme
 
-Gerçekten güncelleme yapıp yapmadığını loglardan takip edebilirsiniz:
+Son çalıştırmanın zamanını ve kurulan paketleri günlükten kontrol edin. Günlüğü okumak için yönetici yetkisi gerekebilir.
 
 ```bash
 # Ana log dosyası
@@ -128,13 +124,13 @@ tail -n 10 /var/log/unattended-upgrades/unattended-upgrades.log
 
 ## 7. Servis Durumu
 
-Bu işlem bir "Systemd Timer" ile tetiklenir. Çalıştığını teyit edelim:
+Otomatik yükseltmeyi tetikleyen systemd zamanlayıcısını kontrol edin.
 
 ```bash
 systemctl status apt-daily-upgrade.timer
 ```
 
-Çıktıda `Active: active (waiting)` görmelisiniz.
+Zamanlayıcı beklerken `Active: active (waiting)` görünür. Bu tek başına güncelleme kurulduğunu kanıtlamaz. Kuru deneme kaydını gerçek kurulumla karıştırmayın. Kurulu sürümü ve servis sağlığını ayrıca doğrulayın.
 
 ## 8. Güncelleme Bildirimleri (MOTD) 📢
 

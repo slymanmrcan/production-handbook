@@ -1,105 +1,96 @@
-# Server Verification Protocol (Day 0) 🛡️
+# İlk kurulum kontrol listesi (Day 0)
 
-Bir sunucuyu teslim aldığınızda "yaptım oldu" demek yetmez. **Doğrulamak (Verify)** zorundasınız.
+İlk oturumu açık tutun. Sağlayıcının kurtarma konsolunu ve ikinci bir SSH bağlantısını doğrulamadan erişim ayarlarını değiştirmeyin.
 
-## 1. Access & Identity
+## 1. Kimlik ve erişim
 
-| Aksiyon       | Komut                                           | Doğrulama (Verify)                                                          |
+| İşlem         | Komut                                           | Doğrulama                                                          |
 | :------------ | :---------------------------------------------- | :-------------------------------------------------------------------------- |
-| **Update**    | `apt update && apt full-upgrade -y`             | `apt list --upgradable` çıktısı boş veya minimal olmalı.                    |
-| **Hostname**  | `hostnamectl set-hostname <name>`               | `hostname` komutu yeni ismi dönmeli.                                        |
-| **Locale**    | `update-locale LANG=C.UTF-8 LC_ALL=C.UTF-8`     | `locale` çıktısında `LANG=C.UTF-8` görünmeli.                               |
-| **Sudo User** | `adduser ops && usermod -aG sudo ops` | `getent group sudo` çıktısında `ops` görünmeli.                        |
-| **SSH Key** | Konsoldan doğrulanmış açık anahtarı `ops` için ekleyin. | `ssh -o PreferredAuthentications=publickey ops@<IP>` geçerli portta başarılı olmalı. |
-| **Sudo Test** | Yeni `ops` oturumunda `sudo -k && sudo -v && sudo -l` | Yerel doğrulama ve yönetici yetkileri çalışmalı. Hata varsa geçişi durdurun ve konsolu açık tutun. |
-| **Saat Senkronu** | `timedatectl set-ntp true`                  | `timedatectl show --property=NTPSynchronized --value` -> `yes` olmalı.      |
+| **Paketler**    | `sudo apt update` ve planı inceleyerek `sudo apt upgrade`             | `apt list --upgradable` çıktısında kalan her güncellemenin neden beklediğini belirleyin.                    |
+| **Makine adı**  | `sudo hostnamectl set-hostname <name>`               | `hostname` komutu yeni ismi dönmeli.                                        |
+| **Dil**    | `sudo update-locale LANG=C.UTF-8`     | Yeni oturumda `locale` çıktısında `LANG=C.UTF-8` görünmeli.                               |
+| **Yönetici** | Hesap yoksa `sudo adduser ops && sudo usermod -aG sudo ops` | `getent group sudo` çıktısında `ops` görünmeli.                        |
+| **SSH anahtarı** | Konsoldan doğrulanmış açık anahtarı `ops` için ekleyin. | `ssh -o PreferredAuthentications=publickey ops@<IP>` geçerli portta başarılı olmalı. |
+| **Yetki testi** | Yeni `ops` oturumunda `sudo -k && sudo -v && sudo -l` | Yerel doğrulama ve yönetici yetkileri çalışmalı. Hata varsa geçişi durdurun ve konsolu açık tutun. |
+| **Saat Senkronu** | `sudo timedatectl set-ntp true`                  | `timedatectl show --property=NTPSynchronized --value` -> `yes` olmalı.      |
 
-## 2. SSH Hardening (Kritik) 🔒
+## 2. SSH erişimini sınırlandırın
 
-Dosya: `/etc/ssh/sshd_config`
+`/etc/ssh/sshd_config` ile dahil edilen dosyaları birlikte inceleyin. `Match` kuralları varsa bağlantının kullanıcı ve adres bilgilerini `sudo sshd -T -C` ile ayrıca sınayın.
 
 | Parametre                | Değer  | Neden?                               | Doğrulama |
 | :----------------------- | :----- | :----------------------------------- | :--------- |
-| `PermitRootLogin`        | `no`   | Root brute-force engellemek için.    | `sshd -T \| grep -E '^permitrootlogin no$'` çıktısı dönmeli. |
-| `PasswordAuthentication` | `no`   | Sadece Key ile giriş.                | `sshd -T \| grep -E '^passwordauthentication no$'` çıktısı dönmeli. |
-| `PubkeyAuthentication`   | `yes`  | Key tabanlı erişim zorunlu.          | `sshd -T \| grep -E '^pubkeyauthentication yes$'` çıktısı dönmeli. |
-| `PermitEmptyPasswords`   | `no`   | Güvenlik.                            | `sshd -T \| grep -E '^permitemptypasswords no$'` çıktısı dönmeli. |
-| `Port`                   | `2222` | (Opsiyonel) Log kirliliğini azaltır. | `sshd -T \| grep -E '^port 2222$'` ve `ss -tulpn \| grep ':2222 '` çıktısı dönmeli. |
-| `AllowUsers`             | `ops` | Yetkisiz kullanıcı girişini kesmek için. | `sshd -T \| grep -E '^allowusers ops$'` çıktısı dönmeli. |
+| `PermitRootLogin`        | `no`   | Doğrudan root girişini engeller.    | `sudo sshd -T \| grep -E '^permitrootlogin no$'` çıktısı dönmeli. |
+| `PasswordAuthentication` | `no`   | Parola yöntemini kapatır. Klavye etkileşimli girişi ayrıca denetleyin.                | `sudo sshd -T \| grep -E '^passwordauthentication no$'` çıktısı dönmeli. |
+| `PubkeyAuthentication`   | `yes`  | Açık anahtarla girişe izin verir.          | `sudo sshd -T \| grep -E '^pubkeyauthentication yes$'` çıktısı dönmeli. |
+| `PermitEmptyPasswords`   | `no`   | Boş parolayla girişi engeller.       | `sudo sshd -T \| grep -E '^permitemptypasswords no$'` çıktısı dönmeli. |
+| `Port` | Örnekte `22` | Portu değiştirmek isteğe bağlıdır. | `sudo sshd -T \| grep '^port '` ile yapılandırmayı, `sudo ss -ltnp` ile gerçek dinleyiciyi kontrol edin. |
+| `AllowUsers` | Gerekiyorsa izinli hesaplar | Liste dışında kalan yönetici hesapları da erişimi kaybeder. | `sudo sshd -T \| grep '^allowusers '` çıktısını onaylı listeyle karşılaştırın. Kural yoksa bu satır görünmez. |
 
-> **Not:** Değişiklikten sonra `sshd -t` (Test Config) yapmadan servisi restart etmeyin!
+[SSH rehberinde](../security/ssh.md) anlatılan etkin ayarları ve `ssh.socket` durumunu denetleyin. `sudo sshd -t` başarısızsa önceki dosyayı geri yükleyin ve denetimi yineleyin. Yeni bağlantı doğrulanana kadar eski erişim kuralını koruyun.
 
-## 3. Firewall (UFW) 🧱
+## 3. Güvenlik duvarı
 
-Kural: **Default Deny Incoming.**
-
-```bash
-# Kurulum
-apt install ufw
-ufw default deny incoming
-ufw default allow outgoing
-
-# İzinler
-ufw allow ssh  # Veya port 2222
-ufw allow 80/tcp
-ufw allow 443/tcp
-
-# Aktifleştir
-ufw enable
-```
-
-**✅ Verify Step:**
+**Dene** oturumunda UFW başlangıçta kapalıdır. Örnekte yönetim adresi `203.0.113.10`, çalışan SSH portu `22` ve çıkış politikası izinlidir. Gerçekte önce kaynak IP adresinizi, SSH portunuzu ve sağlayıcı kurallarını kontrol edin. Mevcut kurallar varsa [UFW rehberini](../security/firewall.md) izleyin.
 
 ```bash
-ufw status verbose
-# Çıktı: "Status: active" ve "Default: deny (incoming)" OLMALIDIR.
+sudo apt install ufw
+sudo ss -ltnp
+sudo ufw status verbose
+sudo ufw allow from 203.0.113.10 to any port 22 proto tcp
+sudo ufw default deny incoming
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+sudo ufw show added
 ```
 
-Ek kontrol:
+Yalnızca web trafiği kabul edecek sunucuda 80 ve 443 izinlerini ekleyin. Yönetim izni eksikse etkinleştirmeyin.
 
 ```bash
-ss -ltnp
-# Sadece beklenen SSH/HTTP/HTTPS portları public bind edilmiş olmalı.
+sudo ufw enable
+sudo ufw status verbose
+sudo ufw status numbered
 ```
+
+`active`, gelen bağlantılar için `deny` ve SSH satırında kısıtlı kaynak beklenir. İkinci bağlantı başarısızsa açık oturumdan doğru kaynak ve port için izin ekleyin. Erişimi doğrulayıp hatalı kuralı güncel numarasıyla kaldırın.
 
 :::tip[Admin Erişimini VPN Arkasına Alın]
 SSH ve admin panellerini public internetten tamamen gizlemek için [WireGuard VPN](../security/wireguard.md) kurup SSH'ı yalnızca `wg0` arayüzünden açın.
 :::
 
-## 4. System Hardening ⚙️
+## 4. Sistemi güvenli hâle getirin
 
-| Ayar            | Dosya/Komut                                                         | Verify                                                                |
+| Ayar            | Dosya/Komut                                                         | Doğrulama                                                                |
 | :-------------- | :------------------------------------------------------------------ | :-------------------------------------------------------------------- |
-| **Timezone**    | `timedatectl set-timezone UTC`                                      | `timedatectl show --property=Timezone --value` -> `UTC` olmalı.       |
-| **Swappiness**  | `/etc/sysctl.conf` -> `vm.swappiness=10`                            | `cat /proc/sys/vm/swappiness` -> 10 olmalı.                           |
-| **TCP BBR**     | `net.core.default_qdisc=fq` + `net.ipv4.tcp_congestion_control=bbr` | `sysctl net.ipv4.tcp_congestion_control` -> bbr olmalı.               |
-| **Auto Update** | `apt install unattended-upgrades`                                   | `systemctl status unattended-upgrades` -> Active olmalı.              |
-| **Fail2Ban**    | `apt install fail2ban`                                              | `fail2ban-client status sshd` -> Hapisteki (Jail) IP'leri göstermeli. |
-| **Auditd**      | `apt install auditd` ([auditd](../security/auditd.md))              | `systemctl is-active auditd` -> `active` ve `auditctl -l` kuralları listelemeli. |
-| **Journal Sağlığı** | `journalctl --disk-usage`                                        | Journal kullanımı makul görünmeli; boot hatası için `journalctl -p err -b` boş veya beklenen olmalı. |
-| **Failed Units** | `systemctl --failed`                                               | `0 loaded units listed` veya bilinçli istisnalar görünmeli.           |
+| **Saat dilimi**    | `sudo timedatectl set-timezone UTC`                                      | `timedatectl show --property=Timezone --value` -> `UTC` olmalı.       |
+| **Çekirdek ayarları** | `sysctl vm.swappiness` | Değeri iş yükü ölçümleriyle karşılaştırın. [Swap rehberini](../how-to/swap.md) inceleyin. |
+| **Otomatik güncelleme** | `sudo apt install unattended-upgrades`                                   | `apt-config dump \| grep Periodic` ile sıklığı, `systemctl status apt-daily-upgrade.timer` ile zamanlayıcıyı doğrulayın.              |
+| **Fail2Ban**    | `sudo apt install fail2ban`                                              | `sudo fail2ban-client status sshd` ile SSH korumasını doğrulayın. Engellenen IP sayısı sıfır olabilir. |
+| **Auditd**      | `sudo apt install auditd` ([auditd](../security/auditd.md))              | `systemctl is-active auditd` -> `active` ve `sudo auditctl -l` kuralları listelemeli. |
+| **Günlükler** | `journalctl --disk-usage`                                        | Disk tüketimini sınırlarla karşılaştırın. `journalctl -p err -b` ile son açılıştaki hataları inceleyin. |
+| **Başarısız birimler** | `systemctl --failed`                                               | `0 loaded units listed` veya bilinçli istisnalar görünmeli.           |
 
-## 5. Docker & Runtime Baseline 🐳
+## 5. Docker altyapısı
 
-Henüz uygulama deploy etmemiş olsanız bile temel runtime hazır olmalı.
+Docker kullanacaksanız kurulumu tamamladıktan sonra bu kontrolleri yapın.
 
 | Kontrol | Komut | Beklenen Sonuç |
 | :------ | :---- | :------------- |
-| **Docker Service** | `systemctl is-active docker` | `active` dönmeli. |
-| **Docker Version** | `docker version --format '{{.Server.Version}}'` | Server versiyonu dönmeli. |
-| **Compose Plugin** | `docker compose version` | V2 compose plugin görünmeli. |
-| **User Group** | `id ops` | `sudo` üyeliğini doğrulayın. Otomatik `docker` üyeliği vermeyin. [CI hesabını](../how-to/cicd-deploy.md) ayrı tutun. |
-| **Socket Rights** | `stat -c '%U %G %a' /var/run/docker.sock` | Genelde `root docker 660` benzeri dar izinler görünmeli. |
+| **Docker servisi** | `systemctl is-active docker` | `active` dönmeli. |
+| **Docker sürümü** | `sudo docker version --format '{{.Server.Version}}'` | Sunucunun Docker Engine sürümü görünmeli. |
+| **Compose eklentisi** | `docker compose version` | Compose v2 eklentisinin sürümü görünmeli. |
+| **Grup üyeliği** | `id ops` | `sudo` üyeliğini doğrulayın. Otomatik `docker` üyeliği vermeyin. [CI hesabını](../how-to/cicd-deploy.md) ayrı tutun. |
+| **Soket izinleri** | `stat -c '%U %G %a' /var/run/docker.sock` | Genelde `root docker 660` benzeri dar izinler görünmeli. |
 | **Docker CIS Denetimi** | [Docker Bench](../security/docker-bench.md) | `daemon.json` ve runtime kontrolleri doğrulanmış olmalı. |
 
-## 6. Final Smoke Test 🚬
+## 6. Yeniden başlatma sonrası kontroller
 
 | Adım | Komut / İşlem | Beklenen Sonuç |
 | :--- | :------------ | :------------- |
-| **Reboot** | `reboot` | Host kontrollü şekilde yeniden başlamalı. |
-| **Boot Time** | `who -b` | Son boot zamanı güncel görünmeli. |
-| **Uptime** | `uptime` | Sistem oturmuş görünmeli, anormal load olmamalı. |
-| **SSH Reconnect** | Yönetim bilgisayarından `ssh -p 2222 ops@<IP>` | Yeni oturumda `sudo -k && sudo -v` başarılı olmalı. |
-| **Error Log** | `journalctl -p err -b --no-pager` | Kritik boot/runtime hatası görünmemeli. |
+| **Yeniden başlatma** | Gerekiyorsa bakım penceresinde `sudo reboot` | Sunucu yeniden açılmalı. |
+| **Açılış zamanı** | `who -b` | Son açılış bakım zamanıyla eşleşmeli. |
+| **Uptime** | `uptime` | Yük ortalamasını işlemci sayısı ve olağan değerlerle karşılaştırın. |
+| **SSH bağlantısı** | Yönetim bilgisayarından doğrulanmış portla `ssh -p <port> ops@<IP>` | Yeni oturumda `sudo -k && sudo -v` başarılı olmalı. |
+| **Hata günlüğü** | `journalctl -p err -b --no-pager` | Açılışta kritik servis hatası olmamalı. |
 | **Docker Test** | `sudo docker ps` | Hata vermeden çalışmalı. |
-| **Firewall Persist** | `ufw status verbose` | Reboot sonrası hala `active` görünmeli. |
+| **Güvenlik duvarı** | `sudo ufw status verbose` | Yeniden başlatma sonrasında `active` görünmeli. |

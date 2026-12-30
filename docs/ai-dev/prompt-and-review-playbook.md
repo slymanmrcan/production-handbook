@@ -19,10 +19,10 @@ AI'ı yalnızca uygulama kodu yazarken değil; sunucu konfigürasyonu hazırlark
 | Problem Türü | AI'a Verilecek Komut Çıktısı |
 | :--- | :--- |
 | **Port / Bağlantı Hatası** | `ss -lntup`, `ufw status verbose`, ilgili Nginx server block |
-| **Container Çöküyor / Healthy Değil** | `docker ps -a`, `docker logs <container> --tail 100`, `docker inspect <container> --format '{{json .State}}'` |
+| **Container Çöküyor / Healthy Değil** | `docker ps -a`, `docker logs <container> --tail 100`, `docker inspect <container> --format '{{.State.Status}}'` |
 | **Sistem Yavaş / OOM / Disk** | `uptime`, `free -h`, `df -h`, `df -i`, `dmesg -T \| grep -i oom \| tail -n 20` |
 | **Servis Başlamıyor** | `systemctl status <service> --no-pager`, `journalctl -u <service> -n 50 --no-pager` |
-| **TLS / Reverse Proxy** | `nginx -t`, `curl -Iv https://<domain>/healthz`, `certbot certificates` |
+| **TLS / Reverse Proxy** | `nginx -t`, `curl -fsS https://<domain>/healthz`, `certbot certificates` |
 
 ---
 
@@ -32,7 +32,7 @@ AI'ı yalnızca uygulama kodu yazarken değil; sunucu konfigürasyonu hazırlark
 AI'dan config isterken 4 şeyi birlikte isteyin:
 1. Hedef ortam (Ubuntu 24.04, Nginx, Docker Compose v2)
 2. Kısıtlar ([infra-context.md](infra-context.md) kuralları: non-root, `127.0.0.1`, log limiti)
-3. Doğrulama komutu (`nginx -t`, `docker compose config`)
+3. Doğrulama komutu (`sudo nginx -t`, `docker compose config --quiet`)
 4. Geri alma adımı (önce yedek al, hata olursa geri dön)
 
 ### Desen B — Runbook ile Arıza Teşhisi
@@ -44,19 +44,31 @@ Kendi yazdığınız veya başka bir AI oturumunun ürettiği `Dockerfile` / `do
 
 ---
 
-## 3. Uygulama Öncesi Altın Kural (Dry-Run & Backup)
+## 3. Değişikliği doğrulayın ve gerektiğinde geri alın
 
-AI'ın önerdiği bir sunucu değişikliğini uygulamadan önce:
+Dene içinde Nginx'in ana dosyasını yedekleyin. Gerçek sunucuda değişecek dosyaları belirleyin ve içerikleri gizli kalacak biçimde yeni bir yedek adı seçin. `cp -n` mevcut yedeği güncellemez.
 
 ```bash
-# 1. Değişecek config dosyasının yedeğini al
-sudo cp -a /etc/nginx/sites-available/app.conf /etc/nginx/sites-available/app.conf.bak.$(date +%F-%H%M)
-
-# 2. Değişikliği uygula ve mutlaka test et
-sudo nginx -t
-
-# 3. Sadece test geçerse reload et (restart yerine reload tercih et)
-sudo systemctl reload nginx
+sudo cp -n /etc/nginx/nginx.conf /root/nginx.conf.before
+sudo cat /root/nginx.conf.before
+sudo nano /etc/nginx/nginx.conf
 ```
+
+Yalnız sanal dosyada `events` sözcüğünü bozup kaydedin. Dene sadece başlangıç dosyasını tanır ve değişen yapılandırmayı doğrulanmış saymaz. Gerçek [Nginx](https://nginx.org/en/docs/control.html) sözdizimi ve dosya erişimi denetimlerini kendi ortamında yapar.
+
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+systemctl is-active nginx
+```
+
+Test başarısız olursa yükleme yapılmaz. Önceki servis hâlâ çalışabilir. Başlangıç dosyasını geri yükleyip aynı denetimi yeniden çalıştırın.
+
+```bash
+sudo cp /root/nginx.conf.before /etc/nginx/nginx.conf && sudo nginx -t && sudo systemctl reload nginx
+systemctl is-active nginx
+curl -fsS http://127.0.0.1/healthz
+```
+
+Son istekte örnek sunucu `ok` döndürür. Gerçekte ayrıca dış HTTPS adresini ve uygulamanın hazır olma yanıtını doğrulayın.
 
 > **Kural:** SSH (`sshd_config`) veya Firewall (`ufw`) değişikliğinde mevcut SSH oturumunu kapatmadan **ikinci bir terminalden** bağlantıyı test etmeden işlemi bitmiş saymayın. (Acil durum: [SSH Lockout Runbook](../runbooks/ssh-lockout.md))

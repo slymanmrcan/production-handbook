@@ -11,7 +11,8 @@ export type Lab = {
   run: (command: string) => string | Output | undefined;
 };
 
-export const fail = (text: string): Output => ({ text, error: true });
+export const fail = (text: string, exitCode?: number): Output =>
+  exitCode === undefined ? { text, error: true } : { text, error: true, exitCode };
 export const guard = (text: string) => fail('Simülasyon durdurdu · ' + text);
 export const noMatch = fail('grep · Eşleşme yok (çıkış kodu 1).');
 export const goal = (label: string, done: boolean, hint: string) => ({ label, done, hint });

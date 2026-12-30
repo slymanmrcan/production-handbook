@@ -151,3 +151,45 @@ export function limitsSession(files: Map<string,string>, fs: Files, packages: Se
   }
   return {action,reload,apply:() => loaded === state() ? undefined : guard('Önce yapılandırmayı doğrula ve daemon-reload çalıştır.')};
 }
+
+export function firstBoot(fs: Files, running: Set<string>) {
+  const journal = 'Jan 12 09:00:02 web-01 cloud-init[605]: Running module users-groups\n' +
+    'Jan 12 09:00:12 web-01 systemd[1]: Finished cloud-final.service';
+  fs.fixture('/etc/cloud/cloud.cfg.d/05_logging.cfg','# Cloud-init logging\n');
+  fs.fixture('/var/log/cloud-init-output.log','Cloud-init running modules:final\nCloud-init finished at 09:00:12 UTC. Datasource DataSourceNoCloud.\n',0o600);
+  return (raw: string, cmd: string): Action | undefined => {
+    if (cmd === 'timedatectl' || cmd === 'timedatectl status') return () =>
+      'Time zone: UTC (UTC, +0000)\nNTP service: ' + (running.has('systemd-timesyncd') ? 'active' : 'inactive');
+    if (cmd === 'cloud-init status --wait') return () => 'status: done';
+    if (cmd === 'cloud-init analyze blame') return () =>
+      fs.actor(raw) === 'root' ? '-- Boot Record 01 --\n     08.50000s (modules-final/config-package-update-upgrade-install)\n     00.15000s (init-network/config-users-groups)' :
+        fail('/var/log/cloud-init.log: Permission denied');
+    if (cmd === 'journalctl -u cloud-init -u cloud-final --no-pager') return () =>
+      fs.actor(raw) === 'root' || fs.member(fs.actor(raw),'adm') ? journal : fail('No journal files were opened due to insufficient permissions.');
+  };
+}
+
+export function chronySession(files: Map<string,string>, fs: Files, packages: Set<string>, running: Set<string>) {
+  const path = '/etc/chrony/conf.d/nts.conf';
+  const source = 'server time.cloudflare.com iburst nts';
+  let nts = false;
+  function apply() {
+    const config = lines(files.get(path));
+    if (config.length > 1 || config.length && config[0] !== source)
+      return guard('Bu örnekte yalnız rehberdeki NTS kaynağı destekleniyor.');
+    nts = config.length === 1;
+    running.delete('systemd-timesyncd');
+  }
+  function action(raw: string, cmd: string): Action | undefined {
+    if (!/^chronyc (tracking|sources -v|authdata)$/.test(cmd)) return;
+    return () => {
+      if (!packages.has('chrony')) return fail('chronyc: command not found',127);
+      if (!running.has('chrony')) return fail('506 Cannot talk to daemon');
+      const host = nts ? 'time.cloudflare.com' : 'ntp.ubuntu.com';
+      if (cmd === 'chronyc tracking') return 'Stratum         : 3\nLeap status     : Normal';
+      if (cmd === 'chronyc sources -v') return 'MS Name/IP address         Stratum Poll Reach LastRx\n^* ' + host.padEnd(24) + '      2   6   377     24';
+      return 'Name/IP address             Mode KeyID Type KLen\n' + host.padEnd(28) + (nts ? 'NTS      1   15  256' : '-        0    0    0');
+    };
+  }
+  return {apply,action,install:() => fs.fixture('/etc/chrony/conf.d/nts.conf','',0o644)};
+}

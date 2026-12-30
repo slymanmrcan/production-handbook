@@ -77,7 +77,7 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
     for (const path of ranges) fs.fixture(path,userRange);
   }
   // Only a newly created container takes a snapshot of the validated Compose settings.
-  let worker = ['security/docker','security/resource-limits'].includes(guide) ?
+  let worker = ['security/docker','security/resource-limits','ai-dev/app-contracts'].includes(guide) ?
     { pids: guide === 'security/docker' ? 200 : 100, published: false } : undefined;
   const shop = guide === 'security/docker-gateway';
   const maintenance = guide === 'security/falco';
@@ -312,7 +312,7 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
       const [,from,to] = lookup;
       if (!containers.get(from)?.running) return fail('service "' + from + '" is not running');
       const net = projectNetworks.find(n => member(from,n) && member(to,n));
-      if (!net || !containers.get(to)?.running) return fail('getent · Eşleşme yok (çıkış kodu 2).');
+      if (!net || !containers.get(to)?.running) return fail('getent · Eşleşme yok (çıkış kodu 2).',2);
       return addressOf(to,net) + '    ' + to;
     };
     const ps = args.match(/^ps( -a| --all| --services| -q)?(?: ([\w-]+))?$/);

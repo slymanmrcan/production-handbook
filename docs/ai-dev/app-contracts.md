@@ -1,21 +1,21 @@
 # Uygulama-Sunucu Kontratı (App Contracts) 📜
 
-Bu belge, AI destekli geliştirme sırasında üretilen uygulamaların ve container tanımlarının **bu sunucu altyapısında sorunsuz, güvenli ve bakım yapılabilir şekilde koşması** için uyması gereken teknik sözleşmedir.
+Bir uygulamayı yayına hazırlarken imajı, Compose ayarlarını ve çalışan konteyneri birlikte inceleyin. Bu sözleşme uygulama ekibiyle sunucu yöneticisinin aynı koşulları denetlemesini sağlar.
 
 ---
 
-## 1. Evrensel Container Kontratı (Tüm Servisler)
+## 1. Tüm servisler için konteyner kuralları
 
-AI bir `Dockerfile` veya `docker-compose.yml` ürettiğinde aşağıdaki kurallar **zorunludur**:
+Bu kuralları hem `Dockerfile` hem de etkin Compose yapılandırması için kontrol edin.
 
-| Kural | Gereksinim | Anti-Pattern (Yasak) |
+| Kural | Gereksinim | Kaçınılacak durum |
 | :--- | :--- | :--- |
-| **Base Image** | Sabit sürüm tag'i (`node:22-alpine`, `mcr.microsoft.com/dotnet/aspnet:8.0-alpine`). | `:latest` kullanmak. |
+| **Base Image** | Desteklenen sürümü sabitleyin. Yeniden üretilebilir yayın için imaj digest değerini kaydedin. | `:latest` kullanmak. |
 | **Build Yapısı** | Multi-stage build (SDK/build araçları final imaja taşınmaz). | Tek stage'de derleyip çalıştırmak. |
 | **Kullanıcı** | `USER appuser` (non-root UID/GID). | Default `root` ile çalıştırmak. |
 | **Restart Policy** | `restart: unless-stopped`. | Restart policy tanımlamamak. |
 | **Healthcheck** | Compose veya Dockerfile içinde tanımlı, `/healthz` kontrolü. | Healthcheck olmadan deploy etmek. |
-| **Kaynak Limiti** | `cpus`, `memory` ve `pids_limit` tanımlı. | Limitsiz container (host'u OOM'a sürükler). |
+| **Kaynak Limiti** | Servis altında `cpus`, `mem_limit` ve `pids_limit` veya karşılık gelen `deploy.resources.limits` alanları tanımlı. | Limitsiz container (host'u OOM'a sürükler). |
 | **Log Limiti** | `json-file` driver + `max-size: "10m"`, `max-file: "3"`. | Sınırsız Docker logu. |
 | **Runtime Hardening** | `security_opt: ["no-new-privileges:true"]`, `cap_drop: ["ALL"]`, uygunsa `read_only: true`. | `privileged: true` veya `network_mode: host`. |
 
@@ -29,17 +29,17 @@ Host erişimi gereken özel servislerde Docker Engine 28.0.0 veya üzerinde loop
 Referans reçete: [.NET Core Hardening](../recipes/dotnet.md) · [Şablon](../file-templates/dotnet-backend.md)
 
 - `ASPNETCORE_ENVIRONMENT=Production` ve `DOTNET_EnableDiagnostics=0` (gerekmiyorsa).
-- Reverse proxy arkasında doğru IP ve HTTPS tespiti için `UseForwardedHeaders()` yapılandırılmalı.
-- `builder.Services.AddHealthChecks()` ile `/healthz` endpoint'i açık olmalı.
+- Reverse proxy arkasında IP ve HTTPS bilgileri için `UseForwardedHeaders()` yapılandırın. [Güvenilir proxy adreslerini](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer) sınırlandırın.
+- `builder.Services.AddHealthChecks()` ile denetimleri kaydedin. [Sağlık yolunu](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/health-checks) `app.MapHealthChecks("/healthz")` ile tanımlayın. Veritabanı gibi bağımlılıklar için ayrıca hazır olma denetimi ekleyin.
 - Veritabanı migration'ları uygulama startup'ında körlemesine çalışmak yerine kontrollü deploy adımı (veya idempotent init job) olarak tasarlanmalı.
 - Kestrel sadece container içi porta (örn. `8080`) bind etmeli; container non-root kullanıcıda çalıştığı için `80` yerine `8080` kullanılmalı.
 
 ### ⚛️ React / SPA Frontend
 Referans reçete: [React + Nginx](../recipes/react.md) · [Nginx Şablon](../file-templates/nginx.md)
 
-- Build aşaması Node imajında, runtime aşaması minimal `nginx:alpine` (non-root) imajında olmalı.
+- Build aşaması Node imajında, runtime aşaması sürümü sabitlenmiş, root olmayan bir Nginx imajında olmalı.
 - SPA routing için `try_files $uri $uri/ /index.html;` tanımlı olmalı.
-- Statik asset'ler (`/assets/`) uzun cache (`Cache-Control: public, max-age=31536000, immutable`), `index.html` ise `no-cache` başlığıyla sunulmalı.
+- Yalnızca içeriği değiştiğinde adı da değişen dosyalarda `Cache-Control: public, max-age=31536000, immutable` kullanın. `index.html` için `no-cache` ile yeniden doğrulama isteyin.
 - Build zamanı ortam değişkenleri (`VITE_*`, `NEXT_PUBLIC_*`) içine **asla** gizli API anahtarı konmamalı (tarayıcıya açık gider).
 
 ### 🐘 PostgreSQL & 🐬 MySQL / MariaDB
@@ -74,16 +74,32 @@ Referans reçete: [Redis Cache](../recipes/redis.md) · [Şablon](../file-templa
 
 ## 4. Kontrat Doğrulama Komutları
 
-AI tarafından üretilen bir servisi canlıya almadan önce kontrata uyduğunu şu komutlarla test edin:
+**Dene** örneği `report-worker` konteynerini ve bir test deposunu kullanır. [Compose doğrulaması](https://docs.docker.com/reference/cli/docker/compose/config/) sessizce başarılı olursa çalışan konteynerin alanlarını ayrıca okuyun.
 
 ```bash
-# 1. Compose dosyasının hatasız render edildiğini doğrula
 docker compose config --quiet
+echo $?
+docker compose ps
+docker inspect -f '{{.Config.User}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.PidsLimit}}' report-worker
+docker inspect -f '{{json .HostConfig.SecurityOpt}} {{json .HostConfig.CapDrop}}' report-worker
+```
 
-# 2. Container non-root, limitli ve healthy mi?
-docker inspect <container> --format 'User={{.Config.User}} Health={{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}} Mem={{.HostConfig.Memory}} Pids={{.HostConfig.PidsLimit}} NoNewPriv={{json .HostConfig.SecurityOpt}}'
+Örnekte UID/GID `1001:1001`, CPU sınırı `500000000` NanoCPU (yarım CPU), bellek sınırı `536870912` bayt ve PID sınırı `100` olmalıdır. Ayrıca `no-new-privileges:true` ve `ALL` beklenir. Sağlık durumunu `ps` çıktısında kontrol edin.
 
-# 3. Hardcoded secret taraması (Gitleaks — staged ve tüm git geçmişi)
-gitleaks protect --staged --redact
+### Aşamalı değişiklikleri ve geçmişi ayrı tarayın
+
+```bash
+gitleaks version
+gitleaks git --staged --redact
 gitleaks git --redact
 ```
+
+[Gitleaks 8.24.2](https://github.com/gitleaks/gitleaks/blob/v8.24.2/cmd/git.go) örneğinde ilk tarama `settings.example` içinde bir eğitim işaretçisi bulur. Geçmişin temiz olması bu bulguyu ortadan kaldırmaz. Dene içinde satırı yalnız `API_KEY=` kalacak şekilde değiştirin. Gerçek bir sızıntıda önce ilgili anahtarı iptal edin ve [olay adımlarını](../security/secrets.md#gitleaks) izleyin.
+
+```bash
+nano settings.example
+git add settings.example
+gitleaks git --staged --redact
+```
+
+Yalnız dosyayı kaydetmek Git indeksini değiştirmez. Yeniden eklemeden önce ve sonra taramayı karşılaştırın. Dene yalnız sanal işaretçiyi izler. Gerçek repoda CI'ın tarayacağı geçmişin eksiksiz olduğundan emin olun. Denetimler geçmezse değişikliği yayınlamayın.

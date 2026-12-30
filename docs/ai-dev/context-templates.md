@@ -20,13 +20,13 @@ This application will be deployed to a hardened Ubuntu LTS server running Docker
    - Standard host port ranges: Frontend `3000-3999`, API `4000-4999`, Data `5000-5999`, Ops `8000-8999`.
 2. **TLS & Reverse Proxy:**
    - TLS terminates at the edge reverse proxy. The app listens on plain HTTP inside the container.
-   - Respect `X-Forwarded-For` and `X-Forwarded-Proto` headers.
+   - Accept `X-Forwarded-For` and `X-Forwarded-Proto` only from explicitly trusted proxy addresses.
 3. **Container Security:**
    - Multi-stage Dockerfiles only; pin base image versions (never `:latest`).
    - Run as a non-root user (`USER appuser`).
-   - Include `security_opt: [no-new-privileges:true]`, `cap_drop: [ALL]`, resource limits (`cpus`, `memory`, `pids_limit`), and `json-file` log rotation (`max-size: 10m`, `max-file: 3`).
+   - Include `security_opt: [no-new-privileges:true]`, `cap_drop: [ALL]`, resource limits (`cpus`, `mem_limit`, `pids_limit`), and `json-file` log rotation (`max-size: 10m`, `max-file: 3`).
 4. **Operational Readiness:**
-   - Expose `GET /healthz` returning HTTP 200.
+   - Provide a healthcheck and return HTTP 200 from `GET /healthz` when healthy. Check required dependencies separately in `/readyz`.
    - Log structured output to `stdout`/`stderr` (no local log files inside containers).
    - Handle `SIGTERM` for graceful shutdown.
 5. **Secrets & CI Hygiene:**
@@ -34,7 +34,7 @@ This application will be deployed to a hardened Ubuntu LTS server running Docker
    - Support file-based secrets (`/run/secrets/...`) where applicable.
    - Check secret file access as the runtime UID without printing values. Keep database bootstrap and application roles separate.
    - Use a separate CI account restricted to one root-owned deployment command with no arguments. Do not grant Docker group membership or interactive administrator access.
-   - Enforce `gitleaks` in pre-commit (`gitleaks protect --staged --redact`) and CI (`gitleaks git --redact`), and pin all GitHub Actions `uses:` references to full commit SHAs (never mutable tags).
+   - Enforce `gitleaks` in pre-commit (`gitleaks git --staged --redact`) and CI (`gitleaks git --redact`), and pin all GitHub Actions `uses:` references to full commit SHAs (never mutable tags).
 ```
 
 ---
@@ -48,11 +48,11 @@ Kendi standart stack'iniz için doğrudan kullanılabilir genişletilmiş şablo
 
 - **Backend (.NET):**
   - Listen on container port `8080` as non-root user.
-  - Configure `UseForwardedHeaders()` for reverse proxy compatibility.
+  - Configure `UseForwardedHeaders()` with an explicit list of trusted proxies.
   - Expose `/healthz` via `AddHealthChecks()`.
   - Keep DB migrations explicit and repeatable; avoid destructive changes in a single release.
 - **Frontend (React / SPA):**
-  - Build with pinned Node LTS image; serve static files via non-root `nginx:alpine`.
+  - Build with a pinned Node LTS image and serve static files using a version-pinned non-root Nginx image.
   - Use `try_files $uri $uri/ /index.html;` for SPA routing.
   - Never put secrets in client-side env variables (`VITE_*`).
 - **Data Layer (PostgreSQL & Redis):**
@@ -61,7 +61,7 @@ Kendi standart stack'iniz için doğrudan kullanılabilir genişletilmiş şablo
   - Redis requires password + `maxmemory` policy; app must handle temporary cache unavailability gracefully.
 - **Verification Before Done:**
   - `docker compose config --quiet` must pass.
-  - `gitleaks protect --staged --redact` and `gitleaks git --redact` must pass with zero leaks.
+  - `gitleaks git --staged --redact` and `gitleaks git --redact` must pass with zero leaks.
   - No hardcoded secrets, no `:latest` tags, no unpinned GitHub Actions tags, no public `0.0.0.0` port bindings except edge `80/443`.
 ```
 
@@ -77,7 +77,7 @@ Otomasyon veya sunucu bakım script'i yazdırırken kullanılacak kural bloğu:
 - Every script must start with `#!/usr/bin/env bash` and `set -Eeuo pipefail`.
 - Scripts must be **idempotent** (safe to run multiple times without duplicating config lines or breaking services).
 - Never use `curl | sh` or disable security controls (`ufw disable`, `chmod 777`).
-- Always validate configs before restarting services (`sshd -t`, `nginx -t`, `sysctl --system`).
+- Run `sshd -t` or `nginx -t` before the corresponding reload. `sysctl --system` applies changes. Record previous values and test changes in isolation first.
 - Every change must include a concrete verification command (`Verify Step`).
 ```
 
@@ -89,3 +89,13 @@ Otomasyon veya sunucu bakım script'i yazdırırken kullanılacak kural bloğu:
 1. `USER` non-root olarak eklenmiş mi?
 2. `ports` yerine `expose` veya `127.0.0.1:` kullanılmış mı?
 3. `healthcheck`, `logging` ve `limits` blokları kendiliğinden gelmiş mi?
+
+**Dene** içinde örnek Compose projesinde yapılandırmayı ve çalışan portları karşılaştırın.
+
+```bash
+docker compose config --quiet
+docker compose ps
+docker inspect -f '{{json .HostConfig.PortBindings}}' shop-api-1
+```
+
+API için host portu beklenmez. Bir eşleme varsa ağ gereksinimini inceleyin. Şablon ihlalinde değişikliği geri alın, yeniden üretip aynı kontrolleri tekrarlayın. Boş port listesi diğer güvenlik maddelerini kanıtlamaz.

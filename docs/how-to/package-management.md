@@ -1,114 +1,81 @@
 # Paket Yönetimi ve Docker
 
-Sunucu kararlılığı için en önemli kural: **"Paketleri kaynağından ve kontrollü yükle."**
+## 1. APT ile güncelleme ve temizlik
 
-## 1. APT (Advanced Package Tool)
-
-Ubuntu/Debian sistemlerde varsayılan paket yöneticisidir.
-
-### Temel Komutlar (Doğru Kullanım)
-
-```bash
-# Sadece paket listesini güncelle (Yükleme yapmaz)
-apt update
-
-# Güvenli güncelleme (Mevcut konfigürasyonu bozmadan)
-apt upgrade -y
-
-# Temizlik (Gereksiz bağımlılıkları siler - ÖNEMLİ)
-apt autoremove --purge
-apt clean
-```
-
-> [!TIP] > **`apt autoremove` Güvenli mi?**
-> Evet! "Hacı bu ne?" demeyin. :) Bu komut sadece **"Öksüz Kalmış (Orphaned)"** paketleri, yani artık hiçbir uygulamanın ihtiyaç duymadığı kütüphaneleri siler. Özellikle eski Linux Kernellerini silip `/boot` alanını boşaltmak için kritiktir.
->
-> **Dikkat:** Silmeden önce listeye göz atın. Eğer silinmesini istemediğiniz bir paket varsa `apt-mark manual paket_adi` komutuyla onu korumaya alabilirsiniz.
-
-### Versiyon Sabitleme (Holding)
-
-Bir paketin (örn. Nginx veya MySQL) kazara güncellenmesini istemiyorsanız:
-
-```bash
-# Güncellemeyi engelle
-apt-mark hold nginx
-
-# Engeli kaldır
-apt-mark unhold nginx
-```
-
-## 2. Docker Kurulumu (Resmi Yöntem)
-
-⚠️ **UYARI:** Asla `apt install docker.io` komutunu kullanmayın! Bu komut Ubuntu deposundaki (genellikle çok eski)
-sürümü kurar. Her zaman resmi Docker reposunu kullanın.
-
-### Kurulum Scripti
-
-```bash
-# 1. Eski sürümleri temizle
-for pkg in docker.io docker-doc docker-compose podman-docker containerd runc; do sudo apt-get remove $pkg; done
-
-# 2. Keyring ve Repo ayarla
-sudo apt-get update
-sudo apt-get install ca-certificates curl gnupg
-sudo install -m 0755 -d /etc/apt/keyrings
-curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
-sudo chmod a+r /etc/apt/keyrings/docker.gpg
-
-# 3. Repoyu listeye ekle
-echo \
-  "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu \
-  $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | \
-  sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
-
-# 4. Kur
-sudo apt-get update
-sudo apt-get install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-```
-
-## 3. PPA ve Harici Repolar
-
-**Prensip:** "Mümkün olan en az harici repo."
-
-Google'da bulduğunuz rastgele PPA'leri eklemeyin. Sadece üreticinin (Vendor) resmi dokümanındaki repoları kullanın (Örn: Postgres.org, Redis.io, Nginx.org).
-
-## 4. Snap ve Flatpak
-
-Sunucularda (Server Environment) **kullanılması önerilmez**.
-
-- **Neden?**: Snap arka planda sanal loop cihazları (mount points) oluşturur. `df -h` çıktısını kirletir ve bazen disk yönetimi sorunlarına yol açar.
-- **İstisna**: Sadece başka alternatifi yoksa (Örn: Bazı durumlarda Certbot) kullanılabilir ama `apt` veya `docker` her zaman önceliklidir.
-
-## 5. Otomatik Servis Yenileme (Needrestart) 🔄
-
-Linux'ta bir paket güncellendiğinde (örneğin `openssl`), bu kütüphaneyi kullanan servisler (Nginx, SSH vb.) otomatik olarak **YENİLENMEZ**. Eski (açıklı) versiyonu RAM'de kullanmaya devam ederler.
-
-Bunu çözmek için `needrestart` aracı kullanılır.
-
-### Kurulum
+**Dene** bu sayfada sanal bir Ubuntu 24.04 yönetici konsolu açar. Paket listesi ve sürümler örnektir. Gerçek sunucuda önce yedek, kurtarma yolu ve bakım penceresini doğrulayın. Aşağıdaki yönetim komutlarını yetkili hesapla çalıştırın.
 
 ```bash
 sudo apt update
-sudo apt install needrestart -y
+apt list --upgradable
+sudo apt upgrade
+sudo apt autoremove --purge
+sudo apt clean
 ```
 
-### Konfigürasyon (Otomasyon İçin)
+`update` dizini yeniler. `upgrade` ve `autoremove` onayından önce planı okuyun. Otomatik kurulmuş bir bağımlılığı hâlâ kullanıyorsanız kaldırmayı iptal edin ve gerekirse `sudo apt-mark manual PAKET` ile işaretleyin. `--purge` paket ayarlarını da silebilir. `clean` indirilen paket arşivlerini temizler.
 
-Varsayılan olarak `needrestart` interaktif çalışır ve size soru sorar. Bu durum `apt upgrade` scriptlerinin takılmasına neden olabilir.
+### Geçici sürüm sabitleme
 
-Otomatik yeniden başlatma modunu açmak için:
-
-**Dosya:** `/etc/needrestart/needrestart.conf`
-
-```perl
-# 'i' (interactive) yerine 'a' (auto) yapın
-$nrconf{restart} = 'a';
-```
-
-Veya tek komutla ayar:
+Aşağıdaki örneği **Dene** içinde `tree` paketiyle deneyin. Gerçek bir istisna için bitiş tarihi belirleyin. Sabitlenen paketin güvenlik yamaları da gecikebilir.
 
 ```bash
-sudo sed -i "s/#\$nrconf{restart} = 'i';/\$nrconf{restart} = 'a';/" /etc/needrestart/needrestart.conf
+sudo apt install tree
+sudo apt-mark hold tree
+apt-mark showhold
+sudo apt-mark unhold tree
+apt-mark showhold
 ```
 
-Artık güncellemelerden sonra servisler otomatik olarak yeniden başlayacak ve güvenlik yamaları anında aktif olacaktır.
+İlk listede `tree` görünmeli, ikinci listeden kalkmalıdır. `unhold` tek başına güncelleme kurmaz.
+
+## 2. Docker Kurulumu (Resmi Yöntem)
+
+Bu örnek temiz bir Ubuntu sunucusu içindir. Mevcut bir Docker veya containerd kurulumu varsa önce çalışan iş yüklerini ve veri taşıma planını inceleyin. [Ubuntu için Docker belgelerindeki](https://docs.docker.com/engine/install/ubuntu/) çakışan paketleri kontrol edin. Debian için [Debian deposunu](https://docs.docker.com/engine/install/debian/) kullanın.
+
+### Kurulum ve kontrol
+
+Depo, imza anahtarı ve kurulum adımları [Docker kurulum rehberinde](docker.md) yer alıyor. Dene oturumları sayfalar arasında paylaşılmaz. Bu sayfada kurulum öncesi sonucu görün ve kurulum rehberinde aynı kontrolleri tekrarlayın.
+
+```bash
+command -v docker
+sudo docker version
+docker compose version
+```
+
+İlk komut istemcinin yolunu verir. İstemci var ama sunucu bilgisi yoksa daemon durumunu ve soket yetkisini inceleyin. Son komut Compose eklentisini kontrol eder.
+
+## 3. Haricî paket depoları
+
+Önce dağıtımın paketlerini inceleyin. Haricî depo gerekiyorsa dağıtım, sürüm ve mimari desteğini üreticiden doğrulayın. İmza anahtarını yalnız o depoya bağlayın.
+
+## 4. Snap ve Flatpak
+
+Aynı yazılımın birden fazla kurulumunu yönetmek güncelleme takibini zorlaştırır. Kurulumu değiştirmeden önce hangi paketin çalıştığını, verinin nerede tutulduğunu ve güncelleme sorumluluğunu belirleyin. Snap paketlerinin salt okunur bağlama noktaları tek başına disk doluluğu belirtisi değildir.
+
+## 5. Güncelleme sonrası servis kontrolü
+
+Bir kütüphane güncellendiğinde çalışan süreç eski kopyayı kullanmaya devam edebilir. Paket kurulum betikleri de servisleri yeniden başlatabilir. Güncelleme zamanını buna göre seçin.
+
+- **Ubuntu 24.04 Server** imajlarında APT'nin çağırdığı `needrestart` varsayılan olarak etkilenen servisleri doğrudan yeniden başlatır. İstisnalar ve yerel ayarlar sonucu değiştirebilir. [Ubuntu 24.04 davranış değişikliği](https://discourse.ubuntu.com/t/needrestart-changes-in-ubuntu-24-04-service-restarts/44671)
+- **Ubuntu 22.04 ve Debian 12** üzerinde kurulu paketi, yerel ayarları ve APT çağrı biçimini kontrol edin. Etkileşimli oturum ile otomatik güncelleme farklı davranabilir. Tüm sunucularda otomatik modu zorlamayın.
+
+```bash
+dpkg -s needrestart
+sudo needrestart -r l
+```
+
+Paket eksikse ilk sorgu hata verir ve listeleme komutu bulunamaz. Kurup tekrar denetleyin.
+
+```bash
+sudo apt install needrestart
+dpkg -s needrestart
+```
+
+Dene oturumu, eksik paketi göstermek için `needrestart` kurulu olmadan başlar. Kurulumdan sonra [listeleme modunu](https://manpages.debian.org/bookworm/needrestart/needrestart.1.en.html) deneyin.
+
+```bash
+sudo needrestart -r l
+systemctl --failed
+```
+
+İlk komut servisleri yeniden başlatmaz. Örnek makinede bekleyen servis yoktur. Gerçek sunucuda yeniden başlatılması gereken servisleri ve çekirdek uyarısını ayrı değerlendirin. Başarısız birim varsa yeni güncellemeyi durdurun, günlükleri ve uygulama sağlık yanıtını kontrol edin. Gerekirse test edilmiş yedeğe dönün. [Servis kesintisi prosedürü](../runbooks/service-down.md)

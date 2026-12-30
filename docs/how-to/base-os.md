@@ -1,585 +1,225 @@
 # İlk bağlantı ve temel sistem { #temel-os-kurulumu }
 
-Yeni Ubuntu veya Debian sunucuna [SSH ile bağlan](#1-ilk-baglant-ssh), sistemi güncelle ve günlük yönetim için bir sudo hesabı hazırla.
+Yeni bir Ubuntu veya Debian sunucusunda önce doğru makineye bağlandığınızı doğrulayın. Ardından güncellemeleri, kişisel yönetici hesabını ve saat eşitlemesini hazırlayın. **Dene** oturumu bir Ubuntu 24.04 yönetim konsoludur. Örnek adresleri, makine adlarını ve sürümleri kendi envanterinizle değiştirin.
 
-:::note[Bağlanmadan önce]
-Sunucunun IP adresini ve başlangıç hesabını sağlayıcı panelinden kontrol et. Ağ veya SSH ayarlarını değiştirirken kurtarma konsoluna erişebildiğinden emin ol.
-:::
+## 1. İlk bağlantı (SSH) { #1-ilk-baglant-ssh }
 
----
-
-## 0. Day-0 Host Baseline Politikası
-
-Production host için önerilen varsayılan politika:
-
-| Konu | Önerilen Değer | Neden? |
-| :--- | :------------- | :----- |
-| **Hostname** | `prod-api-01` gibi anlamlı isim | Log, monitoring ve inventory tarafında host'u anında tanımak için |
-| **Timezone** | `UTC` | Log korelasyonu, incident analizi ve multi-region tutarlılığı için |
-| **Locale** | `C.UTF-8` veya `en_US.UTF-8` | Script ve CLI çıktılarının öngörülebilir olması için |
-| **İlk Patch** | `apt update && apt full-upgrade -y` | Host'u ilk dakikadan güncel güvenlik seviyesine çekmek için |
-| **Admin Erişimi** | Dedicated non-root sudo user | Root yerine daha izlenebilir ve kontrollü yönetim için |
-
-Kısa karar özeti:
-
-- Host timezone ile uygulama timezone aynı olmak zorunda değildir.
-- Çoğu production host'ta **host = UTC**, uygulama veya UI = yerel saat yaklaşımı daha doğrudur.
-- Tek kişi yönetiyor olsanız bile gündelik işi `root` ile yapmayın.
-
----
-
-## 1. İlk Bağlantı (SSH)
-
-Sağlayıcının verdiği kullanıcı adını ve sunucunun IP adresini aşağıdaki komuta yaz. Başlangıç hesabı bir sudo kullanıcısıysa yetki gerektiren komutları `sudo` ile çalıştır.
+İlk komutu kendi bilgisayarınızda çalıştırın. Sağlayıcının verdiği başlangıç hesabını kullanın. Sunucunun anahtar parmak izini sağlayıcı konsolu gibi bağımsız bir kanaldan doğrulayın. Beklenmeyen değişiklikte bağlantıyı durdurun.
 
 ```bash
 ssh KULLANICI@SUNUCU_IP
 ```
 
-Özel bir SSH portu kullanıyorsan `-p PORT`, farklı bir anahtar dosyası kullanıyorsan `-i ANAHTAR_DOSYASI` seçeneğini ekle.
-
-İlk bağlantıdan sonra şu sırayı izle.
-
-1. sistemi patchlemek,
-2. dedicated sudo user açmak,
-3. SSH erişimini o kullanıcıya taşımak,
-4. root SSH erişimini kapatmaktır.
-
-> Güvenlik notu: Root ile SSH bağlantısını mümkün olan en kısa sürede bırakın. Root, sürekli kullanılan admin hesabı değil, emergency erişim hesabı olmalıdır.
-
----
-
-## 2. İlk Update / Upgrade ve Patch Window
-
-Yeni kurulmuş image "temiz" olabilir ama "güncel" olmak zorunda değildir. İlk login sonrası patch baseline oluşturmak gerekir.
-
-### Neden hemen update/upgrade?
-
-- Kernel, OpenSSH ve libc gibi kritik paketler geride kalmasın diye
-- Daha sonra kuracağınız Docker, Nginx veya agent'lar eski paket tabanına oturmasın diye
-- Host drift'i ilk günden başlamasın diye
-
-### Önerilen sıra
+Özel port için `-p PORT`, farklı kimlik dosyası için `-i ANAHTAR_DOSYASI` kullanın. Dene karşılama metnini gösterir. Gerçek SSH bağlantısı açmaz.
 
 ```bash
-# Paket listesini güncelle
-apt update
-
-# Tam yükseltme (kernel ve dependency değişimleri dahil)
-apt full-upgrade -y
-
-# Gereksiz paketleri temizle
-apt autoremove -y
-apt autoclean
-```
-
-### `upgrade` yerine neden `full-upgrade`?
-
-- `apt upgrade` daha konservatif davranır
-- `apt full-upgrade` yeni dependency, kernel ve paket değişimlerini de uygular
-
-Fresh host için pratikte en doğru başlangıç çoğu zaman:
-
-```bash
-apt update && apt full-upgrade -y
-```
-
-### Reboot gerekli mi?
-
-İlk patch sonrası reboot gerekip gerekmediğini görünür hale getirin:
-
-```bash
-test -f /var/run/reboot-required && cat /var/run/reboot-required || echo "reboot not required"
+whoami
+hostnamectl --static
+cat /etc/os-release
 uname -r
+ip -br a
 ```
 
-`needrestart` daha detaylı çıktı verir:
+Hesap, adres veya dağıtım beklediğinizden farklıysa devam etmeyin. Erişim ayarlarını değiştirirken ilk oturumu ve sağlayıcının kurtarma konsolunu açık tutun.
+
+## 2. İlk güncelleme
+
+Önce geri yüklenebilir bir yedek ve bakım penceresi hazırlayın. APT dizinini yenilemek kurulu paketleri değiştirmez. [Paket yönetimi](package-management.md) rehberindeki planı inceleyin. Ubuntu 24.04'te APT'nin çağırdığı `needrestart` etkilenen servisleri otomatik olarak yeniden başlatabilir.
 
 ```bash
-sudo apt install -y needrestart
-sudo needrestart -r l
-```
-
-### Verify
-
-```bash
+sudo apt update
 apt list --upgradable
+sudo apt upgrade
+```
+
+`apt upgrade` kurulu paketleri kaldırmadan yükseltir. `full-upgrade` gerekirse paket kaldırabilir. Planı incelemeden otomatik onay vermeyin. Bekleyen paketlerin nedenini araştırın.
+
+```bash
+sudo apt install needrestart
+sudo needrestart -r l
 test -f /var/run/reboot-required && cat /var/run/reboot-required || echo "reboot not required"
+systemctl --failed
 ```
 
-Beklenen:
+`-r l` yalnız listeleme yapar. Yeniden başlatma işareti her dağıtımda üretilmez. Çekirdek sürümünü ve servisleri ayrıca kontrol edin. Başarısız servis varsa [servis kesintisi prosedürüne](../runbooks/service-down.md) geçin.
 
-- Kritik paketlerin büyük kısmı güncellenmiş olmalı
-- `apt list --upgradable` çıktısı boş veya minimal olmalı
-- Reboot gerekiyorsa operasyon notuna işlenmeli
+## 3. Kişisel yönetici hesabı
 
----
-
-## 3. Dedicated Non-Root Sudo User Oluşturma
-
-Production host'ta gündelik yönetim `root` ile yapılmaz. Bunun yerine:
-
-- insan kullanıcılar için named admin user,
-- otomasyon için ayrı deploy/service user,
-- root için ise break-glass erişim
-
-kullanılır.
-
-### Neden root değil?
-
-- `sudo` log'ları üzerinden kimin ne yaptığı daha net izlenir
-- Yanlış komutun blast radius'u azalır
-- `PermitRootLogin no` uygulamak kolaylaşır
-- İnsan ve servis erişimini ayırabilirsiniz
-
-Minimum kabul edilebilir model:
-
-- `deployer` veya `opsadmin` gibi bir non-root sudo user
-- SSH key ile giriş
-- Root SSH kapalı
-
-### Kullanıcı oluşturma
+`aliops` insan yöneticidir. Otomasyon için [ayrı ve kısıtlı bir hesap](cicd-deploy.md) kullanın. Gerçek `adduser` etkileşimlidir. Dene parola toplamaz.
 
 ```bash
-# Yeni kullanıcı oluştur
-adduser deployer
-
-# Sudo grubuna ekle
-usermod -aG sudo deployer
-
-# Kullanıcıyı kontrol et
-id deployer
-groups deployer
+sudo adduser aliops
+sudo usermod -aG sudo aliops
+id aliops
+groups aliops
+sudo mkdir -p /home/aliops/.ssh
+sudo chmod 700 /home/aliops/.ssh
+sudo touch /home/aliops/.ssh/authorized_keys
+sudo chmod 600 /home/aliops/.ssh/authorized_keys
+sudo chown -R aliops:aliops /home/aliops/.ssh
+sudo nano /home/aliops/.ssh/authorized_keys
 ```
 
-### SSH Key Kopyalama
+Yalnız bu kişiye ait doğrulanmış **açık anahtarı** yeni satıra yapıştırın. Root hesabının tüm anahtarlarını kopyalamayın. Dene içinde yalnızca şu geçersiz örnek anahtarı kullanın.
 
-Anahtar root hesabına tanımlıysa aşağıdaki komutları kullan. Başka bir hesapla bağlandıysan yeni yönetici için yetkilendireceğin public key'i `/home/deployer/.ssh/authorized_keys` dosyasına ekle ve aynı sahiplik ve izin kontrollerini uygula.
-
-```bash
-mkdir -p /home/deployer/.ssh
-cp /root/.ssh/authorized_keys /home/deployer/.ssh/
-chown -R deployer:deployer /home/deployer/.ssh
-chmod 700 /home/deployer/.ssh
-chmod 600 /home/deployer/.ssh/authorized_keys
+```text
+ssh-ed25519 SIMULATED-PUBLIC-KEY aliops@workstation
 ```
 
-### Test
+```bash
+sudo ls -ld /home/aliops/.ssh /home/aliops/.ssh/authorized_keys
+```
+
+Dizin `700`, dosya `600` ve sahibi `aliops` olmalı. İkinci bir terminalden bağlanın. İlk komut başarısızsa sonraki komutları eski oturumda çalıştırıp sonucu yeni hesap için kanıt saymayın.
 
 ```bash
-# Yeni terminalde test et
-ssh deployer@SUNUCU_IP
+ssh aliops@SUNUCU_IP
+whoami
 sudo whoami
+sudo -l
 ```
 
-Beklenen:
+Sırasıyla `aliops` ve `root` görmelisiniz. Dene aynı sayfada kullanıcı değiştirir. `exit` ile önceki sanal oturuma dönebilirsiniz.
 
-- `ssh deployer@SUNUCU_IP` çalışmalı
-- `sudo whoami` -> `root`
+## 4. SSH erişimini sınırlandırın
 
-### Verify Matrix
-
-| Kontrol | Komut | Beklenen Sonuç |
-| :------ | :---- | :------------- |
-| Kullanıcı var mı | `id deployer` | UID, GID ve grup bilgileri görünmeli |
-| Sudo yetkisi var mı | `sudo -l -U deployer` | Beklenen sudo policy görünmeli |
-| Grup üyeliği | `getent group sudo` | `deployer` sudo grubunda görünmeli |
-| SSH key izinleri | `sudo ls -ld /home/deployer/.ssh /home/deployer/.ssh/authorized_keys` | `.ssh` 700, `authorized_keys` 600 olmalı |
-| Root dışı giriş testi | `ssh deployer@SUNUCU_IP` | Beklenen auth yöntemiyle giriş sağlanmalı |
-
-Detaylı model ve çok kullanıcılı yapı için:
-
-- [Kullanıcı Yönetimi](user-management.md)
-
----
-
-## 4. SSH Port Değiştirme (Güvenlik)
-
-Varsayılan 22 portu yerine özel port kullanmak bot trafiğini azaltabilir; ama bu tek başına hardening değildir. Önce key auth ve root kapatma oturmalı, sonra port değişikliği düşünülmelidir.
+Önce açık anahtarla giriş ve yerel `sudo` doğrulamasını tamamlayın. [OpenSSH](https://ubuntu.com/server/docs/how-to/security/openssh-server/) ayarlarında dahil edilen dosyaların önceliğini kontrol edin. Aşağıdaki kesit Dene içindeki servis moduna aittir. Gerçekte etkin portu koruyun.
 
 ```bash
+sudo cp -n /etc/ssh/sshd_config /root/sshd_config.before
+sudo cat /root/sshd_config.before
 sudo nano /etc/ssh/sshd_config
 ```
 
-Temel ayarlar:
-
-```bash
-Port 2222
+```text
+Port 22
 PermitRootLogin no
 PasswordAuthentication no
 PermitEmptyPasswords no
 ```
 
-Test ve uygulama:
-
 ```bash
-sudo sshd -t
-sudo systemctl restart sshd
-sudo ss -tlnp | grep 2222
+sudo sshd -t && sudo systemctl reload ssh
+sudo ss -lntp
 ```
 
-Firewall'da portu açın:
+Sözdizimi denetimi giriş yetkisini sınamaz. Gerçekte `sudo sshd -T` ile etkin değerleri ve ikinci bir bağlantıyla girişi doğrulayın. Başarısızsa açık konsoldan yedek dosyayı geri yükleyin ve aynı denetimli yüklemeyi yineleyin. Port değişikliği için önce [UFW](../security/firewall.md) ve [SSH servis veya soket adımlarını](../security/ssh.md) izleyin. Eski kuralı ancak yeni bağlantı çalışınca kaldırın.
 
-```bash
-sudo ufw allow 2222/tcp
-sudo ufw delete allow 22/tcp
-```
+## 5. Makine adı, saat ve dil
 
-Yeni port ile bağlanma:
+### Makine adı
 
-```bash
-ssh -p 2222 deployer@SUNUCU_IP
-```
-
-> Dikkat: Yeni port ile bağlantıyı test etmeden eski oturumu kapatmayın.
-
----
-
-## 5. Hostname, Timezone ve Locale Politikası
-
-### Hostname
-
-Hostname sadece kozmetik değildir. Aşağıdaki yerlerde kritik hale gelir:
-
-- monitoring dashboard
-- log aramaları
-- backup raporları
-- incident timeline'ları
-- CMDB / inventory kayıtları
-
-Önerilen pattern:
-
-```text
-<environment>-<role>-<index>
-```
-
-Örnekler:
-
-- `prod-api-01`
-- `prod-db-01`
-- `staging-web-02`
-
-```bash
-sudo hostnamectl set-hostname prod-api-01
-hostnamectl
-sudo nano /etc/hosts
-```
-
-`/etc/hosts` örneği:
-
-```text
-127.0.0.1 localhost
-127.0.1.1 prod-api-01
-
-# Sunucu IP'si
-YOUR_SERVER_IP prod-api-01
-```
-
-Kontrol:
+Envanterdeki adı kullanın. Aşağıdaki örnekte `web-01` adı `prod-api-01` olarak değişir. Cloud-init tarafından yönetilen dosyalarda kalıcı değişikliği kaynağında yapın.
 
 ```bash
 hostnamectl --static
-hostname -f
+sudo hostnamectl set-hostname prod-api-01
+sudo nano /etc/hosts
+```
+
+Dene içinde `127.0.1.1` satırındaki eski adı değiştirin. Diğer satırları koruyun.
+
+```text
+127.0.1.1 prod-api-01
+```
+
+```bash
+hostnamectl
+hostnamectl --static
 getent hosts "$(hostname)"
 ```
 
-### Timezone Politikası: Host için UTC önerilir
+Son komut eşleşme bulamazsa dosyayı ve ad çözümlemeyi kontrol edin. Sorun sürerse eski makine adını ve eşlemesini birlikte geri alın.
 
-Burada en doğru varsayılan çoğu zaman:
+### Saat dilimi ve eşitleme
 
-```text
-Timezone = UTC
-```
-
-### Neden UTC?
-
-- Farklı bölge ve servis loglarını hizalamak kolay olur
-- Yaz saati / kış saati geçişleri sorun çıkarmaz
-- DB, cron, alert ve queue timestamp'leri daha az sürpriz üretir
-- Incident anında "hangi yerel saat?" tartışması olmaz
-
-### Ne zaman local timezone kullanılabilir?
-
-Sadece şu gibi net bir gereksinim varsa:
-
-- compliance raporu lokal saat istiyorsa
-- tüm operasyon ekibi tek timezone ile çalışıyorsa
-- legacy uygulama host saatine sıkı bağımlıysa
-
-Ama varsayılan öneri yine de:
-
-- host = `UTC`
-- uygulama veya UI = ihtiyaca göre `Europe/Istanbul`
+Sunucuda UTC kullanmak farklı bölgelerden gelen günlükleri karşılaştırmayı kolaylaştırır. Yerel saati uygulama veya arayüz katmanında gösterebilirsiniz.
 
 ```bash
 timedatectl
 sudo timedatectl set-timezone UTC
 sudo timedatectl set-ntp true
 timedatectl status
-```
-
-Kesin doğrulama:
-
-```bash
 timedatectl show --property=Timezone --value
 timedatectl show --property=NTPSynchronized --value
 date -u
 ```
 
-### Chrony ile Güvenli Zaman Senkronizasyonu (NTS) { #chrony }
+Saat diliminin `UTC` olması eşitleme yapıldığını göstermez. İlk eşitleme zaman alabilir. `NTPSynchronized` değeri `yes` olana kadar kaynakları ve ağ erişimini kontrol edin.
 
-Varsayılan `systemd-timesyncd` yalnızca temel SNTP istemcisidir. Production sunucularda log korelasyonu, TLS sertifika geçerliliği, TOTP 2FA ve [auditd](../security/auditd.md) zaman damgaları için **NTS (Network Time Security)** destekli `chrony` önerilir:
+### Chrony ile kaynak doğrulaması { #chrony }
+
+Kimliği doğrulanmış zaman kaynağı gerekiyorsa [Chrony ve NTS](https://ubuntu.com/server/docs/how-to/networking/chrony-client/) seçeneklerini değerlendirin. Aynı anda iki zaman istemcisi çalıştırmayın. Gerçekte etkin kaynakları, `confdir` ayarını ve mevcut hizmeti kontrol edin. Paket değişimi önceki istemciyi kaldırabilir.
 
 ```bash
-sudo apt-get update
-sudo apt-get install -y chrony
-
-sudo install -d -m 755 /etc/chrony/conf.d
-cat <<'EOF' | sudo tee /etc/chrony/conf.d/nts.conf > /dev/null
-# TLS kimlik doğrulamalı (NTS) zaman sunucuları
-server time.cloudflare.com iburst nts
-server nts.netnod.se iburst nts
-EOF
-
-sudo systemctl enable --now chrony
-sudo systemctl restart chrony
+sudo apt install chrony
+systemctl is-active chrony
+chronyc sources -v
+chronyc authdata
+sudo nano /etc/chrony/conf.d/nts.conf
 ```
 
-Doğrulama:
+Dene yalnızca boş dosyayı ve aşağıdaki örnek kaynağı tanır. Gerçek kaynak seçimi ağ erişimi, sertifika denetimi ve diğer kaynaklara bağlıdır.
+
+```text
+server time.cloudflare.com iburst nts
+```
+
+Kaydetmek mevcut daemon ayarını değiştirmez. Önce `chronyc authdata` ile eski duruma bakın, ardından yükleyin.
 
 ```bash
+sudo systemctl restart chrony
 chronyc tracking
 chronyc sources -v
 chronyc authdata
 ```
 
-Beklenen sonuç: `chronyc tracking` çıktısında `Leap status : Normal`, `chronyc authdata` çıktısında NTS kaynakları için `NTS` modu ve geçerli anahtar sayısı (`KeyLen` > 0) görünmelidir.
+[Chronyc kılavuzuna](https://chrony-project.org/doc/4.5/chronyc.html) göre seçilen kaynağı `^*` ile bulun ve **aynı** kaynağın kimlik doğrulama modunu kontrol edin. Yalnızca listede `NTS` görünmesi yeterli değildir. Dene eşitleme sonrası örnek ölçümleri gösterir. Başarısızlıkta eski kaynak dosyasını geri yükleyip servisi ve seçili kaynağı tekrar denetleyin.
 
-### Locale Politikası: `C.UTF-8` veya `en_US.UTF-8`
-
-Locale; tarih biçimi, ay adları, karakter seti ve bazı komut çıktılarını etkiler.
-
-Server tarafında tavsiye:
-
-- minimal ve öngörülebilir ortam için `C.UTF-8`
-- daha klasik GNU/Linux ortamı için `en_US.UTF-8`
-
-`tr_TR.UTF-8` kullanmak teknik olarak yanlış değildir; ama bazı script'lerde:
-
-- localized hata mesajları,
-- tarih / ay isimleri,
-- büyük-küçük harf davranışları
-
-parse sorunlarına yol açabilir.
-
-En güvenli varsayılan:
+### Dil ve karakter kümesi
 
 ```bash
-sudo update-locale LANG=C.UTF-8 LC_ALL=C.UTF-8
-```
-
-English locale istenirse:
-
-```bash
-sudo locale-gen en_US.UTF-8
-sudo update-locale LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
-```
-
-Kontrol:
-
-```bash
+sudo update-locale LANG=C.UTF-8
 cat /etc/default/locale
+localectl status
 locale
-localectl status 2>/dev/null || true
 ```
 
-### Verify Matrix
+`locale` açık oturumun değerlerini gösterir. Yeni varsayılanı sonraki oturumda kontrol edin. `LC_ALL` tüm kategorileri geçersiz kıldığı için yalnız gerektiğinde komut bazında kullanın.
 
-| Ayar | Komut | Beklenen Sonuç |
-| :--- | :---- | :------------- |
-| Hostname | `hostnamectl --static` | Beklenen host adı dönmeli |
-| FQDN / çözümleme | `hostname -f` | Hata vermemeli, host çözülebilmeli |
-| Timezone | `timedatectl show --property=Timezone --value` | Varsayılan olarak `UTC` dönmeli |
-| NTP sync | `timedatectl show --property=NTPSynchronized --value` | `yes` veya `true` dönmeli |
-| Chrony / NTS | `chronyc tracking && chronyc authdata` | `Leap status : Normal` ve `NTS` aktif görünmeli |
-| Locale | `locale` | `LANG=C.UTF-8` veya beklenen locale görünmeli |
-
----
-
-## 6. Temel Araçlar Kurulumu 🧰
+## 6. Temel araçlar ve kaynaklar
 
 ```bash
-sudo apt install -y \
-  curl \
-  wget \
-  git \
-  htop \
-  btop \
-  jq \
-  dialog \
-  net-tools \
-  vim \
-  nano \
-  unzip \
-  zip \
-  tree \
-  ncdu \
-  tmux \
-  screen
-```
-
-### Araçların Kullanım Alanları
-
-| Araç | Kullanım |
-| :--- | :------- |
-| `curl`, `wget` | Dosya indirme, API testleri |
-| `git` | Kod ve config yönetimi |
-| `htop`, `btop` | Sistem kaynak izleme |
-| `jq` | JSON parse etme |
-| `dialog` | Terminal UI scriptleri |
-| `net-tools` | Eski ama faydalı network komutları |
-| `vim`, `nano` | Metin editörleri |
-| `tree` | Dizin yapısını görselleştirme |
-| `ncdu` | Disk kullanımı analizi |
-| `tmux`, `screen` | Terminal multiplexer |
-
----
-
-## 7. Düşük Kaynaklı Sistemler İçin Optimizasyon 🐌
-
-### A. Swappiness Ayarı
-
-```bash
-cat /proc/sys/vm/swappiness
-echo "vm.swappiness=10" | sudo tee -a /etc/sysctl.conf
-sudo sysctl -p
-```
-
-### B. Gereksiz Servisleri Devre Dışı Bırakma
-
-```bash
-systemctl list-unit-files --state=enabled
-sudo systemctl disable --now bluetooth.service
-sudo systemctl disable --now cups.service
-sudo systemctl disable --now avahi-daemon.service
-```
-
-### C. Minimal Kernel Parametreleri
-
-`/etc/sysctl.conf` dosyasına ekleyin:
-
-```bash
-vm.vfs_cache_pressure=50
-vm.dirty_ratio=10
-vm.dirty_background_ratio=5
-net.core.rmem_max=8388608
-net.core.wmem_max=8388608
-```
-
-Uygula:
-
-```bash
-sudo sysctl -p
-```
-
-### D. Hafif Alternatifler
-
-| Standart | Hafif Alternatif |
-| :------- | :--------------- |
-| `htop` | `btop` |
-| `systemd-journald` | Log boyutunu sınırla |
-| `snapd` | Kaldır (gereksizse) |
-
-İsteğe bağlı:
-
-```bash
-sudo apt purge snapd -y
-sudo apt autoremove -y
-```
-
-`journald` sınırı:
-
-```ini
-[Journal]
-SystemMaxUse=100M
-SystemMaxFileSize=10M
-```
-
-```bash
-sudo systemctl restart systemd-journald
-```
-
----
-
-## 8. Otomatik Güvenlik Güncellemeleri
-
-```bash
-sudo apt install unattended-upgrades -y
-sudo dpkg-reconfigure --priority=low unattended-upgrades
-sudo nano /etc/apt/apt.conf.d/50unattended-upgrades
-```
-
-Önerilen ayarlar:
-
-```text
-Unattended-Upgrade::Allowed-Origins {
-    "${distro_id}:${distro_codename}-security";
-    "${distro_id}ESMApps:${distro_codename}-apps-security";
-};
-
-Unattended-Upgrade::AutoFixInterruptedDpkg "true";
-Unattended-Upgrade::MinimalSteps "true";
-Unattended-Upgrade::Remove-Unused-Dependencies "true";
-Unattended-Upgrade::Automatic-Reboot "false";
-```
-
----
-
-## 9. Sistem Bilgilerini Görüntüleme
-
-```bash
+sudo apt install curl git jq htop nano tree
+command -v htop
 lsb_release -a
-uname -r
 lscpu
 free -h
 df -h
 uptime
-top
-htop
+top -b -n 1 | head -n 20
 ```
 
----
+Gerçek terminalde `htop` etkileşimlidir. Dene tek ölçüm için `top` özetini verir. Yükü işlemci sayısıyla, bellek kullanımını `available` ile ve disk kullanımını bağlama noktalarıyla karşılaştırın.
 
-## 10. Doğrulama Checklist ✅
+## 7. Kaynakları sınırlı sunucular
 
-Kurulumu tamamladıktan sonra kontrol edin:
+```bash
+cat /proc/sys/vm/swappiness
+systemctl list-unit-files --state=enabled
+journalctl --disk-usage
+```
 
-- [ ] Sistem güncel (`apt update && apt full-upgrade`)
-- [ ] Sudo yetkili kullanıcı oluşturuldu (`deployer`)
-- [ ] SSH key ile bağlanılabiliyor
-- [ ] SSH portu değiştirildi veya bilinçli olarak varsayılan bırakıldı
-- [ ] Root SSH girişi kapatıldı (`PermitRootLogin no`)
-- [ ] Hostname ayarlandı (`hostnamectl`)
-- [ ] Timezone politikası uygulandı (`UTC` önerilir)
-- [ ] Locale politikası uygulandı (`C.UTF-8` veya `en_US.UTF-8`)
-- [ ] Temel araçlar kuruldu (`htop`, `git`, `curl`)
-- [ ] Otomatik güvenlik güncellemeleri aktif
-- [ ] Firewall yapılandırıldı (UFW)
+Ölçüm yapmadan çekirdek parametrelerini veya servisleri değiştirmeyin. Gerekiyorsa [swap](swap.md), [servis temizliği](../security/services.md) ve [çekirdek ayarları](../security/sysctl.md) rehberlerinden ilgili adımı seçin.
 
----
+## 8. Güncellemeler ve teslim kontrolü
 
-## Sonraki Adımlar
+[Otomatik güvenlik güncellemelerinde](../security/updates.md) paket kaynaklarını ve günlük sıklığı doğrulayın. Üretim öncesi [ilk kurulum kontrol listesini](../checklists/server-first-setup.md) tamamlayın.
 
-1. [Kullanıcı Yönetimi](user-management.md)
-2. [Cloud-Init ve First-Boot Provisioning](cloud-init.md)
-3. [Güvenlik - SSH Hardening](../security/ssh.md)
-4. [Güvenlik - Firewall](../security/firewall.md)
-5. [Docker Kurulumu](docker.md)
+```bash
+apt list --upgradable
+systemctl --failed
+sudo ss -lntp
+```
 
----
-
-## Referanslar
-
-- [Ubuntu Server Guide](https://ubuntu.com/server/docs)
-- [Debian Administrator's Handbook](https://debian-handbook.info/)
-- [SSH Hardening Guide](https://www.ssh.com/academy/ssh/sshd_config)
+Açıklanamayan bekleyen güncelleme, başarısız birim veya beklenmeyen dinleyici varsa yeni uygulama kurmadan önce nedenini araştırın.

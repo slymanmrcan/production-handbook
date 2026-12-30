@@ -1,43 +1,55 @@
 # AI Denetim Kapıları (Audit Gates) 🛡️
 
-AI ile üretilen kod, `Dockerfile`, `docker-compose.yml`, Nginx konfigürasyonu, CI/CD workflow'u veya bash script **doğrudan production'a gönderilmez**. Bu belge, AI çıktılarının canlıya geçmeden önce geçmesi gereken zorunlu **İnsan + Otomasyon Denetim Kapılarını** tanımlar.
+AI ile üretilen uygulama kodunu, altyapı ayarlarını ve betikleri yayına almadan önce otomatik kontrolleri çalıştırın. Sonuçları değişikliği inceleyen kişiyle birlikte değerlendirin.
 
 ---
 
-## Kapı 1 — Güvenlik ve Exposure Denetimi (Blocker)
+## Kapı 1 — Güvenlik ve dış erişim
 
-Aşağıdaki maddelerden **herhangi biri** başarısızsa PR / deploy reddedilir:
+Bir kontrol başarısızsa birleştirmeyi ve yayını durdurun. Gerçek ortamda yayındaki dosyalar, profiller ve değişkenlerle `docker compose config --quiet` çalıştırın. Ardından [birleştirilmiş yapılandırmadan](https://docs.docker.com/reference/cli/docker/compose/config/) yalnızca gerekli alanları seçin. Ham çıktıyı günlüklere kaydetmeyin.
 
 | Kontrol | Ne Aranır? | Doğrulama Komutu |
 | :--- | :--- | :--- |
-| **Secret Sızıntısı** | Kodda, compose'da, Dockerfile `ENV`/`ARG` içinde veya git geçmişinde şifre/token olmamalı. | `rg -n -i '(password\|secret\|api_key\|private_key\|bearer)' .` |
-| **Port / UFW Bypass** | `docker-compose.yml` içinde `0.0.0.0` veya çıplak `PORT:PORT` (edge 80/443 hariç) olmamalı. | `rg -n 'ports:' -A 5 docker-compose*.yml` |
-| **Root & Privilege** | `Dockerfile` içinde `USER` non-root olmalı; `privileged: true` veya `network_mode: host` olmamalı. | `rg -n 'USER \|privileged\|network_mode' Dockerfile docker-compose*.yml` |
-| **Güvenlik Duvarı & SSH** | Script veya config değişikliği UFW'yi kapatmamalı, `PermitRootLogin yes` veya `PasswordAuthentication yes` açmamalı. | `sshd -t && ufw status verbose` |
-| **Güvenilmeyen İndirme** | Script içinde `curl ... \| sh` veya checksum'sız binary indirme olmamalı. | `rg -n 'curl.*\|\s*(ba)?sh\|wget.*\|\s*(ba)?sh' .` |
+| **Gizli bilgiler** | Kod, imaj katmanları, derleme girdileri ve Git geçmişini inceleyin. Ham değerleri çıktıya yazdırmayın. | `gitleaks git --staged --redact` ve `gitleaks git --redact` |
+| **Portlar** | Dışarıya yalnız giriş proxy'sinin 80 ve 443 portları açılabilir. İç servisleri özel ağda tutun. Gerekiyorsa yalnız `127.0.0.1` üzerinden yayımlayın. | `docker compose config --format json \| jq '.services \| map_values(.ports)'` |
+| **Çalışma yetkisi** | Son imajda ve çalışan konteynerde kullanıcıyı doğrulayın. Root, `privileged: true` ve `network_mode: host` kullanmayın. | `docker compose config --format json \| jq '.services \| map_values({user,privileged,network_mode})'` ve `docker inspect -f '{{.Config.User}}' <container>` |
+| **Güvenlik duvarı ve SSH** | SSH sözdizimini ve etkin değerleri ayrı kontrol edin. Yönetim erişimi kısıtlı olmalı. | `sudo sshd -t && sudo sshd -T` ve `sudo ufw status verbose` |
+| **İndirilen dosyalar** | Uzak içeriği doğrudan kabuğa aktarmayın. Kaynak ve imzayı doğrulayın. Arama yalnızca inceleme başlangıcıdır. | `rg -l '(curl\|wget).*\x7c\s*(ba)?sh' .` |
 
 ---
 
-## Kapı 2 — Konfigürasyon & Sentaks Doğrulaması (Blocker)
+### Engelleyici bulguyu deneyin
 
-AI'ın ürettiği her yapılandırma dosyası kendi doğrulayıcısından geçmelidir:
+Dene içinde yalnız Git indeksinde bir eğitim işaretçisi vardır. İki işlemi bağladığınızda ilk hata ikinci işlemi durdurmalıdır.
+
+```bash
+gitleaks git --staged --redact && docker compose config --quiet
+echo $?
+gitleaks git --redact
+```
+
+İlk komutun kodu sıfırdan farklıdır. Geçmiş taraması başarılı olsa da karar **NO-GO** kalır. [Uygulama sözleşmesindeki](app-contracts.md) gibi dosyayı düzeltin, yeniden indekse ekleyin ve aynı denetimleri tekrarlayın. Dene gerçek bir Git deposunu taramaz.
+
+## Kapı 2 — Yapılandırma ve sözdizimi
+
+Her dosyayı hedef ortamın araç sürümüyle denetleyin.
 
 | Dosya Türü | Zorunlu Doğrulama Komutu | Beklenen Sonuç |
 | :--- | :--- | :--- |
 | **Docker Compose** | `docker compose config --quiet` | Exit code `0`, uyarı/hata yok. |
-| **Nginx Config** | `nginx -t` (veya `docker exec <nginx> nginx -t`) | `syntax is ok` ve `test is successful`. |
-| **SSH Config** | `sshd -t` | Çıktısız exit code `0`. |
-| **Bash Script** | `bash -n script.sh && shellcheck script.sh` | Sentaks hatası yok; kritik shellcheck uyarısı yok. |
+| **Nginx Config** | `sudo nginx -t` (veya `docker exec <nginx> nginx -t`) | `syntax is ok` ve `test is successful`. |
+| **SSH Config** | `sudo sshd -t` | Çıktısız başarı ve çıkış kodu `0`. |
+| **Bash Script** | `bash -n script.sh && shellcheck script.sh` | Sözdizimi hatası veya kritik ShellCheck uyarısı yok. |
 | **Systemd Unit** | `systemd-analyze verify /etc/systemd/system/<unit>.service` | Kritik hata yok. |
 
 ---
 
 ## Kapı 3 — Operasyonel Dayanıklılık Denetimi (Warning / Go-No-Go)
 
-AI çoğunlukla "mutlu yol (happy path)" üretir; üretimde ayakta kalma şartlarını manuel kontrol edin:
+Normal çalışmanın yanında bağımlılık kesintisini ve geri dönüşü de sınayın.
 
 - **Idempotency (Scriptler):** Script ikinci kez çalıştırıldığında hata vermeden, mevcut config'i bozmadan tamamlanıyor mu?
-- **Rollback Planı:** Deploy veya migration bozulursa 2 dakika içinde önceki sürüme dönme yolu belli mi?
+- **Rollback Planı:** Deploy veya migration bozulursa hedeflenen kurtarma süresinde geri dönüş prova edildi mi?
 - **Kaynak & Log Sınırları:** `memory`, `cpus`, `pids_limit` ve `logging.options` (`max-size`, `max-file`) tanımlı mı?
 - **Healthcheck & Timeout:** Reverse proxy timeout'ları ve container healthcheck süreleri gerçekçi mi?
 - **Dependency Pinning:** `latest` yerine sabit imaj/paket sürümü kullanılmış mı?

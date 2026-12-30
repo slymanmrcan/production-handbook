@@ -1,6 +1,7 @@
 // Count the same rendered shell blocks and runnable rows as the guide UI.
 import { readFileSync, readdirSync } from 'node:fs';
 import { parse } from 'parse5';
+import { sections } from '../src/navigation.mjs';
 import { ubuntu } from '../src/playground/ubuntu.ts';
 import { runnableLines } from '../src/playground/inline-lines.ts';
 
@@ -19,6 +20,22 @@ const tools = new Set((
   'aide lynis oscap clamscan rkhunter gitleaks findmnt cpulimit systemd-cgtop gcc ld osqueryi mktemp ' +
   'unattended-upgrade unattended-upgrades apt-config iptables nft wg wg-quick snap getfacl setfacl chronyc sysctl dig openssl jq trivy aws oci gcloud psql redis-cli mysql certbot mount'
 ).split(' '));
+// Filter by sidebar group label, including nested groups.
+const selected = new Set(process.argv.filter(arg => arg.startsWith('--section=')).map(arg => arg.slice(10)));
+const requested = new Set(), matched = new Set();
+function collect(items, include = false) {
+  for (const item of items) {
+    if (item.items) {
+      if (selected.has(item.label)) matched.add(item.label);
+      collect(item.items,include || selected.has(item.label));
+    } else if (include && item.slug !== 'index') requested.add(item.slug);
+  }
+}
+if (selected.size) {
+  collect(sections);
+  const unknown = [...selected].filter(label => !matched.has(label));
+  if (unknown.length) throw new Error('Bölüm bulunamadı: ' + unknown.join(', '));
+}
 const missing = new Map();
 let full = 0, partial = 0, none = 0, supported = 0;
 for (const file of readdirSync('dist', { recursive: true })) {
@@ -28,6 +45,7 @@ for (const file of readdirSync('dist', { recursive: true })) {
   if (!template) continue;
   const available = new Set(JSON.parse(attr(template, 'data-commands')));
   const guide = attr(template, 'data-guide');
+  if (selected.size && !requested.delete(guide)) continue;
   if (process.argv.includes('--security') && guide !== 'security' && !guide.startsWith('security/')) continue;
   const machine = process.argv.includes('--check') ? ubuntu(guide, JSON.parse(attr(template, 'data-examples')), available, attr(template, 'data-audit-script')) : null;
   for (const figure of nodes(doc, 'figure')) {
@@ -56,6 +74,7 @@ for (const file of readdirSync('dist', { recursive: true })) {
     }
   }
 }
+if (requested.size) throw new Error('Derlenmiş rehber veya terminal eksik: ' + [...requested].join(', '));
 for (const [command,guides] of [...missing].sort(([a],[b]) => a.localeCompare(b))) {
   console.log([...guides].join(', '), '·', command);
 }

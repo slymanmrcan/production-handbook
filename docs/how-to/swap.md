@@ -1,111 +1,99 @@
-# Swap Bellek Oluşturma
+# Swap alanı oluşturma ve geri alma
 
-Swap, RAM dolduğunda sistemin disk üzerinde kullandığı "yedek bellek" alanıdır. Özellikle düşük RAM'li sunucularda (1-2GB) hayat kurtarır.
+Linux, bellek baskısı altında kullanılmayan bellek sayfalarını swap alanına taşıyabilir. Boyutu belirlerken yük altındaki bellek tüketimini, disk gecikmesini ve boş alanı ölçün. Tüm sunucular için geçerli bir RAM çarpanı yoktur.
 
-## Ne Zaman Gerekir?
-
-- **RAM < 2GB**: Mutlaka swap oluşturun.
-- **RAM 2-4GB**: Önerilir (Özellikle veritabanı çalıştırıyorsanız).
-- **RAM > 8GB**: Genellikle gerekli değil ama hibernation için kullanılabilir.
-
-## Swap Boyutu
-
-Genel kural:
-
-- RAM ≤ 2GB → Swap = RAM x 2
-- RAM > 2GB → Swap = RAM (veya biraz daha az)
-
-## Oluşturma Adımları
-
-### 1. Mevcut Swap Kontrolü
+## 1. Başlangıç durumunu kontrol edin
 
 ```bash
 free -h
-# Swap satırı 0 ise swap yok demektir
+swapon --show
+df -hT
+cat /etc/fstab
 ```
 
-### 2. Swap Dosyası Oluştur
+`free` çıktısında swap satırının **total** sütununa bakın. `used` değerinin sıfır olması swap bulunmadığı anlamına gelmez. **Dene** makinesinde başlangıçta etkin alan yoktur. Örnek, ext4 üzerinde yeni bir 2 GiB dosya kullanır.
 
-2GB swap için:
+Gerçekte `/swapfile` mevcutsa durun. Önce dosyanın kime ait olduğunu ve nasıl kullanıldığını belirleyin. [swapon kılavuzuna](https://man7.org/linux/man-pages/man8/swapon.8.html) göre boşluklu dosyalar ve bazı dosya sistemlerinde `fallocate` ile ayrılan alanlar reddedilebilir. Btrfs gibi özel gereksinimli sistemlerde dosya sistemi belgelerini izleyin.
+
+## 2. Dosyayı hazırlayın
 
 ```bash
-# 2GB'lık boş dosya oluştur (Bu işlem biraz sürebilir)
 sudo fallocate -l 2G /swapfile
-
-# Alternatif (fallocate yoksa):
-# sudo dd if=/dev/zero of=/swapfile bs=1M count=2048
-```
-
-### 3. İzinleri Ayarla
-
-Swap dosyası sadece root tarafından okunabilir olmalı (güvenlik):
-
-```bash
 sudo chmod 600 /swapfile
+stat -c '%U %G %a' /swapfile
 ```
 
-### 4. Swap Alanı Olarak İşaretle
+Sahip ve grup `root root`, izin `600` olmalı. İzinleri doğrulamadan biçimlendirmeyin.
 
 ```bash
 sudo mkswap /swapfile
-```
-
-### 5. Aktifleştir
-
-```bash
 sudo swapon /swapfile
+swapon --show
+free -h
 ```
 
-Kontrol:
+`mkswap` imzayı yazar. Yalnız `swapon` sonrasında etkin alanı görürsünüz. Dene içinde biçimlendirmeden önce etkinleştirmeyi deneyerek hata durumunu da inceleyebilirsiniz.
+
+## 3. Sonraki açılışı hazırlayın
 
 ```bash
-free -h
-# Artık Swap satırında 2GB görmelisiniz
+sudo cp -n /etc/fstab /root/fstab.before-swap
+sudo cat /root/fstab.before-swap
+grep swap /etc/fstab
 ```
 
-### 6. Kalıcı Hale Getir
-
-Sunucu yeniden başladığında swap otomatik aktif olsun:
+Güncel bir yedek olmadan ilerlemeyin. İlk denemede `grep` eşleşme bulmayabilir. Kaynak zaten tanımlıysa ikinci kez eklemeyin. Yorumlu satırı düzeltmek için `sudo nano /etc/fstab` kullanın. Yalnız kayıt yoksa aşağıdaki satırı **bir kez** ekleyin.
 
 ```bash
 echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
-```
-
-## Swappiness Ayarı (Opsiyonel)
-
-Çalışan bir swap dosyası sonraki açılışta etkinleşmeyebilir. `swapon --show` çıktısı ile `grep swap /etc/fstab` satırını karşılaştırın. Yedek aldıktan sonra yorumlu satırı düzeltin. Aynı kaynağı iki kez eklemeyin.
-
-```text
-/swapfile none swap sw 0 0
-```
-
-```bash
 sudo findmnt --verify --quiet && sudo systemctl daemon-reload
 grep '^/swapfile ' /etc/fstab
 ```
 
-Mevcut swap alanını kapatmayın. Sonraki planlı açılışta `swapon --show=NAME,TYPE,SIZE` ile dosya ve boyutu kontrol edin.
+Tek satır görünmeli. Denetim başarısızsa hatayı düzeltmeden yeniden başlatmayın. Sonraki planlı açılışta `swapon --show` ile gerçek etkinliği doğrulayın.
 
-`swappiness`, sistemin ne kadar agresif swap kullanacağını belirler (0-100).
+## 4. Swappiness değerini ölçerek değiştirin
 
-- **0**: Sadece RAM tamamen dolduğunda swap kullan.
-- **60**: Varsayılan (Biraz erken swap kullanmaya başlar).
-- **100**: Her fırsatta swap kullan (Önerilmez).
-
-Sunucular için **10** değeri idealdir:
+[Linux çekirdek belgelerinde](https://docs.kernel.org/admin-guide/sysctl/vm.html#swappiness) `vm.swappiness` aralığı 0–200'dür. Değer, swap ile dosya sistemi üzerinden sayfa geri kazanmanın göreli maliyetini etkiler. `100` eşit maliyeti temsil eder. `0` swap'ı tamamen kapatmaz.
 
 ```bash
-# Geçici (Reboot sonrası sıfırlanır)
+sysctl vm.swappiness
 sudo sysctl vm.swappiness=10
-
-# Kalıcı
-echo 'vm.swappiness=10' | sudo tee -a /etc/sysctl.conf
+cat /proc/sys/vm/swappiness
 ```
 
-## Swap Silme (İhtiyaç Kalmadıysa)
+`10` yalnız bir deneme değeridir. Gerçek yükte gecikme ve bellek baskısını karşılaştırın. Örnekte önceki değer `60` olduğu için geri dönüş aşağıdaki gibidir.
 
 ```bash
+sudo sysctl vm.swappiness=60
+sysctl vm.swappiness
+```
+
+## 5. Geri dönüş
+
+Yalnız bu denemede oluşturduğunuz dosya için uygulayın. Önce bellek baskısını ve kullanılan swap miktarını kontrol edin. RAM yetersizse durun. `swapoff` başarısız olursa dosyayı silmeyin.
+
+```bash
+free -h
+swapon --show
 sudo swapoff /swapfile
+swapon --show
+```
+
+Dosya etkin listeden kalktıktan sonra `/etc/fstab` içinden yalnız eklediğiniz satırı kaldırın. Kök dosya sistemi kaydını koruyun.
+
+```bash
+sudo nano /etc/fstab
+```
+
+```bash
+sudo findmnt --verify --quiet && sudo systemctl daemon-reload
+cat /etc/fstab
+```
+
+Denetim geçtiyse ve artık bu dosyaya başvuru yoksa silin.
+
+```bash
 sudo rm /swapfile
-# /etc/fstab'dan ilgili satırı manuel silin
+free -h
 ```

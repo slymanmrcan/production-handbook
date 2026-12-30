@@ -10,6 +10,11 @@ Linux'ta dosya ve dizin izinleri, sistemin güvenliğinin temelidir. Bu rehber, 
 
 ```bash
 ls -l dosya.txt
+```
+
+Örnek çıktıdaki boyut, kullanıcı ve tarih değişebilir. En soldaki on karakteri inceleyin.
+
+```text
 -rw-r--r-- 1 user group 1234 Jan 22 10:00 dosya.txt
 │││││││││  │ │    │     │    │            │
 │││││││││  │ │    │     │    │            └─ Dosya adı
@@ -41,8 +46,8 @@ ls -l dosya.txt
 | Sembol | İzin                 | Sayısal | Dosya                 | Dizin                     |
 | :----- | :------------------- | :------ | :-------------------- | :------------------------ |
 | `r`    | Read (Okuma)         | 4       | Dosya içeriğini okuma | Dizin içeriğini listeleme |
-| `w`    | Write (Yazma)        | 2       | Dosyayı değiştirme    | Dosya oluşturma/silme     |
-| `x`    | Execute (Çalıştırma) | 1       | Dosyayı çalıştırma    | Dizine girme (cd)         |
+| `w`    | Write (Yazma)        | 2       | Dosyayı değiştirme    | `x` ile birlikte dosya oluşturma ve silme     |
+| `x`    | Execute (Çalıştırma) | 1       | Dosyayı çalıştırma    | Dizini geçme ve adı bilinen öğeye erişme         |
 | `-`    | İzin yok             | 0       | -                     | -                         |
 
 ---
@@ -110,21 +115,18 @@ chmod u+x script.sh          # Sahibe çalıştırma izni ekle
 chmod g-w file.txt           # Gruptan yazma iznini kaldır
 chmod o-r secret.txt         # Diğerlerinden okuma iznini kaldır
 chmod a+r public.txt         # Herkese okuma izni ekle
-chmod u=rwx,g=rx,o=r file   # İzinleri ayarla (755)
-chmod +x script.sh           # Herkese çalıştırma ekle
+chmod u=rwx,g=rx,o=r file   # İzinleri ayarla (754)
+chmod a+x script.sh          # Herkese çalıştırma ekle
 ```
 
-### Recursive (Alt Dizinler Dahil)
+### Dizin ağacında izinler
+
+Tüm dosyalara tek bir çalıştırma izni vermeyin. Yalnız genel erişime açık statik dosyalardan oluşan bir test dizininde dosya ile dizini ayrı seçin. Özel dosya veya yazılabilir uygulama dizini varsa önce kapsamı daraltın.
 
 ```bash
-# Tüm dosya ve dizinlere uygula
-chmod -R 755 /var/www
-
-# Sadece dizinlere 755
-find /var/www -type d -exec chmod 755 {} \;
-
-# Sadece dosyalara 644
-find /var/www -type f -exec chmod 644 {} \;
+sudo find /var/www/html -type d -exec chmod 755 {} \;
+sudo find /var/www/html -type f -exec chmod 644 {} \;
+sudo -u www-data test -r /var/www/html/index.html
 ```
 
 ### Yaygın İzin Kombinasyonları
@@ -142,38 +144,17 @@ find /var/www -type f -exec chmod 644 {} \;
 
 ## 👤 chown - Sahiplik Değiştirme {#chown}
 
-### Temel Kullanım
+### Sahip ve grup değişikliği
+
+Örnek dosyanın ilk sahibini kaydedin. `chown` ile sahip ve grup, `chgrp` ile yalnız grup değişir. Dene içinde oturum sahibi `ops`, ikinci grup `releases` olarak tanımlıdır.
 
 ```bash
-# Sadece sahip değiştir
-chown user dosya.txt
-
-# Sahip ve grup değiştir
-chown user:group dosya.txt
-
-# Sadece grup değiştir
-chown :group dosya.txt
-# veya
-chgrp group dosya.txt
-
-# Recursive (alt dizinler dahil)
-chown -R user:group /var/www
-```
-
-### Pratik Örnekler
-
-```bash
-# Web dizinini www-data kullanıcısına ver
-sudo chown -R www-data:www-data /var/www/html
-
-# Docker volume'u kullanıcıya ver
-sudo chown -R $USER:$USER ~/docker-data
-
-# Kullanıcı home dizinini düzelt
-sudo chown -R username:username /home/username
-
-# Mevcut kullanıcıya ver
-chown $USER:$USER dosya.txt
+stat -c '%U %G %a' dosya.txt
+sudo chown root:releases dosya.txt
+ls -l dosya.txt
+sudo chown ops:ops dosya.txt
+chgrp releases dosya.txt
+chgrp ops dosya.txt
 ```
 
 ### Sahipliği Görüntüleme
@@ -195,23 +176,9 @@ stat -c "%U %G" dosya.txt
 
 `umask`, yeni oluşturulan dosya ve dizinlerin **varsayılan izinlerini** belirler.
 
-### umask Nasıl Çalışır?
+### Maske nasıl işler?
 
-```text
-Varsayılan izinler:
-- Dosyalar: 666 (rw-rw-rw-)
-- Dizinler: 777 (rwxrwxrwx)
-
-umask bu izinlerden ÇIKARILır:
-
-umask 022:
-- Dosya: 666 - 022 = 644 (rw-r--r--)
-- Dizin: 777 - 022 = 755 (rwxr-xr-x)
-
-umask 077:
-- Dosya: 666 - 077 = 600 (rw-------)
-- Dizin: 777 - 077 = 700 (rwx------)
-```
+Varsayılan ACL yoksa maske, uygulamanın istediği izinlerden ilgili bitleri kapatır. Normal bir dosya için `0666 & ~0022 = 0644`, dizin için `0777 & ~0022 = 0755` olur. Maske var olan dosyaları değiştirmez.
 
 ### umask Kullanımı
 
@@ -227,11 +194,14 @@ umask -S
 # umask değiştir (geçici)
 umask 077
 
-# Kalıcı yapmak için ~/.bashrc'ye ekle
-echo "umask 077" >> ~/.bashrc
+touch ozel.txt
+stat -c '%a %n' ozel.txt
+umask 022
 ```
 
-### Önerilen umask Değerleri
+Yeni dosya `600` olmalıdır. Son satır Dene içindeki ilk maskeye döner. Gerçekte kendi başlangıç değerinizi kullanın.
+
+### Önerilen umask değerleri
 
 | umask | Dosya | Dizin | Kullanım                        |
 | :---- | :---- | :---- | :------------------------------ |
@@ -244,128 +214,72 @@ echo "umask 077" >> ~/.bashrc
 
 ## 🔒 Özel İzinler (SUID, SGID, Sticky Bit) {#ozel-izinler}
 
-### SUID (Set User ID) - 4000
-
-Dosya, **sahibinin** yetkisiyle çalışır (kullanıcının değil).
+### SUID, SGID ve sticky bit
 
 ```bash
-# SUID ekle
-chmod u+s /usr/bin/passwd
-chmod 4755 /usr/bin/passwd
-
-# Görünüm: -rwsr-xr-x (s harfi)
-
-# Örnek: passwd komutu
 ls -l /usr/bin/passwd
--rwsr-xr-x 1 root root 68208 /usr/bin/passwd
-# Normal kullanıcı çalıştırsa da root yetkisiyle çalışır
-```
-
-> [!WARNING] > **Güvenlik Riski:** SUID dosyaları dikkatli kullanılmalı. Yanlış kullanımda privilege escalation riski vardır.
-
-### SGID (Set Group ID) - 2000
-
-**Dosya:** Grubun yetkisiyle çalışır.
-**Dizin:** İçinde oluşturulan dosyalar dizinin grubunu alır.
-
-```bash
-# SGID ekle
-chmod g+s /shared/project
-chmod 2775 /shared/project
-
-# Görünüm: drwxrwsr-x (s harfi)
-
-# Kullanım: Paylaşılan proje dizini
-mkdir /shared/project
-chown :developers /shared/project
-chmod 2775 /shared/project
-
-# Artık bu dizinde kim dosya oluşturursa, grup "developers" olur
-```
-
-### Sticky Bit - 1000
-
-Sadece **dosya sahibi** ve **root** silebilir (diğerleri silemez).
-
-```bash
-# Sticky bit ekle
-chmod +t /tmp
-chmod 1777 /tmp
-
-# Görünüm: drwxrwxrwt (t harfi)
-
-# Örnek: /tmp dizini
 ls -ld /tmp
-drwxrwxrwt 10 root root 4096 /tmp
-# Herkes dosya oluşturabilir ama sadece sahibi silebilir
 ```
 
-### Özel İzinleri Kaldırma
+Örnek çıktının ilk sütunu şöyledir.
 
-```bash
-# SUID kaldır
-chmod u-s dosya
-
-# SGID kaldır
-chmod g-s dosya
-
-# Sticky bit kaldır
-chmod -t dizin
+```text
+-rwsr-xr-x
+drwxrwxrwt
 ```
 
----
+- **SUID** desteklenen bir çalıştırılabilir dosyada etkin kullanıcı kimliğini dosya sahibine geçirir. `passwd` üzerindeki izinleri değiştirmeyin.
+- **SGID** dizinde yeni dosyaların üst dizinin grubunu almasını sağlar. Aşağıdaki paylaşılan dizin örneğinde bunu sınayın.
+- **Sticky bit** yazılabilir dizinde başkasının dosyasını silmeyi ve yeniden adlandırmayı sınırlar. Dosya sahibi, dizin sahibi ve yeterli yetkiye sahip süreçler istisnadır. Dosyanın içeriğine yazma izni ayrıca denetlenir.
 
 ## 📝 ACL (Gelişmiş İzinler) {#acl}
 
 ACL (Access Control List), standart izinlerden daha detaylı kontrol sağlar.
 
-### ACL Kurulumu
+### Bir hesaba geçici okuma izni verin
+
+`mount` çıktısında `acl` sözcüğünün bulunmaması ACL'nin kapalı olduğunu kanıtlamaz. Bir test dosyasında [ACL maskesini](https://man7.org/linux/man-pages/man5/acl.5.html) ve gerçek erişimi karşılaştırın. Üst dizinlerin geçiş izni de gereklidir.
 
 ```bash
-# ACL araçlarını kur
 sudo apt install acl
-
-# Dosya sisteminde ACL aktif mi kontrol et
-mount | grep acl
+sudo touch /shared/rapor.txt
+sudo chmod 600 /shared/rapor.txt
+sudo -u app test -r /shared/rapor.txt
+echo $?
+sudo setfacl -m u:app:r /shared/rapor.txt
+getfacl /shared/rapor.txt
+sudo -u app test -r /shared/rapor.txt
+echo $?
 ```
 
-### ACL Kullanımı
+İlk okuma denetimi başarısız olmalı. Sonraki denetim sessizce tamamlanır ve `0` döndürür. Kullanıcı kaydını kaldırıp yeniden sınayın.
 
 ```bash
-# ACL'leri görüntüle
-getfacl dosya.txt
-
-# Belirli kullanıcıya izin ver
-setfacl -m u:username:rwx dosya.txt
-
-# Belirli gruba izin ver
-setfacl -m g:groupname:rx dosya.txt
-
-# ACL kaldır
-setfacl -x u:username dosya.txt
-
-# Tüm ACL'leri kaldır
-setfacl -b dosya.txt
-
-# Recursive ACL
-setfacl -R -m u:username:rwx /dizin
-
-# Varsayılan ACL (yeni dosyalar için)
-setfacl -d -m u:username:rwx /dizin
+sudo setfacl -x u:app /shared/rapor.txt
+getfacl /shared/rapor.txt
+sudo -u app test -r /shared/rapor.txt
+echo $?
 ```
 
----
+Son kod tekrar `1` olmalı. `setfacl -b` diğer kullanıcıların kayıtlarını da silebilir.
 
 ## 🛠️ Pratik Örnekler {#pratik-ornekler}
 
-### 1. Web Sunucusu Dizini
+### 1. Servis hesabıyla çalıştırma
+
+Dene içinde uygulama durmuştur. Başlangıç dosyasını `root` yönetir. Uygulama grubu okuyup çalıştırabilmeli, dosyaya yazamamalıdır.
 
 ```bash
-# Nginx/Apache için
-sudo chown -R www-data:www-data /var/www/html
-sudo find /var/www/html -type d -exec chmod 755 {} \;
-sudo find /var/www/html -type f -exec chmod 644 {} \;
+stat -c '%U %G %a' /opt/app/start.sh
+sudo -u app test -x /opt/app/start.sh
+sudo chown root:app /opt/app/start.sh
+sudo chmod 750 /opt/app/start.sh
+sudo -u app test -x /opt/app/start.sh
+sudo systemctl start app
+curl -fsS http://127.0.0.1:4000/healthz
 ```
+
+İlk erişim denetimi hata verir. Düzeltme sonrasında denetim geçmeli ve sağlık isteği yanıt almalıdır. Geri almak için hizmeti bakım penceresinde durdurup ilk satırda kaydettiğiniz sahibi, grubu ve izinleri geri yükleyin.
 
 ### 2. SSH Key İzinleri
 
@@ -387,7 +301,7 @@ chmod 600 ~/.ssh/authorized_keys
 
 ```bash
 # Script'e çalıştırma izni ver
-chmod +x script.sh
+chmod u+x script.sh
 
 # Sadece sahip çalıştırabilsin
 chmod 700 script.sh
@@ -402,42 +316,29 @@ chmod 755 script.sh
 # Grup ile paylaşılan dizin
 sudo mkdir /shared/project
 sudo chown :developers /shared/project
-sudo chmod 2775 /shared/project
+sudo chmod 2770 /shared/project
 sudo setfacl -d -m g:developers:rwx /shared/project
+sudo touch /shared/project/deneme.txt
+sudo getfacl /shared/project/deneme.txt
 ```
 
-### 5. Docker Volume İzinleri
+### 5. Veri dizinleri, günlükler ve hassas dosyalar
+
+Sahipliği değiştirmeden önce bind mount için gerçek UID ve GID eşlemesini doğrulayın. Günlükleri tüm kullanıcılara açmayın. Dosyayı yazan hizmetin ve günlük toplama hesabının erişimini koruyun.
 
 ```bash
-# Docker volume'u kullanıcıya ver
-sudo chown -R $USER:$USER ~/docker-volumes
-
-# Container içindeki UID ile eşleştir
-sudo chown -R 1000:1000 ~/docker-volumes/app
-```
-
-### 6. Log Dosyası İzinleri
-
-```bash
-# Log dosyası (sadece root yazabilir, herkes okuyabilir)
-sudo chmod 644 /var/log/myapp.log
-sudo chown root:adm /var/log/myapp.log
-
-# Hassas log (sadece root)
-sudo chmod 600 /var/log/auth.log
-```
-
-### 7. Güvenli Config Dosyası
-
-```bash
-# Config dosyası (sadece sahip okuyabilir)
+ls -ld ~/docker-volumes/app
+sudo stat -c '%U %G %a' /var/log/auth.log
+mkdir -p ~/.config/app
+chmod 700 ~/.config/app
+umask 077
+touch ~/.config/app/secrets.conf
 chmod 600 ~/.config/app/secrets.conf
-chown $USER:$USER ~/.config/app/secrets.conf
+stat -c '%U %G %a' ~/.config/app/secrets.conf
+umask 022
 ```
 
----
-
-## 🔍 Troubleshooting
+## Sorun giderme
 
 ### İzin Hatası: "Permission denied"
 
@@ -450,25 +351,22 @@ stat dosya.txt
 
 # Üst dizin izinlerini kontrol et
 ls -ld $(dirname dosya.txt)
-
-# Çözüm: İzin ver
-chmod +r dosya.txt  # Okuma
-chmod +w dosya.txt  # Yazma
-chmod +x dosya.txt  # Çalıştırma
 ```
 
-### Script Çalışmıyor
+Eksik olan izni belirleyin. Betik çalıştırma iznini yalnız ihtiyaç duyan hesaba verin.
+
+### Betik çalışmıyor
 
 ```bash
 # Çalıştırma izni var mı?
 ls -l script.sh
 
-# Çözüm:
-chmod +x script.sh
+# Sahibi için çalıştırma izni verin
+chmod u+x script.sh
 
 # Shebang var mı?
 head -1 script.sh
-# #!/bin/bash olmalı
+# Bu Bash örneğinde ilk satır #!/bin/bash olmalı
 ```
 
 ### Web Dosyaları 403 Forbidden
@@ -477,41 +375,12 @@ head -1 script.sh
 # Nginx/Apache kullanıcısı erişebiliyor mu?
 sudo -u www-data ls /var/www/html
 
-# Çözüm:
-sudo chown -R www-data:www-data /var/www/html
-sudo find /var/www/html -type d -exec chmod 755 {} \;
-sudo find /var/www/html -type f -exec chmod 644 {} \;
+sudo -u www-data test -r /var/www/html/index.html
 ```
 
----
+Web sunucusu dosyayı okuyabiliyor ama hâlâ 403 dönüyorsa Nginx erişim kurallarını ve hata günlüğünü inceleyin. Tüm siteyi web sürecinin yazabileceği hâle getirmeyin.
 
-## 📚 Hızlı Referans
-
-### chmod Cheat Sheet
-
-```bash
-chmod 777  # rwxrwxrwx - ASLA KULLANMA!
-chmod 755  # rwxr-xr-x - Dizinler, scriptler
-chmod 700  # rwx------ - Özel dizinler
-chmod 644  # rw-r--r-- - Normal dosyalar
-chmod 600  # rw------- - Hassas dosyalar
-chmod 555  # r-xr-xr-x - Read-only çalıştırılabilir
-chmod 444  # r--r--r-- - Read-only
-```
-
-### chown Cheat Sheet
-
-```bash
-chown user file              # Sadece sahip
-chown user:group file        # Sahip ve grup
-chown :group file            # Sadece grup
-chown -R user:group dir      # Recursive
-chown --reference=ref file   # Başka dosyadan kopyala
-```
-
----
-
-## 📖 Referanslar
+## Kaynaklar
 
 - [chmod man page](https://man7.org/linux/man-pages/man1/chmod.1.html)
 - [chown man page](https://man7.org/linux/man-pages/man1/chown.1.html)

@@ -7,12 +7,14 @@ import { wgUnit, wireguardSession } from './ubuntu-wireguard.ts';
 import { trivyImage, trivySession, trivyVersion } from './ubuntu-trivy.ts';
 import { bouncer, crowdsecSession, falcoSession, falcoUnit } from './ubuntu-monitoring.ts';
 import { auditTools, scapPackages } from './ubuntu-audits.ts';
-import { compilerTools, limitsSession, tempMount } from './ubuntu-host.ts';
+import { chronySession, firstBoot, compilerTools, limitsSession, tempMount } from './ubuntu-host.ts';
 import { bastionSession, sshguardSession } from './ubuntu-access.ts';
 import { benchSession, secretsSession } from './ubuntu-reports.ts';
 import { cowrieSession, wazuhSession } from './ubuntu-events.ts';
 import { createLab } from './lab.ts';
 import { fail, type Output } from './labs/common.ts';
+import { netplanSession, portChecks } from './ubuntu-network.ts';
+import { storageSession } from './ubuntu-storage.ts';
 import { readings } from './ubuntu-outputs.ts';
 import { workshops } from './workshops.ts';
 
@@ -25,7 +27,7 @@ const installable = new Set([
   'snapd','btop','dialog','vim','nano','unzip','zip','ncdu','tmux','screen','at','cpulimit','rkhunter','restic',
   'prometheus-node-exporter','sshguard','clamav','clamav-freshclam','update-notifier-common','testssl.sh',
   'apparmor','apparmor-utils','apparmor-profiles','auditd','audispd-plugins','wireguard-tools','netdata',
-  'python3-certbot-nginx', 'acl', 'htop', 'lsof', 'dnsutils', 'logrotate', 'wireguard', 'rsync', 'ripgrep', 'net-tools',
+  'python3-certbot-nginx', 'acl', 'lvm2', 'parted', 'netcat-openbsd', 'htop', 'lsof', 'dnsutils', 'logrotate', 'wireguard', 'rsync', 'ripgrep', 'net-tools',
 ]);
 const servicePackages = new Map([
   ['crowdsec','crowdsec'], [bouncer + '-nftables',bouncer], ['falco',falcoUnit],
@@ -40,6 +42,8 @@ type Action = () => string | Output;
 
 export function ubuntu(guide: string, examples: Record<string, string> = {}, commands: Iterable<string> = [], auditScript?: string) {
   const lab = createLab(guide);
+  const firewall = guide === 'checklists/server-first-setup' || guide === 'how-to/port-checks' ?
+    createLab('security/firewall') : guide === 'security/firewall' || guide === 'security/ssh' ? lab : undefined;
   const workshop = workshops[guide];
   let host = 'web-01';
   let nginxChecked = '', sshChecked = '', sshPort = 22;
@@ -51,7 +55,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     sshPort = 2222;
     lab.files.set('/etc/ssh/sshd_config', 'Port 2222\nPermitRootLogin no\nPasswordAuthentication no\n');
   }
-  const setup = ['how-to/docker','how-to/package-management','how-to/base-os'].includes(guide);
+  const setup = ['how-to/docker','how-to/package-management','how-to/base-os','how-to/cloud-init'].includes(guide);
   const packages = new Set(['ca-certificates','curl','ufw','gnupg','git','wget','snapd','nginx','nano','jq']);
   const running = new Set(['nginx','ssh','cron','systemd-timesyncd','systemd-resolved','systemd-journald','app','snapd']);
   if (!setup) {
@@ -62,10 +66,10 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   }
   if (!setup || guide === 'how-to/docker') {
     fs.groups.set('docker', 999);
-    fs.users.get('ops')!.groups.add('docker');
+    if (guide !== 'checklists/server-first-setup') fs.users.get('ops')!.groups.add('docker');
   }
   if (guide === 'how-to/file-permissions') running.delete('app');
-  const gateway = guide === 'security/docker-gateway';
+  const gateway = ['security/docker-gateway','checklists/app-launch','checklists/prod-ready','ai-dev','ai-dev/infra-context','ai-dev/context-templates','ai-dev/ai-audit-gates'].includes(guide);
   const cowrie = guide === 'security/cowrie-analysis' || guide === 'security/tarpit';
   if (gateway || cowrie || guide === 'security/bastion') {
     running.delete('app');
@@ -96,6 +100,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     for (const name of ['cups','cups.socket','cups-browsed','bluetooth','ModemManager','udisks2','snapd.socket','rpcbind','rpcbind.socket','postfix'])
       running.add(name);
   }
+  if (guide === 'how-to/cloud-init') running.add('cloud-final');
   const units = new Set([...running, 'app', 'cups', 'bluetooth', 'avahi-daemon']);
   const enabled = new Set(running);
   const masked = new Set<string>(), failed = new Set<string>(), holds = new Set<string>();
@@ -105,11 +110,16 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   if (guide === 'security/monitoring')
     events.get('ssh')!.push('Jan 12 09:14:06 web-01 sshd[1204]: Accepted publickey for ops from 203.0.113.10 port 50814 ssh2');
   const variables = new Map<string,string>();
-  const docker = dockerSession(guide, lab.files, fs, packages, running, variables, auditScript);
+  const docker = dockerSession(gateway ? 'security/docker-gateway' : guide, lab.files, fs, packages, running, variables, auditScript);
   const localeFile = '/etc/default/locale';
   fs.fixture(localeFile,'LANG=C.UTF-8\n');
   fs.fixture('/etc/sysctl.conf','');
   fs.fixture('/proc/sys/vm/swappiness','60\n',0o444);
+  const cloud = guide === 'how-to/cloud-init' ? firstBoot(fs,running) : undefined;
+  const chrony = guide === 'how-to/base-os' ? chronySession(lab.files,fs,packages,running) : undefined;
+  const netplan = guide === 'how-to/network-baseline' ? netplanSession(lab.files,fs,packages,running) : undefined;
+  const storage = guide === 'how-to/storage-lvm' ? storageSession(lab.files,fs,packages) : undefined;
+  const ports = guide === 'how-to/port-checks' ? portChecks(fs,packages,running,firewall!.run) : undefined;
   const sysctl = guide.startsWith('security/') ? sysctlSession(lab.files,fs,packages) : undefined;
   const totp = guide === 'security/2fa' ? twoFactorSession(lab.files,fs,packages) : undefined;
   const armor = guide === 'security/apparmor' ? appArmorSession(lab.files,fs,packages,running) : undefined;
@@ -125,7 +135,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   const limits = guide === 'security/resource-limits' ? limitsSession(lab.files,fs,packages,running) : undefined;
   const bastion = guide === 'security/bastion' ? bastionSession(lab.files,fs) : undefined;
   const sshguard = guide === 'security/sshguard' ? sshguardSession(lab.files,fs,packages,running) : undefined;
-  const secrets = guide === 'security/secrets' ? secretsSession(lab.files,fs,packages,running) : undefined;
+  const secrets = ['security/secrets','ai-dev/app-contracts','ai-dev/ai-audit-gates'].includes(guide) ? secretsSession(lab.files,fs,packages,running) : undefined;
   const bench = guide === 'security/docker-bench' ? benchSession(lab.files,fs,packages,running) : undefined;
   const honeypot = cowrie ? cowrieSession(lab.files,fs,packages,variables) : undefined;
   const wazuh = guide === 'security/wazuh' ? wazuhSession(lab.files,fs,packages,running) : undefined;
@@ -184,7 +194,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       return '';
     };
     if (raw === 'clear') return () => ({ text: '', clear: true });
-    if (guide.startsWith('security/') && raw === 'echo $?') return () => String(lastExit);
+    if (raw === 'echo $?') return () => String(lastExit);
     if (vpn && cmd === 'echo "OK: sshd config valid"') return () => 'OK: sshd config valid';
     if (guide === 'security/docker' || gateway) {
       const format = raw.match(gateway ? /^(NET_FMT|PORT_FMT)='([^']+)'$/ : /^(BEFORE_FMT|AFTER_FMT)='([^']+)'$/);
@@ -196,9 +206,9 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       return '[Sanal istemci] 127.0.0.1:8081 → ops@sunucu.example.com:22 → 127.0.0.1:81\nSSH tüneli kapatıldı. Panel erişimi sınanmadı.';
     };
     if (gateway && cmd === 'curl -fsS https://shop.example.com/readyz') return () => {
-      if (!docker.serving('proxy')) return fail('curl: (7) Failed to connect to shop.example.com port 443');
-      if (!docker.serving('api')) return fail('curl: (22) The requested URL returned error: 502');
-      if (!docker.serving('postgres')) return fail('curl: (22) The requested URL returned error: 503');
+      if (!docker.serving('proxy')) return fail('curl: (7) Failed to connect to shop.example.com port 443',7);
+      if (!docker.serving('api')) return fail('curl: (22) The requested URL returned error: 502',22);
+      if (!docker.serving('postgres')) return fail('curl: (22) The requested URL returned error: 503',22);
       return '{"ready":true,"database":"ok"}';
     };
     if (guide === 'how-to/base-os' && raw === 'ssh KULLANICI@SUNUCU_IP') return () =>
@@ -213,14 +223,17 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       const setting = shellSetting(raw);
       if (setting) return setting;
       if (['source ~/.bashrc', '. ~/.bashrc', 'bash -n ~/.bashrc'].includes(raw)) return () => {
-        const rows = (lab.files.get(fs.home() + '/.bashrc') ?? '').split('\n').map(s => s.trim()).filter(s => s && !s.startsWith('#'));
+        const content = fs.fileAction(raw,'cat ~/.bashrc')!();
+        if (typeof content !== 'string') return content;
+        const rows = content.split('\n').map(s => s.trim()).filter(s => s && !s.startsWith('#'));
         const settings = rows.map(shellSetting);
-        if (settings.some(step => !step)) return fail('Bu örnekte yalnızca alias ve export PATH satırları destekleniyor.');
+        if (settings.some(step => !step)) return fail('Bu örnekte yalnızca alias ve basit export satırları destekleniyor.');
         if (!raw.startsWith('bash -n')) for (const step of settings) step!();
         return '';
       };
       if (raw === "echo $PATH | tr ':' '\\n'") return () => path.split(':').join('\n');
       if (raw === 'alias') return () => [...shortcuts].map(([k,v]) => "alias " + k + "='" + v + "'").join('\n');
+      if (raw === 'unalias diskinfo') return () => shortcuts.delete('diskinfo') ? '' : fail('bash: unalias: diskinfo: not found');
       const read = raw.match(/^(alias|type) ([\w.]+)$/);
       if (read) return () => {
         const value = shortcuts.get(read[2]);
@@ -272,19 +285,21 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
         return result;
       };
     }
-    if (guide === 'how-to/swap' && (lab.commands.includes(raw) || [
+    if (guide === 'how-to/swap' && (lab.commands.includes(raw) || /^sudo sysctl vm\.swappiness=\d{1,3}$/.test(raw) || [
       "echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab", "grep '^/swapfile ' /etc/fstab",
       'sudo findmnt --verify --quiet', 'swapon --show=NAME,TYPE,SIZE', 'swapon --show=NAME,TYPE,SIZE,USED',
-      'sudo swapoff /swapfile', 'sudo rm /swapfile', 'sudo sysctl vm.swappiness=10', 'sysctl vm.swappiness',
+      'sudo swapoff /swapfile', 'sudo rm /swapfile',
       "echo 'vm.swappiness=10' | sudo tee -a /etc/sysctl.conf", 'cat /etc/sysctl.conf', "stat -c '%U %G %a' /swapfile",
     ].includes(raw) || ['free -h', 'swapon --show', 'free --human'].includes(cmd))) return () => lab.run(raw);
-    if ((guide === 'security/firewall' || guide === 'security/ssh') &&
+    if (firewall &&
         /^ufw (?:status(?: verbose| numbered)?|show added|default deny incoming|enable|delete \d+|(?:delete )?allow (?:from 203\.0\.113\.10 to any port (?:22|2222) proto tcp|(?:80|443)\/tcp)(?: comment '[^']+')?)$/.test(cmd))
-      return () => fs.actor(raw) === 'root' ? lab.run('sudo ' + cmd) : fail('ERROR: You need to be root to run this script');
+      return () => fs.actor(raw) === 'root' ? firewall.run('sudo ' + cmd) : fail('ERROR: You need to be root to run this script');
     if (guide === 'security/firewall' && cmd === "journalctl -k --since '15 minutes ago' --no-pager | grep 'UFW '") return () =>
       lab.run('sudo ufw status verbose').text.startsWith('Status: active') ?
         'Jan 12 09:14:01 web-01 kernel: [UFW BLOCK] IN=ens3 OUT= SRC=192.0.2.25 DST=10.0.1.20 LEN=60 PROTO=TCP SPT=41256 DPT=8080 SYN' :
         fail('grep · Eşleşme yok (çıkış kodu 1).');
+    if (guide === 'how-to/base-os' && cmd === 'update-locale LANG=C.UTF-8') return () =>
+      fs.write(localeFile,fs.actor(raw),'LANG=C.UTF-8\n') ?? '';
     if (cmd === 'locale-gen en_US.UTF-8') return () => {
       if (fs.actor(raw) !== 'root') return fail('locale-gen: Permission denied');
       locales.add('en_US.UTF-8');
@@ -322,25 +337,33 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       return result.join('\n');
     };
     const login = cmd.match(/^ssh(?: -p (22|2222))? ([\w.-]+)@SUNUCU_IP$/);
-    if (guide === 'how-to/base-os' && login) return () => {
+    if ((guide === 'how-to/base-os' || guide === 'how-to/user-management') && login) return () => {
       if (Number(login[1] ?? 22) !== sshPort) return fail('ssh: connect to host SUNUCU_IP port ' + (login[1] ?? 22) + ': Connection refused');
       return fs.accounts(raw,'ssh ' + login[2] + '@SUNUCU_IP',host)!();
     };
-    if (guide === 'how-to/base-os' && cmd === 'timedatectl') return () => lab.run(cmd);
     if (guide === 'how-to/base-os' && cmd === 'timedatectl set-ntp true') return () => {
       const result = lab.run(raw);
       if (!result.error) lab.run('sleep 30');
       return result;
+    };
+    if (guide === 'how-to/base-os' && ['timedatectl','timedatectl status','timedatectl show --property=NTPSynchronized --value'].includes(cmd)) return () => {
+      if (!packages.has('chrony')) return lab.run(cmd);
+      const active = running.has('chrony');
+      if (cmd.endsWith('--value')) return active ? 'yes' : 'no';
+      return 'Time zone: ' + lab.run('timedatectl show --property=Timezone --value').text +
+        '\nSystem clock synchronized: ' + (active ? 'yes' : 'no') + '\nNTP service: ' + (active ? 'active' : 'inactive');
     };
     if (cmd === 'hostname' || cmd === 'hostnamectl --static' || cmd === 'hostname -f') return () => {
       if (guide === 'how-to/base-os') lab.run('hostnamectl --static');
       return host;
     };
     if (cmd === 'hostnamectl') return () => ' Static hostname: ' + host + '\n       Icon name: computer-vm\n         Chassis: vm\n  Virtualization: kvm\nOperating System: Ubuntu 24.04.2 LTS\n          Kernel: Linux 6.8.0-55-generic\n    Architecture: x86-64';
-    if (cmd === 'hostnamectl set-hostname prod-api-01') return () => { host = 'prod-api-01'; return ''; };
+    if (cmd === 'hostnamectl set-hostname prod-api-01' || (guide === 'how-to/base-os' && cmd === 'hostnamectl set-hostname web-01'))
+      return () => { host = cmd.split(' ')[2]; return ''; };
     if (cmd === 'getent hosts "$(hostname)"') return () => {
-      const line = lab.files.get('/etc/hosts')?.split('\n').find(line => line.split(/\s+/).slice(1).includes(host));
-      return line ?? fail('getent · ' + host + ' bulunamadı (çıkış kodu 2).');
+      const line = lab.files.get('/etc/hosts')?.split('\n').map(line => line.split('#')[0].trim())
+        .find(line => line.split(/\s+/).slice(1).includes(host));
+      return line ?? fail('getent · ' + host + ' bulunamadı (çıkış kodu 2).',2);
     };
     if (guide === 'how-to/logrotate' && raw === 'sudo logrotate -d /etc/logrotate.d/app')
       return () => 'warning: logrotate in debug mode does nothing except printing debug messages!\nreading config file /etc/logrotate.d/app\nReading state from file: /var/lib/logrotate/status\nHandling 1 logs\nconsidering log /var/log/app/app.log\n  log does not need rotating (log has already been rotated)';
@@ -429,7 +452,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       if (cmd === "ss -tulpn | rg ':4200\\b'") return () => up() ?
         'tcp  LISTEN 0  511  127.0.0.1:4200  0.0.0.0:*' : fail('rg · Eşleşme yok (çıkış kodu 1).');
       if (/^curl -fsS http:\/\/127\.0\.0\.1:4200\/(healthz|readyz)$/.test(cmd)) return () =>
-        up() ? 'ok' : fail('curl: (7) Failed to connect to 127.0.0.1 port 4200: Connection refused');
+        up() ? 'ok' : fail('curl: (7) Failed to connect to 127.0.0.1 port 4200: Connection refused',7);
     }
   }
 
@@ -444,6 +467,10 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       if (cmd === 'df -h /var') return () => 'Filesystem      Size  Used Avail Use% Mounted on\n/dev/vda2        60G   18G   39G  32% /';
       if (cmd === 'du -xhd1 /var/log | sort -h') return () => '12M     /var/log/apt\n152M    /var/log/journal\n5.8G    /var/log/shipper\n6.0G    /var/log';
     }
+    if (cmd === "ss -lntp '( sport = :443 )'") return () => {
+      const table = diagnosticAction(raw,'ss -lntp')!() as string;
+      return table.split('\n').filter((row,i) => i === 0 || row.includes(':443 ')).join('\n');
+    };
     const ports = cmd.match(/^(ss -(?:lntup|tulpn|lntp|tlpn|tlnp|lntu|ltunp|ltnp)) \| grep (\d+|sshd)$/);
     if (ports) return () => {
       const table = diagnosticAction(raw, ports[1])!() as string;
@@ -480,6 +507,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       };
     }
     if (cmd === 'nginx -t' && guide !== 'how-to/reverse-proxy') return () => {
+      if (guide === 'ai-dev/prompt-and-review-playbook' && fs.actor(raw) !== 'root') return fail('nginx: Permission denied');
       if (lab.files.get(nginxPath) !== nginxDefault) return fail('nginx: Bu simülasyon yalnız hazır nginx.conf dosyasını doğrulayabilir.');
       nginxChecked = nginxDefault;
       return nginxTest;
@@ -530,7 +558,10 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
         const results = targets.map(unit => operate(unit,operation,flag === ' --now'));
         const text = flag === ' --quiet' ? '' : results.map(r => typeof r === 'string' ? r : r.text).filter(Boolean).join('\n');
         const errors = results.filter(r => typeof r !== 'string' && r.error);
-        return errors.length && (!operation.startsWith('is-') || errors.length === results.length) ? fail(text || 'systemctl · çıkış kodu 3') : text;
+        if (!errors.length || (operation.startsWith('is-') && errors.length < results.length)) return text;
+        const code = operation === 'status' || operation === 'is-active' ?
+          (targets.some(unit => !units.has(unit)) ? 4 : 3) : 1;
+        return fail(text || 'systemctl · çıkış kodu ' + code,code);
       };
     }
     if (cmd === 'journalctl _COMM=sudo --since today' || cmd === "journalctl --utc -t sudo --since '48 hours ago' --no-pager")
@@ -573,7 +604,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       const text = (active ? '● ' : failed.has(unit) ? '× ' : '○ ') + file + ' - ' + name +
         '\n     Loaded: loaded (' + (unit === 'app' ? '/etc' : '/usr/lib') + '/systemd/system/' + file + '; ' +
         unitState(unit) + '; preset: enabled)\n     Active: ' +
-        (active ? unit === wgUnit ? 'active (exited)' : unit.endsWith('.socket') ? 'active (listening)' : 'active (running)\n   Main PID: ' + (unit === 'nginx' ? 1138 : unit === 'ssh' ? 863 : 1532) + ' (' + unit + ')' :
+        (active ? unit === wgUnit || unit === 'cloud-final' ? 'active (exited)' : unit.endsWith('.socket') ? 'active (listening)' : 'active (running)\n   Main PID: ' + (unit === 'nginx' ? 1138 : unit === 'ssh' ? 863 : 1532) + ' (' + unit + ')' :
           failed.has(unit) ? 'failed (Result: exit-code)' : 'inactive (dead)');
       return active ? text : fail(text);
     }
@@ -615,9 +646,17 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       if (unit === 'ssh' && (!sshChecked || sshChecked !== lab.files.get('/etc/ssh/sshd_config')))
         return fail('Önce sudo sshd -t ile yapılandırmayı denetle.');
     }
-    if (unit === 'ssh' && sshChecked) sshPort = Number(sshChecked.match(/^\s*Port\s+(\d+)/im)?.[1] ?? 22);
+    if (unit === 'ssh' && sshChecked) {
+      sshPort = Number(sshChecked.match(/^\s*Port\s+(\d+)/im)?.[1] ?? 22);
+      fs.loadSsh(sshChecked);
+    }
     if (unit === 'myapp' && limits) {
       const error = limits.apply();
+      if (error) return error;
+    }
+    if (unit === 'chrony' && chrony) {
+      if (op === 'reload') return fail('Job type reload is not applicable for unit chrony.service.');
+      const error = chrony.apply();
       if (error) return error;
     }
     if (unit === 'sshguard' && sshguard) {
@@ -753,6 +792,10 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
         if (install) {
           packages.add(name);
           tools?.installed(name);
+          if (name === 'chrony' && chrony) {
+            chrony.install();
+            enabled.delete('systemd-timesyncd');
+          }
           if (name === 'sshguard') sshguard?.install();
           if (name === 'auditd') fs.fixture('/etc/audit/auditd.conf',
             'max_log_file = 20\nnum_logs = 5\nmax_log_file_action = ROTATE\nspace_left = 100\nspace_left_action = SYSLOG\n' +
@@ -825,9 +868,10 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       if (!fs.users.has(actor)) return fail('sudo: unknown user ' + actor);
       if (actor !== 'root' && /^(?:systemctl (?:start|stop|restart|reload|enable|disable|mask|unmask)|hostnamectl set-hostname)/.test(cmd) &&
           !fs.member(actor,'sudo')) return fail('Failed to manage units: Interactive authentication required.');
-      if (/^tree(?: |$)/.test(cmd) && !packages.has('tree')) return fail('tree: command not found');
-      if (/^(getfacl|setfacl) /.test(cmd) && !packages.has('acl')) return fail(cmd.split(' ')[0] + ': command not found');
-      if (/^(nginx|needrestart|restic|jq|curl|ufw|nano) /.test(cmd) && !packages.has(cmd.split(' ')[0])) return fail(cmd.split(' ')[0] + ': command not found');
+      const tool = cmd.split(' ')[0];
+      if ((/^(tree|nginx|needrestart|restic|jq|curl|ufw|nano)$/.test(tool) && !packages.has(tool)) ||
+          ((tool === 'getfacl' || tool === 'setfacl') && !packages.has('acl')))
+        return fail(tool + ': command not found',raw.startsWith('sudo ') ? 1 : 127);
       const result = step();
       if (falco && cmd === 'docker exec web-maint-1 dpkg --version' && typeof result === 'string') falco.event();
       if (audit && (typeof result === 'string' || !result.error)) {
@@ -852,9 +896,10 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     if (/^curl -(?:I|fsS) http:\/\/127\.0\.0\.1(?::(?:4000|8080))?\/(?:healthz|readyz)$/.test(cmd) &&
         (Object.hasOwn(readings,cmd) || guide === 'how-to/file-permissions')) return () => {
       const active = cmd.includes(':4000') ? appOnline() : running.has(cmd.includes(':8080') ? 'app' : 'nginx');
-      return active ? readings[cmd] ?? '{"ready":true}' : fail('curl: (7) Failed to connect to 127.0.0.1: Connection refused');
+      return active ? readings[cmd] ?? '{"ready":true}' : fail('curl: (7) Failed to connect to 127.0.0.1: Connection refused',7);
     };
-    const match = honeypot?.(raw,cmd) ?? wazuh?.action(raw,cmd) ?? secrets?.(raw,cmd) ?? bench?.(raw,cmd) ??
+    const match = cloud?.(raw,cmd) ?? chrony?.action(raw,cmd) ?? netplan?.(raw,cmd) ?? storage?.(raw,cmd) ?? ports?.(raw,cmd) ??
+      honeypot?.(raw,cmd) ?? wazuh?.action(raw,cmd) ?? secrets?.(raw,cmd) ?? bench?.(raw,cmd) ??
       bastion?.action(raw,cmd) ?? sshguard?.action(raw,cmd) ??
       temp?.(raw,cmd) ?? compiler?.(raw,cmd) ?? limits?.action(raw,cmd) ?? tools?.action(raw,cmd) ??
       vpn?.action(raw,cmd) ?? trivy?.action(raw,cmd) ?? crowdsec?.action(raw,cmd) ?? falco?.action(raw,cmd) ??
@@ -874,7 +919,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     if (/^(apt(?:-get)? |systemctl |journalctl )/.test(cmd) &&
         !lab.commands.includes(raw) && !Object.hasOwn(readings,cmd)) return;
     // Workshop setup, grading and completion rules belong to the separate exercise.
-    if (lab.commands.includes(raw) && (!workshop || workshop.verify.some(([name]) => name === raw) ||
+    if (!storage && !netplan && lab.commands.includes(raw) && (!workshop || workshop.verify.some(([name]) => name === raw) ||
         /^(sudo )?(cat|nano) /.test(raw))) return () => lab.run(raw);
     if (Object.hasOwn(examples, raw)) return () => examples[raw];
     if (Object.hasOwn(readings, raw)) return () => readings[raw];

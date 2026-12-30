@@ -1,58 +1,28 @@
-# Disk, Filesystem ve LVM Yonetimi
+# Disk, dosya sistemi ve LVM yönetimi
 
-Uygulama büyür, log artar, database sisar. Disk tarafini "sonra bakariz" diye birakirsaniz olay bir runbook'a doner.
+LVM fiziksel disk bölümünü bir depolama havuzuna ekler. Uygulamaya bu havuzdan mantıksal bir birim ayırırsınız. Dosya sistemi bu birimin üzerinde yer alır. **Dene** içinde boş bir 80 GiB diskle başlayıp bu katmanları sırayla kuracaksınız. Bağımsız **Kendini dene** alıştırması ise dolmaya yaklaşmış, önceden kurulu birimle başlar.
 
-Bu rehber:
+:::danger[Yanlış aygıt veri kaybına yol açar]
+`mklabel` mevcut bölüm tablosunu değiştirir. `pvcreate` ve `mkfs` veri yazan işlemlerdir. Gerçekte diskin seri numarasını ve sağlayıcıdaki birim kimliğini karşılaştırın. Mevcut imza, bölüm, kullanım veya belirsizlik varsa durun. Geri yüklemesi sınanmış yedek olmadan ilerlemeyin. Sanal makinedeki korumalar gerçek komutlarda bulunmayabilir.
+:::
 
-- yeni disk ekleme,
-- partition olusturma,
-- LVM kurma,
-- filesystem secimi,
-- `fstab` ile kalici mount,
-- volume genisletme
-
-icin operasyonel bir temel sunar.
-
-## 1. Mevcut Disk Topolojisini Cikar
+## 1. Hedef diski belirleyin
 
 ```bash
 lsblk -o NAME,SIZE,FSTYPE,TYPE,MOUNTPOINTS
 df -hT
-blkid
+sudo blkid
+sudo apt install parted lvm2
 sudo pvs
 sudo vgs
 sudo lvs
 ```
 
-Degisiklikten once disklerin hangi amaca hizmet ettigini not alin:
+Örnekte kök dizin `/dev/vda2` üzerindedir. Yeni disk `/dev/sdb` üzerinde bölüm yoktur. İlk üç LVM sorgusu boş döner. Gerçekte boş çıktı, aygıtın silinebileceğini kanıtlamaz.
 
-- root filesystem
-- uygulama verisi
-- log dizinleri
-- backup dizini
+## 2. Bölümü ve LVM katmanlarını oluşturun
 
-## 2. Filesystem Secimi
-
-| Filesystem | Ne Zaman? | Not |
-| :--------- | :-------- | :-- |
-| `ext4` | Genel amacli host'lar | En guvenli varsayilan secim. |
-| `xfs` | Buyuk veri ve buyuk dosya yukleri | Kucultme desteklemez; buyutme tarafinda gucludur. |
-
-Varsayilan öneri:
-
-- Genel Linux host: `ext4`
-- Buyuk log / veri hacmi: `xfs`
-
-## 3. Yeni Diski LVM Ile Hazirla
-
-Ornek:
-
-- Yeni disk: `/dev/sdb`
-- Volume Group: `vg_data`
-- Logical Volume: `lv_app`
-- Mount point: `/srv/app`
-
-### Partition Olustur
+Yalnızca **boş olduğu doğrulanmış yeni disk** için GPT tablosu oluşturun. Bir adım hata verirse sonrakine geçmeyin.
 
 ```bash
 sudo parted /dev/sdb --script mklabel gpt
@@ -61,126 +31,82 @@ sudo partprobe /dev/sdb
 lsblk /dev/sdb
 ```
 
-### LVM Katmanlarini Olustur
+`sdb1` görünüyorsa önce fiziksel birimi (PV), sonra birim grubunu (VG) ve son olarak 50 GiB mantıksal birimi (LV) oluşturun.
 
 ```bash
 sudo pvcreate /dev/sdb1
 sudo vgcreate vg_data /dev/sdb1
 sudo lvcreate -n lv_app -L 50G vg_data
+sudo pvs
+sudo vgs
+sudo lvs
 ```
 
-### Filesystem Olustur
+`lv_app`, `vg_data` içinde görünmeli. Bölüm hizalaması ve LVM üst verisi nedeniyle kullanılabilir alan 80 GiB'den biraz küçüktür.
+
+## 3. Dosya sistemini oluşturun ve bağlayın
+
+Burada ext4 kullanıyoruz. XFS kullanan bir sistemde büyütme aracını ayrıca doğrulayın. XFS için yerinde küçültme planlamayın.
 
 ```bash
 sudo mkfs.ext4 /dev/vg_data/lv_app
-sudo mkdir -p /srv/app
-```
-
-### UUID ile `fstab` Girisi Ac
-
-```bash
 sudo blkid /dev/vg_data/lv_app
-```
-
-Ornek `fstab` satiri:
-
-```fstab
-UUID=<uuid> /srv/app ext4 defaults,noatime,nofail 0 2
-```
-
-Uygula:
-
-```bash
-echo 'UUID=<uuid> /srv/app ext4 defaults,noatime,nofail 0 2' | sudo tee -a /etc/fstab
-sudo mount -a
+sudo mkdir -p /srv/app
+ls -la /srv/app
 df -hT /srv/app
 ```
 
-## 4. `fstab` Icin Guvenli Kurallar
+Dizin boş olmalı. Bağlama öncesinde `df` üst dosya sistemini, örnekte `/` kökünü gösterir. Dolu bir dizine disk bağlamak eski dosyaları gizler. Dizin doluysa durun ve veri taşıma planı hazırlayın.
 
-- Mümkünse cihaz adi yerine `UUID` kullanin
-- Uygulama verisi icin `defaults,noatime` genelde yeterlidir
-- Kritik olmayan ek disklerde `nofail` kullanin
-- `mount -a` basarisiz ise reboot etmeyin
+```bash
+sudo cp -n /etc/fstab /root/fstab.before-app
+sudo cat /root/fstab.before-app
+sudo nano /etc/fstab
+```
 
-Riskli mount flag'ler:
+Yedeğin güncel olduğunu doğrulayın. Kök satırını koruyup **bir kez** aşağıdaki satırı ekleyin. UUID sanal örneğe aittir. Gerçek sistemde az önce okuduğunuz UUID'yi kullanın.
 
-- `noexec`: script veya binary calismasi gerekmeyen dizinlerde
-- `nodev`: device file gerekmeyen mount'larda
-- `nosuid`: suid bit gerekmeyen mount'larda
+```text
+UUID=18162ed0-2038-4afb-afde-284cf205c658 /srv/app ext4 defaults,nodev,nosuid 0 2
+```
 
-Ornek: `/tmp` icin `nodev,nosuid,noexec` mantiklidir; database data dir icin genelde degildir.
+```bash
+sudo findmnt --verify --quiet && sudo systemctl daemon-reload
+sudo mount /srv/app
+findmnt /srv/app
+df -hT /srv/app
+```
 
-## 5. Mevcut LVM Volume'u Buyut
+[findmnt](https://man7.org/linux/man-pages/man8/findmnt.8.html) ile tablo denetimi başarısızsa bağlamayın ve yeniden başlatmayın. Dene yalnızca örnek kök kaydıyla yukarıdaki ek kaydı tanır. Bağlamadan sonra `/dev/mapper/vg_data-lv_app` ve `ext4` görmelisiniz. Uygulama bu diske bağımlıysa disk yokken kök dizine veri yazmaması için servis başlangıcını bağlamaya bağlayın. Sonraki planlı açılışta aynı kontrolleri yineleyin.
 
-Bos alan ayni VG icindeyse:
+## 4. Alanı kontrollü büyütün
 
 ```bash
 sudo vgs
+sudo lvs
 sudo lvextend -L +20G -r /dev/vg_data/lv_app
-```
-
-`-r` parametresi filesystem'i de buyutur.
-
-Kontrol:
-
-```bash
+sudo vgs
 sudo lvs
 df -hT /srv/app
 ```
 
-## 6. Kök Disk Genisletme
+Örnekte `VFree` yaklaşık 30 GiB'den 10 GiB'ye iner. `LSize` 50 GiB'den 70 GiB'ye çıkar. [lvextend](https://man7.org/linux/man-pages/man8/lvextend.8.html) komutundaki `+` mevcut boyuta ekleme yapar. `-r` dosya sistemini de büyütmeye çalışır. LV büyümüş ama dosya sistemi aynı kalmışsa komutu tekrar etmeyin. Önce dosya sistemi hatasını inceleyin.
 
-Cloud tarafinda disk buyutuldu ama OS görmüyorsa zincir genelde sudur:
+Ayrı bir örnekte grupta 24 GiB boş alan ve zorunlu 8 GiB rezerv varsa en fazla 16 GiB ayırabilirsiniz. 20 GiB isteği için yeni kapasite veya değişiklik onayı alın.
 
-1. Disk büyütüldü
-2. Partition büyütüldü
-3. PV büyütüldü
-4. LV büyütüldü
-5. Filesystem büyütüldü
+### Kök diski büyütürken
 
-Ornek akış:
+Önce `lsblk -f` ve `sudo pvs` ile gerçek aygıt zincirini bulun. Sağlayıcı diski büyüttükten sonra gerekiyorsa `growpart` ile ilgili bölümü, `pvresize` ile PV'yi büyütün. `sudo vgs` yeni alanı göstermeden LV adımına geçmeyin. Bu örneğin kök diski LVM kullanmadığı için bu işlem burada uygulanmaz.
+
+## 5. Bağlamayı geri alın
+
+Yalnız örneği sonlandırırken veya bakım penceresinde, uygulamayı ve yazan süreçleri durdurduktan sonra uygulayın. Başka değişiklikler varsa eski dosyanın tamamını geri yüklemek yerine yalnız eklediğiniz satırı kaldırın.
 
 ```bash
-lsblk
-sudo growpart /dev/sda 3
-sudo pvresize /dev/sda3
-sudo lvextend -l +100%FREE -r /dev/vg_root/lv_var
+sudo umount /srv/app && sudo cp /root/fstab.before-app /etc/fstab
+sudo findmnt --verify --quiet && sudo systemctl daemon-reload
+findmnt /srv/app
+sudo lvs
 ```
 
-> Not: `growpart` paketi icin `cloud-guest-utils` gerekebilir.
-
-## 7. Disk ve Log Ayrimi
-
-Ayni volume icinde her seyi tutmak yerine su ayrim daha sagliklidir:
-
-- `/` -> OS
-- `/var/lib/docker` -> container storage
-- `/var/log` -> log hacmi
-- `/srv/app` -> uygulama datasi
-- `/var/backups` -> yedek staging alani
-
-Buyuk sistemlerde log veya docker storage'u root filesystem'den ayirmak daha guvenlidir.
-
-## 8. Verify Matrix
-
-`sudo vgs -o vg_name,vg_free vg_data` çıktısında 24 GiB boş ve 8 GiB rezerv zorunluysa kalın tahsis için üst sınır 16 GiB’dir. 20 GiB talebini sessizce küçültmeyin. Yeni onayı alın. Büyütme sonrası `sudo lvs vg_data` ve `df -hT /srv/data` değerlerini karşılaştırın. Dosya sistemi yönetim alanı nedeniyle farklı görünen rakamları eşitlemek için LV küçültmeyin.
-
-| Kontrol | Komut | Beklenen Sonuc |
-| :------ | :---- | :------------- |
-| Disk görünürlüğü | `lsblk -f` | Yeni disk / partition görünmeli. |
-| PV durumu | `sudo pvs` | Yeni partition PV olarak görünmeli. |
-| VG durumu | `sudo vgs` | Beklenen VG ve bos alan görünmeli. |
-| LV durumu | `sudo lvs` | LV aktif ve dogru boyutta olmali. |
-| Filesystem | `df -hT /srv/app` | Mount edilen filesystem ve boyut beklenen degerde olmali. |
-| `fstab` dogrulama | `sudo mount -a` | Hata dönmemeli. |
-| Boot kaliciligi | `findmnt /srv/app` | Mount reboot sonrasi da mevcut olmali. |
-
-## 9. No-Go Durumlari
-
-Su durumlarda degisikligi durdurun:
-
-- Hedef diskin hangi sunucuya veya ortama ait oldugu net degilse
-- `lsblk` ve `blkid` ciktilari ile cihaz kimligi dogrulanmadiysa
-- `fstab` değişikligi sonrası `mount -a` hata veriyorsa
-- Yeterli yedek alinmadiysa
+Bağlama kalktığında `findmnt` eşleşme bulamaz. LV ve veriler kalır. Bu işlem diski biçimlendirmeden önceki duruma döndürmez. Veri kaybında yazmayı durdurun ve doğrulanmış yedekten ayrı bir hedefe geri yükleyin.

@@ -104,6 +104,14 @@ Değişen çıktılar için komutun etkisini ve hata durumlarını [ubuntu.ts](s
 
 Derlemeden sonra `node scripts/inline-coverage.mjs --check` ile ekrandaki kabuk bloklarını sayın. Güvenlik ana sayfasını ve alt rehberlerini incelemek için `--security` ekleyin. Komut satırları arayüzle [aynı kurallarla](src/playground/inline-lines.ts) birleştirilir. Tüm satırları desteklenen blok tam, yalnızca bazı satırları desteklenen blok kısmi sayılır. Önkoşul ve yetki hataları desteklenen sonuçlardır. Denetim desteklenen her satırı rehber sırasıyla simüle eder. `--missing` seçeneği sık kullanılan komut ailelerindeki desteklenmeyen satırları rehberleriyle listeler. Bazıları betik gövdelerindedir veya yer tutucu içerir.
 
+Bölüm bazında ölçüm için derlemeden sonra `node scripts/inline-coverage.mjs --check --section=Başlangıç --section="Temel sistem" --section="AI ile geliştirme"` çalıştırın. Bu sayım yalnız terminal olarak gösterilen kabuk bloklarını kapsar. Tablo ve paragraf içindeki gerçek ortam komutlarını, dosya örneklerini veya bağımsız görevleri kapsamaz.
+
+**Çıktısı bilinmeyen bir komutu eklerken** önce hedef dağıtımın ve aracın sürümünü, gereken yetkiyi ve başlangıç durumunu belirleyin. Resmî kılavuzdaki davranışı veya yalıtılmış test makinesindeki anonimleştirilmiş çıktıyı kaynak alın. Gerçek anahtar, adres ya da müşteri verisi kullanmayın. Sonucu doğrulayamıyorsanız komutu gerçek ortam denetimi olarak açıklayın ve simülatöre başarı metni eklemeyin.
+
+- Komutları `bash`, örnek çıktıları `text`, dosya içeriğini uygun dil bloğunda gösterin. Değişken süreleri, adresleri, UUID ve PID değerlerini örnek olarak belirtin.
+- Yalnız değişmeyen ölçümleri [örnek çıktılara](src/playground/ubuntu-outputs.ts) ekleyin. Paket, izin, dosya veya servis değişikliğinden etkilenen yanıtı oturumun güncel durumundan üretin. Kayıt, doğrulama ve uygulamayı ayırın.
+- [Temel sistem testlerinde](tests/ubuntu-foundations.test.mjs) olduğu gibi eksik önkoşulu, hatalı değişikliği, başarılı sonucu ve geri dönüşü ayrı ayrı sınayın. Sessiz başarıyı, eşleşme bulunmamasını ve desteklenmeyen girdiyi ayırın. Kapsam denetimi tek başına çıktının doğru olduğunu kanıtlamaz.
+
 Davranışları karşılaştırmak için Ubuntu 24.04 [chmod](https://manpages.ubuntu.com/manpages/noble/man1/chmod.1.html), [acl](https://manpages.ubuntu.com/manpages/noble/man5/acl.5.html), [usermod](https://manpages.ubuntu.com/manpages/noble/man8/usermod.8.html), [apt-get](https://manpages.ubuntu.com/manpages/noble/man8/apt-get.8.html), [apt-mark](https://manpages.ubuntu.com/manpages/noble/man8/apt-mark.8.html), [systemctl](https://manpages.ubuntu.com/manpages/noble/man1/systemctl.1.html) ve Docker [kurulum](https://docs.docker.com/engine/install/ubuntu/), [start](https://docs.docker.com/reference/cli/docker/compose/start/), [up](https://docs.docker.com/reference/cli/docker/compose/up/) ve [down](https://docs.docker.com/reference/cli/docker/compose/down/) belgelerine bakın.
 
 

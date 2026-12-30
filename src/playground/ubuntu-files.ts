@@ -51,14 +51,13 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
     users.set(name, { uid: id, home, shell, groups: new Set(extra), locked: shell.endsWith('nologin'), expired: false });
   }
   account('root', 0, [], '/bin/bash', '/root');
-  account('ops', 1000, ['adm', 'sudo', 'releases']);
+  account('ops', 1000, guide === 'how-to/cloud-init' ? ['sudo'] : ['adm', 'sudo', 'releases']);
   account('www-data', 33, [], '/usr/sbin/nologin', '/var/www');
   account('app', 997, [], '/usr/sbin/nologin', '/opt/app');
   const deployerKey = guide === 'security/wireguard' || guide === 'security/auditd';
   if (deployerKey) account('deployer',uid++,['sudo']);
   if (guide === 'security/resource-limits') account('deploy',uid++);
   if (guide === 'security/cowrie-analysis' || guide === 'security/tarpit') account('cowrie',uid++,[],'/usr/sbin/nologin','/var/lib/cowrie');
-  if (guide === 'how-to/cloud-init') account('deployer', uid++, ['sudo']);
   if (guide === 'how-to/user-management') account('opc', uid++);
   // These chapters begin at the provisioning console and include unprefixed admin commands.
   let user = ['how-to/base-os','how-to/user-management','how-to/package-management'].includes(guide) ? 'root' : 'ops';
@@ -231,12 +230,15 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
   function actor(raw: string) {
     return raw.startsWith('sudo ') ? raw.match(/^sudo -u ([\w.-]+) /)?.[1] ?? 'root' : user;
   }
+  // A saved sshd_config takes effect on reload. Authorized keys are read on each login.
+  let loadedSsh = files.get('/etc/ssh/sshd_config') ?? '';
   function keyAllowed(name: string) {
     const info = users.get(name);
     if (!info || name === 'root' || info.shell.endsWith('nologin') || info.expired) return false;
     const dir = info.home + '/.ssh', key = dir + '/authorized_keys';
-    const allow = files.get('/etc/ssh/sshd_config')?.match(/^AllowUsers (.+)$/m)?.[1].split(/ +/);
-    return (!allow || allow.includes(name)) && !!files.get(key)?.match(/^ssh-(ed25519|rsa) \S+/m) && [info.home,dir,key].every(path => {
+    const allow = loadedSsh.split('\n').map(line => line.split('#')[0].trim())
+      .filter(line => line.startsWith('AllowUsers ')).flatMap(line => line.split(/ +/).slice(1));
+    return (!allow.length || allow.includes(name)) && !!files.get(key)?.match(/^ssh-(ed25519|rsa) \S+/m) && [info.home,dir,key].every(path => {
       const e = entries.get(path);
       return e && [name,'root'].includes(e.owner) && !(e.mode & 0o022);
     });
@@ -268,7 +270,7 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
       if (op.startsWith('getent')) {
         const group = op === 'getent group';
         const names = target ? [name] : [...(group ? groups : users).keys()];
-        if (target && !(group ? groups : users).has(name)) return fail('getent: ' + name + ' · çıkış kodu 2');
+        if (target && !(group ? groups : users).has(name)) return fail('getent: ' + name + ' · çıkış kodu 2',2);
         return names.map(n => {
           if (group) return n + ':x:' + groups.get(n) + ':' + [...users].filter(([,u]) => u.groups.has(n)).map(([k]) => k).join(',');
           const u = users.get(n)!;
@@ -579,6 +581,7 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
   }
   return {
     accounts, fileAction, actor, member, keyAllowed, write, report, users, groups, entries, fixture,
+    loadSsh(config: string) { loadedSsh = config; },
     user: () => user, cwd: () => cwd, home,
     prompt(host: string) {
       return user + '@' + host + ':' + (under(cwd,home()) ? '~' + cwd.slice(home().length) : cwd) + (user === 'root' ? '#' : '$');

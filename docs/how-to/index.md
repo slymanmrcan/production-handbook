@@ -1,6 +1,6 @@
-# Sistem Yönetimi - Kurulum & Konfigürasyon ⚙️
+# Temel sistem ve kurulum rehberleri
 
-Bu bölüm, Linux sunucunuzu sıfırdan production-ready hale getirmek için gereken **adım adım kurulum rehberlerini** içerir.
+Ubuntu veya Debian sunucusunu hazırlarken önce erişimi, ardından ağ ve disk ayarlarını doğrulayın. Her makinede tüm adımları uygulamak gerekmez.
 
 ---
 
@@ -8,21 +8,17 @@ Bu bölüm, Linux sunucunuzu sıfırdan production-ready hale getirmek için ger
 
 ### 🖥️ Temel Sistem
 
-Sunucunuzun temelini oluşturan core ayarlar:
-
 - **[Temel OS](base-os.md)** - İlk kurulum sonrası yapılması gerekenler
-- **[Cloud-Init](cloud-init.md)** - İlk boot otomasyonu ve user-data standardı
-- **[Netplan & DNS](network-baseline.md)** - Static IP, gateway ve resolver yönetimi
-- **[Disk & LVM](storage-lvm.md)** - Partition, filesystem, `fstab` ve volume büyütme
-- **[Kullanıcı Yönetimi](user-management.md)** - Kullanıcı oluşturma, sudo, SSH key
+- **[Cloud-Init](cloud-init.md)** - İlk açılışı `user-data` ile otomatikleştirme
+- **[Netplan & DNS](network-baseline.md)** - Statik IP adresi, ağ geçidi ve DNS ayarları
+- **[Disk & LVM](storage-lvm.md)** - Disk bölümü, dosya sistemi, `fstab` ve birim büyütme
+- **[Kullanıcı Yönetimi](user-management.md)** - Hesap açma, `sudo` yetkisi ve SSH anahtarı
 - **[Shell Konfigürasyonu](shell-config.md)** - `.bashrc`, alias, PATH yönetimi
 - **[Dosya İzinleri](file-permissions.md)** - chmod, chown, umask, ACL
-- **[Paket Yönetimi](package-management.md)** - apt, yum, snap kullanımı
+- **[Paket Yönetimi](package-management.md)** - APT ile güncelleme, sürüm sabitleme ve servis denetimi
 - **[Swap Bellek](swap.md)** - Swap alanı oluşturma ve optimizasyon
 
 ### 🏗️ Altyapı Servisleri
-
-Production ortamı için gerekli servisler:
 
 - **[Docker & Storage](docker.md)** - Docker kurulumu ve disk yönetimi
 - **[Nginx](nginx.md)** - Web sunucusu kurulumu
@@ -31,14 +27,10 @@ Production ortamı için gerekli servisler:
 
 ### ⚙️ Otomasyon
 
-Zamanlanmış görevler ve servis yönetimi:
-
 - **[Systemd Servis](systemd-service.md)** - Systemd ile servis tanımlama
 - **[Zamanlanmış Görevler (Cron)](cron.md)** - Cron, systemd timers, anacron, at
 
 ### 🔧 Bakım & İzleme
-
-Sistem sağlığı ve veri güvenliği:
 
 - **[Monitoring](monitoring.md)** - Sistem izleme araçları
 - **[Monitoring Stack](monitoring-stack.md)** - Prometheus + Grafana kurulumu
@@ -49,39 +41,32 @@ Sistem sağlığı ve veri güvenliği:
 - **[Sistem Snapshot (Timeshift)](snapshots.md)** - Sistem anlık görüntüleri
 - **[Sistem Klonlama (Tar)](system-clone.md)** - Sunucu klonlama
 
-### 🌐 Network
+### 🌐 Ağ
 
-Ağ ve port yönetimi:
-
-- **[Ağ/Port Kontrolleri](port-checks.md)** - Port dinleme, network troubleshooting
-
----
-
-## 📖 Nasıl Kullanılır?
-
-1. **Yeni Sunucu:** Yukarıdan aşağıya sırayla ilerleyin (Temel Sistem → Altyapı → Otomasyon → Bakım)
-2. **Belirli Bir Konu:** Sol menüden ilgili sayfaya direkt gidin
-3. **Hızlı Referans:** Her sayfada kopyala-yapıştır hazır komutlar bulacaksınız
+- **[Ağ/Port Kontrolleri](port-checks.md)** - Dinleyici, güvenlik duvarı ve uygulama yanıtını ayırt etme
 
 ---
 
 ## 🚀 Hızlı Başlangıç
 
-Yeni bir sunucu kuruyorsanız, şu sırayı takip edin:
+İlk açılıştan önce otomasyon kullanacaksanız [cloud-init](cloud-init.md) ayarlarını hazırlayın. Sunucu açıldıktan sonra **Dene** ile şu üç bilgiyi karşılaştırın.
 
-1. ✅ [Temel OS](base-os.md) - Sistem güncellemeleri, timezone, hostname
-2. ✅ [Cloud-Init](cloud-init.md) - İlk boot standardını oturt
-3. ✅ [Netplan & DNS](network-baseline.md) - Ağ temelini sabitle
-4. ✅ [Kullanıcı Yönetimi](user-management.md) - Sudo kullanıcısı oluştur
-5. ✅ [Disk & LVM](storage-lvm.md) - Veri ve log disklerini ayır
-6. ✅ [Docker](docker.md) - Container altyapısını kur
-7. ✅ [Nginx](nginx.md) - Web sunucusunu kur
-8. ✅ [TLS](tls.md) - SSL sertifikası al
-9. ✅ [Merkezi Loglama](centralized-logging.md) - Log görünürlüğünü aç
-10. ✅ [Yedekleme](backups.md) - Backup stratejisi oluştur
-11. ✅ [DR Drill](disaster-recovery-drill.md) - Restore kabiliyetini ölç
+```bash
+hostnamectl
+ip -br a
+df -hT
+```
 
-> [!TIP] > **Güvenlik:** Kurulum tamamlandıktan sonra [Güvenlik](../security/index.md) bölümüne geçerek sunucunuzu sertleştirin!
+Makine adını envanterle, ağ adresini sağlayıcı paneliyle, kök dosya sistemini ayrılan diskle karşılaştırın. Hedef farklıysa değişiklik yapmadan durun.
+
+1. [Temel sistem](base-os.md) ile güncellemeleri ve saati kontrol edin.
+2. [SSH](../security/ssh.md) ve [güvenlik duvarı](../security/firewall.md) kurallarını ikinci bir bağlantıyla doğrulayın.
+3. [Kullanıcı yönetimi](user-management.md) ile kişisel yönetici hesabını sınayın.
+4. Gerekliyse [ağ ayarlarını](network-baseline.md) değiştirin ve [veri diskini](storage-lvm.md) hazırlayın.
+5. [Docker](docker.md), [Nginx](nginx.md) ve [TLS](tls.md) adımlarını seçtiğiniz mimariye göre uygulayın.
+6. [Günlükleri](centralized-logging.md) izleyin, [yedek alın](backups.md) ve [geri yüklemeyi sınayın](disaster-recovery-drill.md).
+
+Kurulum boyunca [güvenlik kontrollerini](../security/index.md) ilgili adımla birlikte uygulayın.
 
 ---
 
@@ -90,4 +75,4 @@ Yeni bir sunucu kuruyorsanız, şu sırayı takip edin:
 - **[Güvenlik](../security/index.md)** - Sunucunuzu koruma altına alın
 - **[Şablonlar](../file-templates/postgres.md)** - Hazır konfigürasyon dosyaları
 - **[Scriptler](../scripts/index.md)** - Otomasyon scriptleri
-- **[Kontrol Listeleri](../checklists/server-first-setup.md)** - İlk kurulum checklist
+- **[Kontrol Listeleri](../checklists/server-first-setup.md)** - İlk kurulumun doğrulanması

@@ -40,7 +40,7 @@ sudo systemctl daemon-reload`,
       goal('Biçim', formatted, 'sudo mkswap /swapfile ile swap imzası oluştur.'),
       goal('Etkinleştir', active, 'sudo swapon /swapfile ile alanı kullanıma aç.'),
       goal('Kapasite', inspected, 'free -h veya swapon --show ile etkin alanı kontrol et.'),
-      goal('Kalıcı ayar', verified === config() && !!verified,
+      goal('Kalıcı ayar', verified === config() && !!verified && entries().includes(swapEntry),
         entries().includes(swapEntry) ? 'sudo findmnt --verify ile dosyayı denetle. Aynı kayıt iki kez geçiyorsa birini sil.' :
           `sudo nano /etc/fstab ile dosyayı aç. Mevcut kök kaydını koruyup yeni satıra şunu yaz\n${swapEntry}`),
     ],
@@ -102,8 +102,13 @@ sudo systemctl daemon-reload`,
         verified = '';
         return '';
       }
-      if (command === 'sudo sysctl vm.swappiness=10') swappiness = 10;
-      if (cmd === 'sysctl vm.swappiness' || command === 'sudo sysctl vm.swappiness=10') return 'vm.swappiness = ' + swappiness;
+      const change = command.match(/^sudo sysctl vm\.swappiness=(\d{1,3})$/);
+      if (change) {
+        if (+change[1] > 200) return fail('sysctl: setting key "vm.swappiness": Invalid argument');
+        swappiness = +change[1];
+        files.set('/proc/sys/vm/swappiness',swappiness + '\n');
+      }
+      if (cmd === 'sysctl vm.swappiness' || change) return 'vm.swappiness = ' + swappiness;
       if (command === "echo 'vm.swappiness=10' | sudo tee -a /etc/sysctl.conf") {
         const file = '/etc/sysctl.conf';
         files.set(file, (files.get(file) ?? '') + 'vm.swappiness=10\n');
@@ -120,7 +125,7 @@ sudo systemctl daemon-reload`,
         if (rows.some(row => row !== root && row !== swapEntry) || new Set(rows).size !== rows.length)
           return fail('/etc/fstab: Hatalı veya yinelenen kayıt. Altı alanı ve dosya yolunu kontrol et.');
         if (rows.includes(swapEntry) && !formatted) return fail('/swapfile: Geçerli bir swap alanı bulunamadı.');
-        verified = rows.includes(swapEntry) ? config() : '';
+        verified = config();
         return cmd.endsWith('--quiet') ? '' : 'Success, no errors or warnings detected';
       }
       if (command === 'sudo systemctl daemon-reload') {
@@ -160,16 +165,24 @@ function updatesLab(): Lab {
     let error = '';
     for (const path of [periodic, policy]) {
       const body = files.get(path) ?? '';
-      let group = false;
+      let group = '';
       for (const [index, raw] of body.split('\n').entries()) {
         const line = raw.split('//')[0].trim();
         if (!line) continue;
-        if (path === policy && !group && line === 'Unattended-Upgrade::Allowed-Origins {') {
-          group = true;
+        const section = line.match(/^Unattended-Upgrade::(Allowed-Origins|Package-Blacklist) \{$/);
+        if (path === policy && !group && section) {
+          group = section[1];
           continue;
         }
-        if (group && line === '};') { group = false; continue; }
-        if (group && line === security && !values.has('security')) { values.set('security', line); continue; }
+        if (group && line === '};') { group = ''; continue; }
+        if (group === 'Package-Blacklist') {
+          // Only literal package prefixes and exact names. Never run user-supplied regular expressions.
+          const pattern = line.match(/^"([a-z0-9][a-z0-9-]+\$?)";$/);
+          if (!pattern) return { values, error: path + ' · Simülasyonda yalnızca basit paket adları ve sonda $ desteklenir.' };
+          values.set('exclude:' + pattern[1], pattern[1]);
+          continue;
+        }
+        if (group === 'Allowed-Origins' && line === security && !values.has('security')) { values.set('security', line); continue; }
         const match = line.match(/^([\w:-]+)\s+"([^"]+)"\s*;$/);
         if (!match || group || values.has(match[1]) || !validSetting(path, match[1], match[2])) {
           error = `${path} · Satır ${index + 1} bu alıştırmada geçersiz veya yinelenmiş. Anahtarı, çift tırnakları ve noktalı virgülü kontrol et.`;
@@ -177,7 +190,7 @@ function updatesLab(): Lab {
         }
         values.set(match[1], match[2]);
       }
-      if (group) error = path + ' · Allowed-Origins bloğunu }; ile kapat.';
+      if (group) error = path + ' · ' + group + ' bloğunu }; ile kapat.';
     }
     return { values, error };
   }
@@ -214,13 +227,20 @@ systemctl status apt-daily-upgrade.timer`,
       const dump = cmd.match(/^apt-config dump(?: \| grep (['"]?)([\w:-]+)\1)?$/);
       if (dump) {
         const lines = [...values].map(([key, value]) => key === 'security' ?
-          'Unattended-Upgrade::Allowed-Origins:: ' + value : `${key} "${value}";`);
+          'Unattended-Upgrade::Allowed-Origins:: ' + value : key.startsWith('exclude:') ?
+          `Unattended-Upgrade::Package-Blacklist:: "${value}";` : `${key} "${value}";`);
         return dump[2] ? lines.filter(line => line.includes(dump[2])).join('\n') || noMatch : lines.join('\n');
       }
       if (/^sudo unattended-upgrades? --dry-run(?: --debug)?$/.test(command)) {
         if (!values.has('security')) return fail('No allowed origins found. 50unattended-upgrades içindeki güvenlik kaynağını kontrol et.');
         tested = config();
-        return 'Allowed origins are: o=Ubuntu,a=noble-security\nChecking: openssl\nDry run complete. No packages installed.';
+        const excluded = [...values].filter(([key]) => key.startsWith('exclude:')).map(([,pattern]) => pattern);
+        const checks = ['openssl','ornek-uygulama','ornek-uygulama-cli'].map(name => {
+          const skip = excluded.some(p => p.endsWith('$') ? name === p.slice(0,-1) : name.startsWith(p));
+          return (skip ? 'Simülasyon · hariç tutulan paket: ' : 'Checking: ') + name;
+        });
+        return ['Allowed origins are: o=Ubuntu,a=noble-security', 'Initial blacklist: ' + excluded.join(', '),
+          ...checks, 'Dry run complete. No packages installed.'].join('\n');
       }
     },
   };

@@ -1,19 +1,13 @@
-# AI-Based Development Rehberi 🤖
+# AI ile geliştirme
 
-Modern yazılım geliştirme süreçlerinde kodun, Dockerfile'ların, CI/CD akışlarının ve konfigürasyon dosyalarının büyük bölümü **AI destekli** (AI-assisted / AI-based development) üretiliyor.
+Önce uygulamanın hangi ağdan istek alacağını, kimin çalıştıracağını ve hangi veriye erişebileceğini yazın. Ardından üretilen yapılandırmayı hem dosya üzerinde hem çalışan sistemde sınayın.
 
-Bu bölümün amacı, AI'ın tek başına sunucuya bağlanıp işlem yapması değil; **geliştiricinin AI ile kod yazarken ve sistem tasarlarken sunucu/production gerçekleriyle tam uyumlu kalmasını sağlamaktır.**
+## İncelemede nelere bakılır?
 
----
-
-## Neden Bu Katman Var?
-
-AI modelleri varsayılan olarak "çalışan en kısa örneği" üretmeye eğilimlidir. Ancak varsayılan örnekler çoğu zaman production standartlarını ihlal eder:
-
-| AI'ın Varsayılan Alışkanlığı | Production Riski | Bu Handbook'taki Standart |
+| İncelenecek öneri | Production Riski | Bu Handbook'taki Standart |
 | :--- | :--- | :--- |
-| `ports: ["3000:3000"]` veya `["5432:5432"]` | Docker `iptables` üzerinden **UFW'yi bypass eder**, servis dünyaya açılır. | [Docker Gateway](../security/docker-gateway.md) + `127.0.0.1` bind veya `expose`. |
-| `FROM node:latest` / root kullanıcı | Tekrarlanabilir olmayan build ve container escape riski. | Immutable tag + multi-stage + non-root user. |
+| Gereksiz host portları | Docker yönlendirmesi UFW giriş kurallarından önce uygulanabilir. | [Özel ağlar ve loopback](../security/docker-gateway.md) |
+| Değişken imaj etiketi veya root kullanıcısı | Aynı yapı farklı imajlar üretebilir. Gereksiz yetkiler ihlalin etkisini artırabilir. | Sürümü sabitleyin ve yetkisiz kullanıcıyla çalıştırın. |
 | `.env` içine secret gömme veya repo'ya commit | Credential sızıntısı. | File-based secrets / izole runtime env. |
 | Healthcheck, log limiti ve CPU/RAM limiti yok | Memory leak veya sonsuz log host'u kilitler. | Zorunlu `/healthz`, `json-file` rotate, `limits`. |
 | `chmod 777` veya `ufw disable` ile hızlı çözüm | Güvenlik katmanlarının sessizce çökmesi. | En az yetki prensibi + doğrulanabilir config. |
@@ -37,7 +31,17 @@ AI modelleri varsayılan olarak "çalışan en kısa örneği" üretmeye eğilim
 
 ## Çalışma Prensibi (3 Kural)
 
-Compose incelemesinde `docker compose config -q` sonrasında `docker compose config --format json | jq '.services.edge.networks | keys'` ile gerçek üyelikleri kontrol edin. `internal: true` aynı ağdaki servisleri birbirinden ayırmaz. Edge yalnız ön ağda kalmalı. Model geçerli olsa bile sözleşme ihlalinde uygulamayı durdurun.
+**Dene** içinde örnek mağazanın servislerini ve ağ sınırını doğrulayın.
+
+```bash
+docker compose config -q
+docker compose config --services
+docker compose exec proxy getent hosts api
+docker compose exec proxy getent hosts postgres
+docker compose exec api getent hosts postgres
+```
+
+Proxy API'yi bulmalı, PostgreSQL adını çözememelidir. API ise PostgreSQL'e ait adresi görebilmelidir. İsim çözümleme tek başına bağlantı veya kimlik doğrulama kanıtı sağlamaz. Gerçek ağ üyeliklerini ve portları [Docker Gateway](../security/docker-gateway.md) rehberiyle karşılaştırın. Beklenmeyen erişimde yayını durdurun ve son onaylı ağ tanımına dönün.
 
 1. **Bağlamı Baştan Ver:** AI'a kod veya konfigürasyon yazdırmadan önce projenin deploy edileceği sunucu kontratını ([infra-context.md](infra-context.md)) proje kurallarına ekle.
 2. **Güvenme, Doğrula:** AI'ın ürettiği her infra çıktısı (`sshd_config`, `nginx.conf`, `docker-compose.yml`, `Dockerfile`, `.sh`) mutlaka sentaks ve güvenlik kontrolünden ([ai-audit-gates.md](ai-audit-gates.md)) geçer.

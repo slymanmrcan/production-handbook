@@ -14,6 +14,16 @@ Sunucunun IP adresine, sağlayıcının verdiği başlangıç hesabına ve kendi
 
 **Day 0 hedefi:** Yetkili hesabınla SSH üzerinden bağlanabiliyorsun ve Docker çalışıyor.
 
+**Dene** ile örnek sunucunun kimliğini ve durumunu kontrol et. Gerçek bağlantıda sunucu adını envanterle, dağıtımı kurulum hedefinle karşılaştır. Beklenmeyen bir makinedeysen işlem yapma. Başarısız birim varsa önce günlüğünü incele.
+
+```bash
+hostnamectl --static
+cat /etc/os-release
+systemctl --failed
+```
+
+Her sayfa bağımsız bir sanal makineyle başlar. Sayfa değiştirdiğinde önceki kurulum adımları taşınmaz.
+
 Henüz sunucun yoksa [bulut hazırlığından](../cloud/shared/index.md) başla. Sağlayıcıya özel rehberleri yan menüde **Rehberler → Bulut sağlayıcıları** altında bulabilirsin.
 
 1. **İlk bağlantıyı kur.** Sunucuna [SSH ile bağlan](../how-to/base-os.md#1-ilk-baglant-ssh), sistemi güncelle ve günlük yönetim için bir sudo hesabı oluştur.
