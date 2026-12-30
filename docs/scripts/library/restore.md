@@ -1,126 +1,92 @@
-# Database Restore Script ♻️
+# PostgreSQL yedeğini boş hedefte sınayın
 
-> **GÜNCELLEME (v3):** Daha sıkı önkontroller, `umask`, destructive step guardrail'leri, psql `ON_ERROR_STOP` ve restore sonrası verify adımları eklendi.
+**Güncelleme** — Eski `--force` çağrısını kaldırın. Betik oturum sonlandırmaz, veritabanı silmez. Yalnız yalıtılmış `staging-db` içinde yeni bir `drill_db` oluşturur. Ad kullanımdaysa durur.
 
-Bu script, sıkıştırılmış Postgres yedeğini Docker içindeki veritabanına geri yükler.
+:::caution[İşleme başlamadan]
+Yalnız kaynağı ve içeriği güvenilir, [yedekleme betiğinin](backup.md) ürettiği düz SQL arşivini kullanın. SQL ve `psql` komutları kod çalıştırabilir. Üretim erişimi, kimlik bilgileri ve dış bildirimleri bulunmayan geçici bir küme ayırın. Docker bağlamını, konteyner kimliğini ve bağlı diskleri ikinci bir operatörle doğrulayın. Tek başına konteyner adı yalıtım sağlamaz.
+:::
 
-> [!WARNING]
-> Bu işlem hedef veritabanını siler ve yeniden oluşturur. Önce staging ortamında test edin.
-> Restore başlamadan önce güncel volume snapshot veya ayrı bir backup alın.
-> Secret'ları CLI argümanı olarak verme; Docker Secret veya mounted file kullan.
+## 1. Kopyayı ve hedefi tanıyın
 
-## Kullanım
+**Dene** içinde iki kayıtlık örnekle çalışın. Burada boş veritabanı önceden oluşturulmuştur. Gerçek betik yeni hedefi kendisi açar.
 
 ```bash
-nano /usr/local/bin/restore-db.sh
-chmod +x /usr/local/bin/restore-db.sh
-/usr/local/bin/restore-db.sh /var/backups/db/db-2026-03-28_0200.sql.gz --force
+sudo sha256sum -c /root/db.sha256
+sudo gzip -t /var/backups/db/db-2026-01-12_094800.sql.gz
+echo $?
 ```
 
-## Operasyonel Guardrails
-
-- Bu script yalnızca bakım penceresinde çalıştırılmalıdır
-- Aynı anda backup çalışıyorsa restore başlatma
-- `postgres`, `template0` veya `template1` gibi sistem veritabanlarına restore yapma
-- Hedef veritabanında canlı trafik varsa önce erişimi kapat veya trafiği başka yere yönlendir
-- Hata olduğunda script non-zero exit ile durmalı; sessizce devam etmemeli
-
-## Kaynak Kod
+Yedekten bağımsız doğrulanmış manifestte doğru dosya için `OK`, sıkıştırma denetiminden sonra `0` arayın. Son kod yalnız son komutundur. Birinde hata varsa ilerlemeyin.
 
 ```bash
+docker exec staging-db pg_isready -q -U drill -d drill_db
+docker exec staging-db psql -X -At -U drill -d drill_db -c 'SELECT current_database(), current_user, count(*) FROM pg_tables WHERE schemaname = $$public$$;'
+```
+
+Örnekte `drill_db|drill|0` görülür. Bu sorgu yalnız `public` tablolarını sayar. Çalışan bir sunucunun veya boş bir şemanın doğru hedef olduğunu varsaymayın.
+
+## 2. Küçük örneği yükleyin
+
+Yalnız **Dene** içinde, iki satırlık doğrulanmış örneği gönderin. `sudo` sadece soldaki komutu kapsar. Sanal kullanıcı Docker erişimine sahiptir.
+
+```bash
+sudo gzip -dc /var/backups/db/db-2026-01-12_094800.sql.gz | docker exec -i staging-db psql -X -q -v ON_ERROR_STOP=1 -1 -f - -U drill -d drill_db
+echo $?
+docker exec staging-db psql -X -At -U drill -d drill_db -c 'SELECT count(*) FROM orders;'
+```
+
+İlk denemede çıkış kodu `0`, satır sayısı `2` olmalı. Üretimde bu boru hattını doğrudan kullanmayın. Akış kesilirse SQL'in geçerli bir bölümü uygulanabilir. Aşağıdaki betik önce özel bir dosyaya açar. Açılmış SQL ve hedef verisi için ayrı ayrı boş alan ayırın.
+
+## 3. Yeni kümede gerçek prova
+
+Test kümesinde `drill_admin` için `CREATEDB` ve nesne sahibi `drill` rolüne geçiş yetkisi gerekir. İçe aktarımı yapan `drill` süper kullanıcı olmamalı. İki rolün de konteyner içinde kullanıcıdan parola istemeden güvenli yerel bağlantı kurabildiğini sınayın. Gerekli uzantıları ve rollerle ilgili önkoşulları hazırlayın. [createdb](https://www.postgresql.org/docs/17/app-createdb.html) hedefi `template0` üzerinden açar.
+
+```bash title="restore-db.sh" frame="code"
 #!/usr/bin/env bash
-set -euo pipefail
-IFS=$'\n\t'
+set -Eeuo pipefail
 umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+readonly dir=/var/backups/db
+readonly container=staging-db database=drill_db role=drill
 
-BACKUP_FILE="${1:-}"
-FORCE_FLAG="${2:-}"
-CONTAINER_NAME="${CONTAINER_NAME:-postgres_container_name}"
-DB_NAME="${DB_NAME:-myapp_db}"
-DB_USER="${DB_USER:-postgres}"
-LOCK_DIR="/tmp/restore-db.lock"
+die() { printf '[restore-db] %s\n' "$1" >&2; exit 1; }
 
-log() {
-  printf '[restore-db] %s\n' "$*"
-}
+[[ $# == 2 && $1 =~ ^db-[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}\.sql\.gz$ &&
+   $2 =~ ^[0-9a-f]{64}$ ]] || die "Kullanım: restore-db.sh dosya_adı güvenilir_sha256"
+[[ -d $dir && ! -L $dir && $(stat -c '%u:%a' "$dir") == 0:700 ]] ||
+  die "Root sahipliğinde özel dizin gerekli"
+exec 9>"$dir/.db.lock"
+flock -n 9 || die "Kilit alınamadı"
+file="$dir/$1"
+[[ -f $file && ! -L $file && $(stat -c '%u:%a' "$file") == 0:600 ]] ||
+  die "Yedek dosyasını ve izinleri denetleyin"
+printf '%s  %s\n' "$2" "$file" | sha256sum -c -
+sql=$(mktemp "$dir/.restore.XXXXXXXX")
+trap 'rm -f -- "$sql"' EXIT
+gzip -dc -- "$file" > "$sql"
+[[ -s $sql ]] || die "SQL dosyası boş"
 
-die() {
-  printf '[restore-db] ERROR: %s\n' "$*" >&2
-  exit 1
-}
-
-cleanup() {
-  rmdir "$LOCK_DIR" 2>/dev/null || true
-}
-
-if [ -z "$BACKUP_FILE" ]; then
-  die "Kullanim: $0 <backup_file.sql.gz> --force"
-fi
-
-if [ "$FORCE_FLAG" != "--force" ]; then
-  die "Guvenlik icin ikinci arguman olarak --force vermelisiniz."
-fi
-
-if [ ! -f "$BACKUP_FILE" ]; then
-  die "Backup dosyasi bulunamadi: $BACKUP_FILE"
-fi
-
-if ! command -v docker >/dev/null 2>&1; then
-  die "docker komutu bulunamadi."
-fi
-
-if ! docker inspect -f '{{.State.Running}}' "$CONTAINER_NAME" >/dev/null 2>&1; then
-  die "Container bulunamadi: $CONTAINER_NAME"
-fi
-
-if [ "$(docker inspect -f '{{.State.Running}}' "$CONTAINER_NAME")" != "true" ]; then
-  die "Container calismiyor: $CONTAINER_NAME"
-fi
-
-if [ "$DB_NAME" = "postgres" ] || [ "$DB_NAME" = "template0" ] || [ "$DB_NAME" = "template1" ]; then
-  die "Sistem veritabani ustunde restore yapilamaz: $DB_NAME"
-fi
-
-if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-  die "Baska bir restore zaten calisiyor"
-fi
-
-trap cleanup EXIT
-
-log "Backup butunlugu kontrol ediliyor"
-gzip -t "$BACKUP_FILE"
-
-if ! docker exec "$CONTAINER_NAME" sh -lc 'command -v psql >/dev/null 2>&1 && command -v dropdb >/dev/null 2>&1 && command -v createdb >/dev/null 2>&1'; then
-  die "psql/dropdb/createdb container icinde bulunamadi"
-fi
-
-log "Postgres erisimi test ediliyor"
-docker exec "$CONTAINER_NAME" pg_isready -U "$DB_USER" >/dev/null
-
-log "Aktif baglantilar sonlandiriliyor"
-docker exec "$CONTAINER_NAME" psql -U "$DB_USER" -d postgres -v ON_ERROR_STOP=1 -v db_name="$DB_NAME" -c \
-  "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = :'db_name' AND pid <> pg_backend_pid();" >/dev/null
-
-log "Veritabani yeniden olusturuluyor"
-docker exec "$CONTAINER_NAME" dropdb -U "$DB_USER" --if-exists "$DB_NAME"
-docker exec "$CONTAINER_NAME" createdb -U "$DB_USER" "$DB_NAME"
-
-log "Backup import ediliyor"
-gunzip -c "$BACKUP_FILE" | docker exec -i "$CONTAINER_NAME" psql -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 >/dev/null
-
-log "Restore sonrasi kontroller"
-docker exec "$CONTAINER_NAME" psql -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -c '\dt'
-docker exec "$CONTAINER_NAME" psql -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -c 'SELECT NOW();'
-log "Restore tamamladi"
+docker exec "$container" createdb -w -h /var/run/postgresql -U drill_admin \
+  -T template0 -O "$role" "$database"
+docker exec -i "$container" psql -w -h /var/run/postgresql -U "$role" -d "$database" \
+  -X -q -v ON_ERROR_STOP=1 -1 -f - < "$sql"
 ```
 
-## Doğrulama
+[psql](https://www.postgresql.org/docs/17/app-psql.html) başlangıç dosyalarını atlar, ilk SQL hatasında durur ve girdiyi tek işlemde uygular. Kendi işlem sınırlarını yöneten, bağlantı değiştiren veya tek işlemde çalışamayan dökümler bu yönteme uygun değildir. Veritabanı oluşturma ayrı bir adımdır. Yükleme başarısız olursa hedef inceleme için kalır.
 
-`SELECT count(*) FROM public.orders;` çıktısı yedek anındaki sayıyla eşleşse de örnek bir sipariş için tutar ve durum alanlarını bağımsız kayıtla karşılaştırın. Fark varsa aynı kesim zamanını ve sürümü doğrulayın. Sonucu düzeltmek için deneme hedefinde satırları elle güncellemeyin.
+## 4. Sonucu kabul edin veya durun
 
-```bash
-/usr/local/bin/restore-db.sh /var/backups/db/db-2026-03-28_0200.sql.gz --force
-docker exec postgres_container_name psql -U postgres -d myapp_db -c '\dt'
-docker exec postgres_container_name psql -U postgres -d myapp_db -c 'SELECT NOW();'
-gzip -t /var/backups/db/db-2026-03-28_0200.sql.gz
+Arşivi ayrı test sunucusunda `root:root` sahipliğinde `0700` izinli `/var/backups/db` dizinine `0600` ile koyun. `FILE_NAME` için yalnız dosya adını, `EXPECTED_SHA256` için bağımsız kayıttaki küçük harfli özeti atayın. Kurtarma anında dosyadan yeni bir güven kaydı üretmeyin.
+
+```bash title="Yalnız yalıtılmış test sunucusunda" frame="code"
+set -Eeuo pipefail
+bash -n restore-db.sh
+shellcheck restore-db.sh
+sudo install -o root -g root -m 0750 restore-db.sh /usr/local/bin/restore-db.sh
+sudo /usr/local/bin/restore-db.sh "${FILE_NAME:?}" "${EXPECTED_SHA256:?}"
+sudo docker exec staging-db psql -X -At -U drill -d drill_db -c 'SELECT count(*) FROM public.orders;'
 ```
+
+`orders` yerine kaynağınızdaki bilinen tabloyu seçin. Satır sayısını, son işlemi, örnek siparişin tutarını ve durumunu yedek anındaki kayıtla karşılaştırın. Uygulamadan okuma yapın ve [kurtarma süresini ölçün](../../how-to/disaster-recovery-drill.md). Yalnız SQL'in tamamlanması geçiş onayı vermez.
+
+Özet farkında, mevcut hedefte veya SQL hatasında işlem başarısız olmalı. Üretimi yönlendirmeyin. Kanıtı koruyup test erişimini kapatın. [Arıza rehberine](../../runbooks/backup-restore-fail.md) göre yeni ve boş bir ortamda tekrarlayın.

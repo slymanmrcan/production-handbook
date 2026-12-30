@@ -43,12 +43,12 @@ export const automation = {
   scripts: script('report', 'hostname > report.txt\ndf -h / >> report.txt', {
     title: 'İlk sistem raporu betiğini kur',
     intro: 'Önce makine adını report.txt dosyasına yaz. Kök diskin okunabilir kullanımını aynı dosyanın sonuna ekle. Çalıştırma iznini yalnız kendine ver.',
-    verify: [['head -1 report.txt', null, 'web-01'], ['tail -1 report.txt', null, '/dev/vda1  40G  12G  26G  32% /']],
+    verify: [['head -1 report.txt', null, 'web-01'], ['wc -l report.txt', null, '3 report.txt']],
   }),
   'scripts/bash-guide': script('count', 'input="daily report.txt"\nwc -l < "$input" > count.txt', {
     title: 'Boşluk içeren dosya yolunu Bash ile işle',
     intro: 'daily report.txt yolunu input değişkenine ata. Dosya adını yazdırmadan satır sayısını count.txt içine al. Değişkeni tırnak içinde kullan.',
-    verify: [['head -1 count.txt', null, '846'], ['shellcheck count.sh', null, '']],
+    verify: [['head -1 count.txt', null, '3'], ['wc -l count.txt', null, '1 count.txt']],
   }),
   'scripts/conventions': script('workspace', 'umask 077\nmkdir -p reports\nprintf "%s\\n" ready > reports/status', {
     title: 'Tekrar çalıştırılabilir betik hazırla',
@@ -70,12 +70,12 @@ export const automation = {
   }),
   'scripts/execution': {
     title: 'Betiği tek seferlik systemd servisine dönüştür',
-    intro: 'Kurulu rapor betiğini reports kullanıcısı altında oneshot olarak çalıştır. Yeni ayrıcalıkları engelle ve sonucu günlükte kontrol et.',
+    intro: 'Kurulu rapor betiğini reports kullanıcısı altında oneshot olarak çalıştır. StateDirectory=reports ile /var/lib/reports çalışma dizinini ve 0077 maskesini ayarla. Yeni ayrıcalıkları engelle ve raporu kontrol et.',
     file: '/etc/systemd/system/report-run.service',
-    target: '[Service]\nType=oneshot\nUser=reports\nExecStart=/usr/local/bin/report.sh\nNoNewPrivileges=true',
+    target: '[Service]\nType=oneshot\nUser=reports\nStateDirectory=reports\nWorkingDirectory=/var/lib/reports\nUMask=0077\nExecStart=/usr/local/bin/report.sh\nNoNewPrivileges=true',
     check: 'sudo systemd-analyze verify /etc/systemd/system/report-run.service',
     apply: ['sudo systemctl daemon-reload', 'sudo systemctl start report-run.service'],
-    verify: [['journalctl -u report-run.service -n 3 --no-pager', '', 'report.sh: generated 24 rows\nFinished report-run.service.']],
+    verify: [['sudo head -1 /var/lib/reports/report.txt', null, 'web-01']],
   },
   'scripts/library/audit': script('socket-audit', "stat -c '%a %U %G' /var/run/docker.sock > socket.txt\ngrep -qx '660 root docker' socket.txt", {
     title: 'Docker soketi için izin denetimi yaz',
@@ -88,13 +88,12 @@ export const automation = {
     prepare: [['pg_isready -d orders_lab', '/var/run/postgresql:5432 - accepting connections']],
     verify: [["stat -c '%a' orders.sql.gz", null, '600'], ['gzip -t orders.sql.gz', null, '']],
   }),
-  'scripts/library/restore': script('restore', 'gzip -t orders.sql.gz\ngzip -dc orders.sql.gz | psql -X -v ON_ERROR_STOP=1 -d restore_test', {
+  'scripts/library/restore': script('restore', 'gzip -t orders.sql.gz\ngzip -dc orders.sql.gz | psql -X -q -v ON_ERROR_STOP=1 -1 -f - -d restore_test', {
     title: 'Boş hedefe geri yükleme betiği kur',
     intro: 'Yalnız restore_test veritabanına erişen kullanıcıyla çalış. Güvenilir orders.sql.gz arşivini denetle ve ilk SQL hatasında dur. Üretim bağlantısı yok.',
     prepare: [["psql -XAt -d restore_test -c 'SELECT current_database(), current_user;'", 'restore_test|dr_loader'],
       ['psql -XAt -d restore_test -c "SELECT count(*) FROM pg_tables WHERE schemaname = \'public\';"', '0']],
-    result: 'BEGIN\nCREATE TABLE\nCOPY 3240\nCOMMIT',
-    verify: [["psql -XAt -d restore_test -c 'SELECT count(*) FROM public.orders;'", null, '3240']],
+    verify: [["psql -XAt -d restore_test -c 'SELECT count(*) FROM public.orders;'", null, '2']],
   }),
   'scripts/library/health-check': script('health', 'curl -fsS http://127.0.0.1:4200/readyz > ready.json\njq -e \'.ready == true\' ready.json', {
     title: 'Hazırlık kontrolü kur',

@@ -42,7 +42,7 @@ sudo gzip -dc /var/backups/db/db-2026-01-12_094800.sql.gz | docker exec -i stagi
 echo $?
 ```
 
-Her iki işlem de sıfırla bitmelidir. Akışın erken kesilmesi halinde geçerli bir SQL öneki işlenmiş olabilir. Hatalı hedefi hizmete açmayın, ayrı bir boş veritabanında yeniden deneyin. [Kütüphane betiği](../scripts/library/restore.md) hedefi silip yeniden oluşturduğundan bu provada kullanılmaz.
+Her iki işlem de sıfırla bitmelidir. Akışın erken kesilmesi halinde geçerli bir SQL öneki işlenmiş olabilir. Hatalı hedefi hizmete açmayın, ayrı bir boş veritabanında yeniden deneyin. [Kütüphane betiği](../scripts/library/restore.md) hedefi kendisi oluşturur. Bu provadaki gibi önceden açılmış bir hedefte durur.
 
 ```bash
 docker exec staging-db psql -X -At -U drill -d drill_db -c 'SELECT count(*) FROM orders;'

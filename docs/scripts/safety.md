@@ -1,156 +1,60 @@
-# Script Güvenliği
+# Betiğe ve girdilerine güvenmeden önce
 
-Script, doğru tasarlanmadığında güvenlik açığını otomasyona dönüştürür. Bu bölümün amacı işi yavaşlatmak değil, geri dönüşsüz hataları engellemektir.
+Bir betiği çalıştırmadan önce kaynağı, yazabildiği dizinleri, hangi hesapla çalıştığını ve hata halinde hangi dosyaların kalacağını belirleyin.
 
-## 1. Secret Yönetimi
+## 1. Sırların içeriğini açmadan izinleri inceleyin
 
-Secret'i script içine gömmeyin.
-
-Kaçın:
+**Dene** içinde `/run/secrets/db_password` yalnız eğitim amaçlı bir dosyadır. Uygulama `app` hesabıyla çalışır. Gerçek parola veya anahtar girmeyin.
 
 ```bash
-DB_PASSWORD="cokgizlisifre"
-API_TOKEN="..."
+sudo stat -c '%U %G %a %n' /run/secrets/db_password
+sudo -u app test -r /run/secrets/db_password
+echo $?
+test -r /run/secrets/db_password
+echo $?
 ```
 
-Tercih et:
+Örnekte sahibi `app`, izin `600`. Uygulama okuyabilir, `ops` hesabı doğrudan okuyamaz. `test -r` erişimi kontrol eder. Parolanın doğru olduğunu uygulamanın güvenli bağlantı testiyle doğrulayın.
 
-- environment variable
-- repo dışında kalan `.env`
-- dedicated secret file
-- cloud secret manager veya parameter store
+[Dosya tabanlı sırları](../security/secrets.md) imaj, Git, günlük ve genel yedek kapsamının dışında tutun. `.env` dosyasını kabukta çalıştırmayın. `source` komutları da yürütür. `set -x`, tüm ortamı yazdırma ve parola argümanları hassas bilgiyi açığa çıkarabilir.
 
-Kontrol akışı:
+## 2. Kaynağın değiştiğini yakalayın
+
+Yayıncıdan gelen dosyayı yalnız yetkili hesabın yazabildiği ayrı bir dizine indirin. Çalıştırmadan önce imzayı güvenilir anahtarla veya özeti bağımsız doğrulanmış bir kayıttan denetleyin. Dosyanın yanında aynı kaynaktan alınan yeni bir özet tek başına kaynağı doğrulamaz.
+
+**Dene** içinde `release.txt` zararsız bir metin, `SHA256SUMS` ise bağımsız kayıt örneğidir.
 
 ```bash
-test -f .env && source .env
-printf '%s\n' "${DB_PASSWORD:-missing}"
+cat SHA256SUMS
+sha256sum -c SHA256SUMS
+cp -n release.txt release.before
 ```
 
-Not:
-
-- `.env` dosyasını log'a basma
-- backup setine yanlışlıkla dahil etme
-- image içine kopyalama
-- `set -x` açıkken secret çalıştırma
-
-## 2. İndirilen Scriptler
-
-`curl | bash` production standardı değildir.
-
-Kötü örnek:
+Yalnız bu örneğin içeriğini değiştirin.
 
 ```bash
-curl https://site/setup.sh | bash
+echo changed > release.txt
+sha256sum -c SHA256SUMS
+echo $?
 ```
 
-Güvenli akış:
-
-1. indir
-2. incele
-3. checksum veya imza doğrula
-4. çalıştır
+`FAILED` ve sıfırdan farklı kod işlemeyi durdurmalıdır. [Özet denetimini](https://www.gnu.org/software/coreutils/manual/html_node/cksum-invocation.html) geçirmek için manifesti yeniden yazmayın. Gerçekte şüpheli kopyayı inceleme için koruyun. Burada bilinen kopyaya dönün.
 
 ```bash
-curl -fsSLO https://site/setup.sh
-sed -n '1,120p' setup.sh
-sha256sum setup.sh
-bash setup.sh
+cp release.before release.txt
+sha256sum -c SHA256SUMS
+echo $?
 ```
 
-Eğer yayıncı imza veriyorsa `gpg --verify` kullan. İndirme bitmeden çalıştırma. İçeriği görmeden prod host'ta tetikleme.
+`OK` yalnız kayıttaki baytlarla eşleşmeyi gösterir. Betiğin tamamını ve dışarıdan çağırdığı dosyaları inceleyin. `bash -n` ve `shellcheck` sonrasında yalıtılmış ortamda yetkisiz hesapla deneyin.
 
-## 3. Geçici Dosyalar ve Cleanup
+## 3. Yetki ve dosya sınırları
 
-Destructive işlem yapıyorsan temp file kullan ve cleanup'i garanti altına al.
+| Risk | Kontrol | Hata halinde |
+| --- | --- | --- |
+| Yönetici olarak değiştirilebilir dosya çalıştırmak | `namei -l /usr/local/bin/backup-db.sh` ile tüm yolu inceleyin. | Üst dizin veya betik yetkisiz hesaba açıksa durun. |
+| İstenmeyen hedefe yazmak | İzin verilen dizini sabitleyin, dosya adını doğrulayın ve yolları tırnaklayın. | Boş değer, beklenmeyen yol veya sembolik bağlantıda reddedin. |
+| Geçici çıktı sızıntısı | `umask 077`, [mktemp](https://www.gnu.org/software/coreutils/manual/html_node/mktemp-invocation.html) ve yalnız o dosyayı kaldıran `EXIT` tuzağı kullanın. | Önceki sağlam kopyayı koruyun. Kesinti sonrası kalıntıları inceleyin. |
+| İkinci çalışmada değişen yapılandırma | Yönetilen bir ek dosya ve önceki sürümün kopyasını kullanın. | Farkı inceleyin. SSH için `sudo sshd -t`, Nginx için `sudo nginx -t` başarısızsa etkinleştirmeyin. |
 
-```bash
-tmp_file="$(mktemp "${TMPDIR:-/tmp}/backup.XXXXXX")"
-trap 'rm -f "$tmp_file"' EXIT
-```
-
-Bu yaklaşım, yarım kalan çıktının hedef dosyayı bozmasını engeller.
-
-## 4. Yetki Sınırı
-
-Root yalnızca gerçekten gerekliyse kullanılmalı. Script'in tamamını root yerine sadece gereken komutu `sudo` ile yükseltmek daha doğrudur.
-
-Kontrol:
-
-```bash
-if [[ ${EUID:-$(id -u)} -ne 0 ]]; then
-  echo "root gerekli"
-  exit 1
-fi
-```
-
-Root gerekmiyorsa dedicated kullanıcı ile çalış.
-
-## 5. Input ve Path Güvenliği
-
-Kullanıcı girdisi, environment ve path her zaman quote edilmeli. Destructive komutlarda ekstra guard kullan.
-
-Yanlış:
-
-```bash
-rm -rf $DIR
-```
-
-Doğru:
-
-```bash
-rm -rf -- "$DIR"
-```
-
-En azından şu kuralları uygula:
-
-- allowlist kullan
-- regex ile doğrula
-- boş değerleri fail say
-- `eval` kullanma
-- `ls` çıktısını parse ederek karar verme
-
-## 6. Konfigürasyon Yazma ve Idempotency
-
-`/etc/ssh/sshd_config`, `/etc/fstab`, `/etc/sysctl.conf` gibi dosyalara kör `>>` append etmek, script ikinci kez çalıştığında duplicate satır üretir.
-
-Kaçın:
-
-```bash
-echo "vm.swappiness=10" >> /etc/sysctl.conf
-```
-
-Tercih et:
-
-- drop-in dosyası kullan (`/etc/ssh/sshd_config.d/*.conf`, `/etc/sysctl.d/*.conf`)
-- tek sorumluluğu olan yönetilen blok yaz
-- aynı satır zaten varsa append etme
-
-Kontrol:
-
-```bash
-grep -R "^vm.swappiness=10$" /etc/sysctl.conf /etc/sysctl.d 2>/dev/null
-```
-
-## 7. Riskli Pattern'ler
-
-| Pattern | Risk | Yapılacak |
-| :------ | :--- | :-------- |
-| `rm -rf` | Geri dönüşsüz silme | Önce path ve glob doğrula |
-| `chmod 777` | Gereksiz geniş yetki | En az yetki ver |
-| `chown -R` | Büyük dizinde yıkıcı olabilir | Hedefi daralt |
-| `docker system prune -a` | Image kaybı | Bilinçli bakımda ve timer ile kullan |
-| `journalctl --vacuum-time=1s` | Aşırı agresif log temizliği | Retention politikası ile uygula |
-| `set -x` | Secret sızıntısı | Debug modunda kapalı tut |
-| `>> /etc/*.conf` | Duplicate config ve drift | Drop-in veya yönetilen blok kullan |
-
-## 8. Verify Matrix
-
-| Kontrol | Komut | Beklenen Sonuç |
-| :------ | :---- | :------------- |
-| Secret leak var mı | `rg -n '(password\|token\|secret\|key)' .` | Hardcoded secret olmamalı |
-| Syntax kontrolü | `bash -n <script>.sh` | Parse hatası olmamalı |
-| Lint kontrolü | `shellcheck <script>.sh` | Kritik hata olmamalı |
-| Root gerekliliği doğru mu | Script başındaki EUID kontrolü | Gereksiz root kullanımı olmamalı |
-| İndirme akışı güvenli mi | `sed -n '1,120p' setup.sh` | Çalıştırmadan önce içerik okunmalı |
-| Config yazımı idempotent mi | `grep -R 'managed by' /etc/*.d /etc 2>/dev/null` | Aynı ayar tekrar append edilmemeli |
+Silme ve sahiplik işlemlerini genel dizin ağaçlarına uygulamayın. Tırnaklama tek başına yolun doğru olduğunu kanıtlamaz. Docker erişimi de yönetici yetkisi sağlayabilir. [Kısıtlı dağıtım hesabı](../how-to/cicd-deploy.md) ile insan yöneticiyi ayırın. Sızıntı şüphesinde çalışmayı durdurun, erişimi iptal edin ve [olay müdahalesini](../runbooks/suspected-compromise.md) başlatın.

@@ -1,52 +1,69 @@
-# Script Çalıştırma Standartları
+# Betiği systemd ile çalıştırın ve zamanlayın
 
-Script yazmak başlangıçtır. Production standardı, o scriptin nasıl tetiklendiği, nasıl gözlemlendiği ve hata anında nasıl davrandığı ile belirlenir.
+İlk denemeyi ön planda yapın. Tek seferlik işi `Type=oneshot` servisine, tekrarını zamanlayıcıya bağlayın. Sürekli çalışan süreç için [ayrı bir servis](../how-to/systemd-service.md) tanımlayın. systemd bulunmuyorsa [cron](../how-to/cron.md) ile çalışma dizinini, günlükleri, zaman aşımını ve çakışma kilidini ayrıca planlayın.
 
-## 1. Tercih Sırası
+## 1. Birimi yüklemeden önce sınayın
 
-| Senaryo | Doğru Model | Kaçın |
-| :------ | :---------- | :---- |
-| Tek seferlik operasyon | `bash /usr/local/bin/script.sh` | `nohup` ile rastgele arka plana atmak |
-| Zamanlanmış görev | `systemd timer` + `oneshot service` | Sadece cron'a güvenmek |
-| Uzun yaşayan yardımcı süreç | `systemd service` | `while true; do ...; done` |
-| Geliştirme testi | `systemd-run --pty --wait` | Prod unit'i bozmadan deneme yapmak |
+**Dene** içinde `reports` hesabı ve kurulu bir rapor betiği varsayılır. Örnek, birim dosyasını ve denetim sırasını izler. Gerçek systemd işlemi veya gerçek rapor üretmez. Editörde aşağıdaki tam dosyayı kaydedin.
 
-Systemd destekli bir host'ta varsayılan seçim `systemd` olmalıdır. Cron, yalnızca legacy ortam veya çok basit görevler için geri planda kalmalıdır.
+```bash
+sudo nano /etc/systemd/system/report-run.service
+```
 
-## 2. Cron Ne Zaman Kabul Edilir
+```ini title="/etc/systemd/system/report-run.service"
+[Service]
+Type=oneshot
+User=reports
+StateDirectory=reports
+WorkingDirectory=/var/lib/reports
+UMask=0077
+ExecStart=/usr/local/bin/report.sh
+NoNewPrivileges=true
+```
 
-Cron'u ancak şu koşullarda seç:
+```bash
+sudo systemd-analyze verify /etc/systemd/system/report-run.service
+sudo systemctl daemon-reload
+sudo systemctl start report-run.service
+echo $?
+```
 
-- hedef sistemde systemd yoksa
-- iş çok basit ve dış bağımlılığı yoksa
-- log, timeout ve retry davranışı ayrıca tanımlanmışsa
+Sanal doğrulama yalnız bu örneği tanır. Dosyayı değiştirdiğinizde adımları baştan uygulayın. Gerçek sistemde `daemon-reload` birim tanımlarını yeniden okur. İşin kendisini `start` tetikler. [StateDirectory](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html) ile rapor hesabına ayrılmış dizini kullanın. [Rapor betiğinin](index.md) göreli çıktısı bu örnekte `/var/lib/reports/report.txt` olur.
 
-Cron kullanacaksan bile job'ı "sessiz" bırakma. Çıktıyı dosyaya veya merkezi log sistemine yönlendir, beklenen exit code'u izle ve başarısızlık alarmı üret.
+```bash
+systemctl is-active report-run.service
+echo $?
+systemctl --failed
+```
 
-## 3. Systemd Service + Timer Modeli
+[Oneshot servis](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html) `RemainAfterExit` olmadan başarılı çalıştıktan sonra `inactive` durumuna döner. Örnekte `is-active` için `3` görülür. Önceki `start` komutunun durumunu ayrı okuyun. Gerçekte `systemctl show report-run.service -p Result -p ExecMainStatus` ile son sonucu, günlük ve rapor zamanıyla karşılaştırın.
 
-Önerilen yapı iki parçadır: bir `service` işi çalıştırır, bir `timer` bunu planlar.
+## 2. Yedek işini hazırlayın
 
-```ini
+Gerçek örnek [PostgreSQL yedekleme betiğini](library/backup.md) ve onun root sahipliğindeki dizinini kullanır. Rapor örneğinden bağımsızdır. Docker soketi ve arşiv dizinine erişim gerektiğinden bu işe yönetici yetkisi verilmiştir. `ExecStart` yoluna ve üst dizinlere yalnız root yazabilmelidir.
+
+```ini title="/etc/systemd/system/backup.service"
 [Unit]
-Description=Database backup job
-Wants=network-online.target
-After=network-online.target
+Description=PostgreSQL database backup
+Requires=docker.service
+After=docker.service
 
 [Service]
 Type=oneshot
 User=root
 Group=root
 ExecStart=/usr/local/bin/backup-db.sh
+TimeoutStartSec=30min
+UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
 ProtectHome=true
 ```
 
-```ini
+```ini title="/etc/systemd/system/backup.timer"
 [Unit]
-Description=Run database backup daily
+Description=Daily PostgreSQL backup
 
 [Timer]
 OnCalendar=*-*-* 03:00:00
@@ -58,79 +75,25 @@ AccuracySec=1m
 WantedBy=timers.target
 ```
 
-Bu modelin avantajı şudur:
+Takvim makinenin yerel saatini kullanır. [Persistent](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html) kapalıyken kaçırılmış en az bir zaman varsa yeniden etkinleştirmede işi tetikleyebilir. Her kaçırılan çalışmayı tek tek tekrarlamaz. Rastgele gecikmeyi ve zaman aşımını yedek boyutuna göre ayarlayın.
 
-- tetikleme açıkça görünür
-- kaçan job `Persistent=true` ile telafi edilir
-- çıktılar journal'da kalır
-- service tarafında hardening eklenebilir
+## 3. Önce elle çalıştırın
 
-## 4. Test ve Devreye Alma
+İki dosyayı başlıklarındaki konuma kurduktan sonra test sunucusunda çalışın. Başlatma başarısızsa hata günlüğünü ayrıca okuyun.
 
-Unit dosyası yazıldıktan sonra sırayla şunları yap:
-
-```bash
-sudo systemd-analyze verify backup.service backup.timer
+```bash title="Gerçek systemd sunucusunda ön kontrol" frame="code"
+set -Eeuo pipefail
+sudo systemd-analyze verify /etc/systemd/system/backup.service /etc/systemd/system/backup.timer
 sudo systemctl daemon-reload
-sudo systemctl enable --now backup.timer
-systemctl list-timers --all | rg backup
 sudo systemctl start backup.service
-journalctl -u backup.service -n 50 --no-pager
+systemctl show backup.service -p Result -p ExecMainStatus
+sudo journalctl -u backup.service -n 50 --no-pager
 ```
 
-Bir job'ı canlıya almadan önce en az bir kez manuel tetikle ve log'u oku. Timer'ın listede görünmesi tek başına yeterli değildir.
+Yeni arşivin zamanını, özetini ve ayrı kümede geri yüklenebildiğini sınayın. Bu servis yalnız yerel kopya üretir. [Uzak yedekleme](../how-to/backups.md) için aynı işi iki kez zamanlamayın.
 
-## 5. Foreground ve Background Yönetimi
+## 4. Zamanlayıcı ve geri dönüş
 
-Arka plana atılmış shell job'ları, production'da en çok sorun çıkaran modeldir. Özellikle şu davranışlardan kaçın:
+Yalnız elle çalışma geçerse `sudo systemctl enable --now backup.timer` ile zamanlayıcıyı açın. `systemctl list-timers --all backup.timer` ile önceki ve sonraki tetiklemeleri okuyun. Yeni çalışmadan sonra servis sonucunu ve yedek yaşını tekrar denetleyin.
 
-- `nohup script.sh &`
-- terminal kapatıp işin yaşamasını beklemek
-- PID takibi olmadan kendi kendine uzayan döngüler
-
-Tercih edilen seçenekler:
-
-- `systemd service`
-- `systemd-run --unit ...`
-- journal üzerinden log toplama
-
-Örnek:
-
-```bash
-sudo systemd-run --unit=tmp-job --on-active=5m /usr/local/bin/health-check.sh
-journalctl -u tmp-job -f
-```
-
-## 6. Loglama Davranışı
-
-Shell çıktısını kaybetme. Journal, en temiz varsayılan hedeftir. Eğer dosyaya yazman gerekiyorsa logrotate ve retention da aynı anda düşünülmelidir.
-
-Dosyaya yönlendirme gerekiyorsa örnek:
-
-```bash
-exec > >(tee -a /var/log/backup.log) 2>&1
-```
-
-Bu yaklaşımda dosya büyümesini ve yetki modelini ayrıca yönet.
-
-## 7. Failure Politikası
-
-Her script için şu noktalar net olmalı:
-
-- timeout kaç saniye veya dakika?
-- hangi exit code job failure sayılır?
-- retry var mı, varsa kaç defa?
-- aynı saat içinde ikinci tetikleme olursa ne olur?
-- partial başarıyı nasıl bildirir?
-
-Bu kararlar script içine yorum olarak değil, gerçek unit veya markdown standardı olarak yazılmalı.
-
-## 8. Verify Matrix
-
-| Kontrol | Komut | Beklenen Sonuç |
-| :------ | :---- | :------------- |
-| Timer görünür mü | `systemctl list-timers --all` | Job zamanlayıcı listede olmalı |
-| Service çalışıyor mu | `systemctl status <unit>` | `active` ya da son run sonucu görünmeli |
-| Config doğrulandı mı | `systemd-analyze verify <unit>` | Unit parse hatası olmamalı |
-| Log erişimi var mı | `journalctl -u <unit> -n 50` | Son çalışma çıktıları okunmalı |
-| Manuel tetikleme başarılı mı | `sudo systemctl start <unit>` | Tek seferlik run fail olmamalı |
+Başarısızlıkta `sudo systemctl disable --now backup.timer` yeni tetiklemeleri keser. Çalışmakta olan servisin durumunu ayrıca inceleyin. Kilit çakışmasını veya zaman aşımını çözmeden yeniden denemeyin. Önceki birim ve betiği geri alın, doğrulama ve elle çalıştırmayı tekrarlayın. Günlük saklama süresini ve başarısız iş alarmını test edin.

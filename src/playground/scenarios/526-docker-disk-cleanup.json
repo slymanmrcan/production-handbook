@@ -45,16 +45,16 @@
         { "label": "Hacim temizleme izni", "initial": "1", "answers": ["0"], "hint": "Otomatik bakımda hacim silmeyi kapalı tutmak için 0 değerini yaz." },
         { "label": "Deneme modu", "initial": "0", "answers": ["1"], "hint": "Betik, DRY_RUN değeri 1 olduğunda temizlik komutlarını yalnızca yazdırır." }
       ],
-      "hint": "ALLOW_VOLUME_PRUNE hacim temizliğini, DRY_RUN komutların sadece yazdırılmasını kontrol eder.",
+      "hint": "ALLOW_VOLUME_PRUNE yalnız 0 kabul eder. DRY_RUN=1 temizlik komutlarını yazdırır.",
       "explanation": "Değerler aynı çağrıda betiğe iletilir. Ayrı kabuk atamaları yeni sürece aktarılmayabilir. sudo politikası bu atamalara izin vermiyorsa dur. Deneme çıktısı doğrulanmadan temizlik yapma.",
       "verification": "Bakım betiğini silme yapmadan inceleyecek şekilde ayarladın."
     },
     {
       "question": "Denemenin plan.log kaydını ve ekibin yalnız önbellek temizliğine ait disk.tsv ölçümlerini oku. Sonra orders:2.4.1 kimliğini docker image inspect ile ve hacimleri docker volume ls -q ile denetle.",
       "acceptedCommands": ["cat plan.log disk.tsv && docker image inspect -f '{{.Id}}' orders:2.4.1 && docker volume ls -q", "cat plan.log disk.tsv && docker image inspect -f '{{.Id}}' orders:2.4.1 && docker volume ls --quiet", "cat plan.log disk.tsv && docker image inspect -f '{{.Id}}' orders:2.4.1 && sudo docker volume ls -q", "cat plan.log disk.tsv && docker image inspect -f '{{.Id}}' orders:2.4.1 && sudo docker volume ls --quiet"],
-      "expectedOutput": "[maintenance.sh] [dry-run] docker system prune -af\n[maintenance.sh] docker volume prune skipped; set ALLOW_VOLUME_PRUNE=1 to enable\nbefore  disk=88%  rollback=sha256:5b1754c48a89babcc16ed76bd92cf340136334aef827c61c4f6ee3375cf294a1\nafter   disk=76%  action=builder-cache-only\nsha256:5b1754c48a89babcc16ed76bd92cf340136334aef827c61c4f6ee3375cf294a1\nledger_pgdata\npgdata_backup\nredis_data",
+      "expectedOutput": "[maintenance.sh] [dry-run] docker builder prune --filter until=168h --force\n[maintenance.sh] docker volume prune skipped\n[maintenance.sh] [dry-run] apt-get clean\nbefore  disk=88%  rollback=sha256:5b1754c48a89babcc16ed76bd92cf340136334aef827c61c4f6ee3375cf294a1\nafter   disk=76%  action=builder-cache-only\nsha256:5b1754c48a89babcc16ed76bd92cf340136334aef827c61c4f6ee3375cf294a1\nledger_pgdata\npgdata_backup\nredis_data",
       "hint": "İki kayıt dosyasını cat ile sırayla oku. İmaj için .Id alanını seç. Son olarak yalnız hacim adlarını listele.",
-      "explanation": "Kısaltılmış planda genel prune geri dönüş imajını da hedeflerdi. Bu plan reddedildi. Ekip yalnız önbelleği temizledi. İmaj kimliği aynı ve doluluk 12 puan düştü. Hacim adları içerik bütünlüğü için yeterli kanıt sağlamaz.",
+      "explanation": "Kısaltılmış plan iki önbelleği kapsıyor. Ekip yalnız derleme önbelleğini ayrı bir adımda temizledi. İmaj kimliği aynı ve doluluk 12 puan düştü. Hacim adları içerik bütünlüğü için yeterli kanıt sağlamaz.",
       "verification": "Deneme planını gerçek işlemle karşılaştırıp disk ve imajı kontrol ettin."
     },
     {

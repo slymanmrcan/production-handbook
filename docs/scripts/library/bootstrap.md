@@ -1,50 +1,52 @@
-# Server Bootstrap Script 🛡️
+# Yeni sunucuda ilk kurulumu yapın
 
-Bu betik yeni bir Ubuntu/Debian sunucusunda temel kurulumu yapar. SSH geçişinden önce ve sonra bağımsız konsoldan erişim doğrulaması gerekir.
+**Güncelleme** — Yönetim IPv4 adresi ve ikinci oturum onayı zorunlu. Varsayılanlar [ilk kurulum listesiyle](../../checklists/server-first-setup.md) uyumlu olarak mevcut SSH portu `22` ve `UTC`. Paket yükseltmesini ayrı bakımda planlayın.
 
-> **Güncelleme v4** — Yönetici parolası artık kilitlenmiyor. Onaylı anahtar, yerel parola ve sudo politikası hazır olana kadar betik SSH ve UFW ayarlarını değiştirmeden durur. Otomatik Docker grubu üyeliği kaldırıldı.
+## 1. Erişimi önce kanıtlayın
 
-> **GÜNCELLEME (v3):** Idempotent config yazımı, daha sıkı SSH/Docker hardening, `curl | sh` kaldırımı ve doğrulama adımları güçlendirildi.
-
-## Özellikler
-
-- **Kullanıcı:** İnsan yönetici için `ops`. [CI hesabını](../../how-to/cicd-deploy.md) ayrı tutun.
-- **SSH:** Port 2222, Root Login Kapalı, Timeout ayarları.
-- **Güvenlik:** UFW, Fail2Ban (SSH korumalı), Kernel Hardening.
-- **Sistem:** Timezone (Europe/Istanbul), Swap, Auto-Upgrades.
-- **Docker:** Docker Engine + Compose v2.
-
-## Kullanım
-
-Yeni sunucuda önce [resmî Docker APT deposunu](../../how-to/docker.md) dağıtımınıza göre ekleyin. Betik Docker CE ve Compose eklentisini aynı depodan kurar. Mevcut bir Docker kurulumunu bu betikle dönüştürmeyin.
-
-Yalnız yeni kurulumda, açık kalan bağımsız root konsolundan çalışın. Varsayılan yönetici `ops`. Yeniden çalıştırırken aynı `NEW_USER` değerini kullanın. Mevcut bir makinede otomatik hesap değişimi yapmayın. Mevcut SSH erişiminin yalnız anahtarla olduğunu doğrulayın. Yönetim portunu önce sağlayıcı tarafında izinli kaynaklara açın.
+**Dene** içinde `ops` oturumunda anahtar dosyasını ve grup üyeliğini kontrol edin. Örnekte bağlantı portu 22. Bu kontroller yeni bir bağlantı açmaz.
 
 ```bash
-nano setup.sh
-# Kodu yapıştır
-chmod +x setup.sh
-bash -n setup.sh && NEW_USER=ops ./setup.sh
+id -nG
+stat -c '%U %a %n' /home/ops/.ssh /home/ops/.ssh/authorized_keys
+test -s ~/.ssh/authorized_keys
+echo $?
+sudo sshd -t
+sudo ss -ltnp
 ```
 
-İlk çalıştırma hesap hazır değilse durur. Konsolda doğrulanmış yönetici açık anahtarını `/home/ops/.ssh/authorized_keys` içine ayrı satır olarak ekleyin. `ssh-keygen -lf /home/ops/.ssh/authorized_keys` sonucunu güvenilir kayıtla karşılaştırın. Dizin `700`, dosya `600` ve sahip `ops` olmalı. Parola kilitliyse SSH parola girişinin kapalı olduğunu doğruladıktan sonra yalnız güvenli yerel konsolda `passwd ops` kullanın. Parolayı betiğe, komut satırına veya günlüğe yazmayın.
+`ops`, `sudo` grubunda olmalı. Dizin `700`, dosya `600` ve ikisi de `ops` sahipliğinde olmalı. `test -s` için `0` yalnız dolu dosyayı gösterir. Açık anahtarın parmak izini güvenilir kayıtla karşılaştırın.
 
-İkinci terminalde mevcut porttan anahtarla giriş yapıp `sudo -k && sudo -v && sudo -l` çalıştırın. SSH başarılı olup sudo başarısızsa teslimi durdurun. Konsoldan `passwd -S ops`, `visudo -c` ve `sudo -l -U ops` ile inceleyin. [Ubuntu sudo politikası](https://documentation.ubuntu.com/server/how-to/security/user-management/) için yönetici yetkisini doğruladıktan sonra betiği yeniden çalıştırın.
+## 2. Konsoldan iki aşamada çalışın
 
-## Kaynak Kod
+- Yalnız yeni, tek yönetici hesaplı, systemd ve etkin `ssh.service` kullanan bir Ubuntu veya Debian makinesi seçin. [Docker APT deposunu](../../how-to/docker.md) hazırlayın. Mevcut Docker kurulumunda, özel UFW kurallarında, birden çok ağ yolunda, IPv6 üzerinden yönetimde veya `Match` blokları varsa bu örneği doğrudan çalıştırmayın.
+- Sağlayıcı konsolunu açık tutun. Makine görüntüsü ile `/etc/ssh`, UFW, Fail2Ban, APT, sysctl ve fstab ayarlarının kopyasını alın. Sağlayıcı tarafında SSH'ı yönetim kaynağıyla sınırlayın. Port geçişini [SSH rehberinde](../../security/ssh.md) ayrı tamamlayın. `ssh.socket` etkinse dinleyiciyi ayrıca doğrulayın.
+- Aşağıdaki dosyayı `setup.sh` olarak kaydedin. Root konsolunda `bash -n setup.sh` ve `shellcheck setup.sh` çalıştırın. `ADMIN_IP` değişkenine sağlayıcının gördüğü tek sabit yönetim IPv4 adresini, `SSH_PORT` değişkenine mevcut SSH portunu atayın. `NEW_USER` için varsayılan `ops` değerini koruyun.
+- İlk çağrı `ADMIN_IP="$ADMIN_IP" SSH_PORT="$SSH_PORT" ACCESS_VERIFIED=0 bash setup.sh` paket ve hesap işlemlerinden sonra SSH erişim kurallarını uygulamadan durur. Kurulumun nerede durduğunu `/var/log/server-setup.log` içinde kontrol edin. Beklenmedik hata varsa ilerlemeyin.
 
-```bash
+Ön koşul olarak `sudo sshd -T` çıktısında `passwordauthentication no`, `kbdinteractiveauthentication no` ve `pubkeyauthentication yes` değerlerini doğrulayın. İlk çalıştırmada hesap oluşturulduktan sonra doğrulanmış yönetici açık anahtarını konsoldan `/home/ops/.ssh/authorized_keys` içine ayrı satır olarak ekleyin. `ssh-keygen -lf /home/ops/.ssh/authorized_keys` sonucunu güvenilir kayıtla karşılaştırın. Dizin `700`, dosya `600` ve sahip `ops` olmalı. Parola kilitliyse yalnız güvenli yerel konsolda `passwd ops` kullanın. Parolayı betiğe, komut satırına veya günlüğe yazmayın.
+
+İkinci terminalde mevcut porttan anahtarla giriş yapıp `sudo -k && sudo -v && sudo -l` çalıştırın. SSH başarılı olup sudo başarısızsa teslimi durdurun. Konsoldan `passwd -S ops`, `visudo -c` ve `sudo -l -U ops` ile inceleyin. [Ubuntu sudo politikası](https://documentation.ubuntu.com/server/how-to/security/user-management/) için yönetici yetkisini doğruladıktan sonra ikinci adıma geçin.
+
+Yeni oturum ve sudo doğrulandıktan sonra aynı konsolda `ADMIN_IP="$ADMIN_IP" SSH_PORT="$SSH_PORT" ACCESS_VERIFIED=1 bash setup.sh` çağrısını yapın. Bu bayrak operatör onayıdır. `AllowUsers` yalnız belirtilen yöneticiyi kabul eder. [Dağıtım hesabı](../../how-to/cicd-deploy.md) gibi başka hesaplar varsa durun.
+
+## 3. Kurulum dosyası
+
+```bash title="setup.sh" frame="code"
 #!/usr/bin/env bash
 set -Eeuo pipefail
 IFS=$'\n\t'
 umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C
 
 # --- CONFIG ---
 NEW_USER="${NEW_USER:-ops}"
-SSH_PORT="${SSH_PORT:-2222}"
+SSH_PORT="${SSH_PORT:-22}"
 SWAP_SIZE="${SWAP_SIZE:-2G}"
-TIMEZONE="${TIMEZONE:-Europe/Istanbul}"
-LOG_FILE="${LOG_FILE:-/var/log/server-setup.log}"
+TIMEZONE="${TIMEZONE:-UTC}"
+LOG_FILE=/var/log/server-setup.log
+ADMIN_IP="${ADMIN_IP:-}"
 SSH_CONF_DIR="/etc/ssh/sshd_config.d"
 SSH_OVERRIDE_FILE="${SSH_CONF_DIR}/90-server-hardening.conf"
 SYSCTL_FILE="/etc/sysctl.d/99-server-hardening.conf"
@@ -75,8 +77,27 @@ ensure_line() {
 require_root
 [[ "$NEW_USER" =~ ^[a-z_][a-z0-9_-]*$ && "$NEW_USER" != root && "$NEW_USER" != deployer ]] || die "ayri bir insan yonetici hesabi secin"
 [[ "$SSH_PORT" =~ ^[1-9][0-9]{0,4}$ && "$SSH_PORT" -le 65535 ]] || die "gecersiz SSH portu"
+[[ $# == 0 ]] || die "arguman beklenmiyor"
+[[ "$SSH_PORT" != 80 && "$SSH_PORT" != 443 ]] || die "web portunu kullanmayin"
+[[ "$ADMIN_IP" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "tek bir yonetim IPv4 adresi gerekli"
+IFS=. read -r -a octets <<< "$ADMIN_IP"
+for octet in "${octets[@]}"; do
+  [[ "$octet" =~ ^(0|[1-9][0-9]{0,2})$ && "$octet" -le 255 ]] || die "gecersiz IPv4 adresi"
+done
+[[ "$ADMIN_IP" != 0.0.0.0 ]] || die "yonetim adresi gerekli"
+sshd -t
+systemctl is-active --quiet ssh.service || die "etkin ssh.service gerekli"
+current=$(sshd -T)
+[[ "$(awk '$1=="port" {print $2}' <<< "$current")" == "$SSH_PORT" ]] || die "mevcut SSH portunu kontrol edin"
+for setting in "passwordauthentication no" "kbdinteractiveauthentication no" "pubkeyauthentication yes"; do
+  grep -Fxq "$setting" <<< "$current" || die "once anahtar ile erisimi dogrulayin: $setting"
+done
+ss -Hlnt "sport = :$SSH_PORT" | grep LISTEN >/dev/null || die "mevcut SSH portunu koruyun"
+exec 9>/run/server-setup.lock
+flock -n 9 || die "kurulum kilidi alinamadi"
 mkdir -p /var/log
 touch "$LOG_FILE"
+chmod 600 "$LOG_FILE"
 exec > >(tee -a "$LOG_FILE") 2>&1
 trap 'die "komut basarisiz oldu (satir ${LINENO})"' ERR
 
@@ -84,29 +105,27 @@ log "sunucu kurulumu baslatiliyor: $(date '+%F %T')"
 
 # 1. Backup SSH Config
 if [ -f /etc/ssh/sshd_config ]; then
-  cp -n /etc/ssh/sshd_config /etc/ssh/sshd_config.backup
+  if [[ ! -e /etc/ssh/sshd_config.backup ]]; then
+    cp -p /etc/ssh/sshd_config /etc/ssh/sshd_config.backup
+  fi
 fi
 
 # 2. Update
 export DEBIAN_FRONTEND=noninteractive
 log "paketler guncelleniyor"
 apt-get update
-apt-get upgrade -y
-apt-get install -y sudo openssh-server ufw fail2ban git unattended-upgrades \
+apt-get install -y sudo locales openssh-server ufw fail2ban git unattended-upgrades \
   htop vim tmux ncdu net-tools docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 
 # 3. Timezone
 log "timezone ayarlaniyor: ${TIMEZONE}"
 timedatectl set-timezone "$TIMEZONE"
-if command -v locale-gen >/dev/null 2>&1; then
-  locale-gen en_US.UTF-8
-fi
-update-locale LANG=en_US.UTF-8
+update-locale LANG=C.UTF-8
 
 # 4. Create User
 if id "$NEW_USER" >/dev/null 2>&1; then
   log "kullanici zaten var: ${NEW_USER}"
-  id -nG "$NEW_USER" | grep -qw sudo || die "mevcut hesaba otomatik yonetici yetkisi verilmez"
+  id -nG "$NEW_USER" | tr ' ' '\n' | grep -Fx sudo >/dev/null || die "mevcut hesaba otomatik yonetici yetkisi verilmez"
 else
   log "kullanici olusturuluyor: ${NEW_USER}"
   adduser --gecos "" --disabled-password "$NEW_USER"
@@ -125,11 +144,12 @@ runuser -u "$NEW_USER" -- ssh-keygen -lf "$auth_keys" >/dev/null || die "gecerli
 visudo -c
 sudo -l -U "$NEW_USER" || die "sudo politikasi dogrulanamadi"
 
+[[ "${ACCESS_VERIFIED:-0}" == 1 ]] || die "ikinci SSH oturumu ve sudo testini tamamlayin"
+
 # 5. SSH Hardening
 log "ssh sertlestiriliyor (port: ${SSH_PORT})"
 install -d -m 0755 "$SSH_CONF_DIR"
 cat > "$SSH_OVERRIDE_FILE" <<EOF
-Port ${SSH_PORT}
 PermitRootLogin no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
@@ -143,27 +163,15 @@ LoginGraceTime 30
 AllowUsers ${NEW_USER}
 EOF
 
-ssh_service="ssh"
-if systemctl list-unit-files | awk '{print $1}' | grep -qx 'sshd.service'; then
-  ssh_service="sshd"
-fi
-
 sshd -t
 effective="$(sshd -T)"
 for setting in "port $SSH_PORT" "permitrootlogin no" "passwordauthentication no" "kbdinteractiveauthentication no" "pubkeyauthentication yes" "allowusers $NEW_USER"; do
   grep -Fxq "$setting" <<< "$effective" || die "etkin SSH ayari uyusmuyor: $setting"
 done
-ufw allow "${SSH_PORT}/tcp"
-if systemctl is-active --quiet ssh.socket; then
-  systemctl daemon-reload
-  systemctl restart ssh.socket
-  if systemctl is-active --quiet "$ssh_service"; then
-    systemctl reload "$ssh_service"
-  fi
-else
-  systemctl reload "$ssh_service"
-fi
-ss -Hlnt "sport = :$SSH_PORT" | grep -q LISTEN || die "SSH dinleyicisini konsoldan kontrol edin"
+[[ "$(awk '$1=="port" {print $2}' <<< "$effective")" == "$SSH_PORT" ]] || die "birden fazla SSH portu"
+ufw allow from "$ADMIN_IP" to any port "$SSH_PORT" proto tcp
+systemctl reload ssh.service
+ss -Hlnt "sport = :$SSH_PORT" | grep LISTEN >/dev/null || die "SSH dinleyicisini konsoldan kontrol edin"
 
 # 6. Firewall (UFW)
 log "firewall ayarlaniyor"
@@ -190,6 +198,7 @@ backend = systemd
 maxretry = 3
 EOF
 
+fail2ban-client -t
 systemctl enable --now fail2ban
 systemctl restart fail2ban
 
@@ -202,7 +211,7 @@ if systemctl list-unit-files --type=service --no-legend 2>/dev/null | awk '$1 ==
   systemctl enable --now docker
   docker compose version
 else
-  log "uyari: docker.service bulunamadi; servis elle dogrulanmali"
+  die "docker.service bulunamadi"
 fi
 
 # 9. Swap Setup
@@ -210,11 +219,13 @@ if swapon --show | awk 'NR>1 { found=1 } END { exit !found }'; then
   log "swap zaten aktif"
 else
   log "swap olusturuluyor: ${SWAP_SIZE}"
-  if [ ! -f /swapfile ]; then
+  [[ ! -L /swapfile ]] || die "swapfile symlink"
+  if [ ! -e /swapfile ]; then
     fallocate -l "$SWAP_SIZE" /swapfile
     chmod 600 /swapfile
     mkswap /swapfile
   fi
+  [[ -f /swapfile && $(stat -c '%u:%a' /swapfile) == 0:600 ]] || die "swapfile izinleri"
   swapon /swapfile
   ensure_line /etc/fstab '/swapfile none swap sw 0 0'
 fi
@@ -242,54 +253,22 @@ vm.swappiness = 10
 EOF
 sysctl --system
 
-echo ""
-echo "════════════════════════════════════════════════════"
-echo "✅ Kurulum Tamamlandi!"
-echo "════════════════════════════════════════════════════"
-echo ""
-echo "📋 ÖZET:"
-echo "   • Kullanıcı: $NEW_USER"
-echo "   • SSH Port: $SSH_PORT"
-echo "   • Firewall: Aktif (80, 443, $SSH_PORT)"
-echo "   • Fail2Ban: Aktif"
-echo "   • Docker: Kurulu"
-echo ""
-echo "⚠️  ÖNEMLİ ADIMLAR:"
-echo "   1. Mevcut terminali kapatmayın."
-echo "   2. Yeni terminal açıp test edin:"
-echo "      ssh -p $SSH_PORT $NEW_USER@<SERVER_IP>"
-echo "   3. Yeni oturumda sudo -k && sudo -v && sudo -l ile yetkiyi sınayın."
-echo "   4. İki denetim de geçene kadar konsolu açık tutun."
-echo ""
-echo "🔎 Doğrulama:"
-echo "   • sshd -T | grep -E '^(port|permitrootlogin|passwordauthentication|kbdinteractiveauthentication|allowusers)'"
-echo "   • ufw status verbose"
-echo "   • systemctl is-active fail2ban docker"
-echo "   • swapon --show"
-echo "   • sysctl vm.swappiness"
-echo "📝 Log dosyası: $LOG_FILE"
-echo "════════════════════════════════════════════════════"
+systemctl is-active --quiet docker
+systemctl is-active --quiet fail2ban
+log "İkinci oturumdan SSH, sudo ve güvenlik duvarını yeniden doğrulayın."
 ```
 
-## Doğrulama
+## 4. Teslim veya geri dönüş
 
-Kurulumdan sonra yeni terminalde şu kontrolleri yapın:
+**Dene** içinde kurulum sonrası örneği inceleyin. Her servisi ayrı sorgulayın. [systemctl is-active](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html) birden fazla adla çağrıldığında birinin etkin olması başarıya yeter.
 
 ```bash
-sudo -k && sudo -v && sudo -l
-sudo sshd -T | grep -E '^(port|permitrootlogin|passwordauthentication|kbdinteractiveauthentication|allowusers)'
 sudo ufw status verbose
-systemctl is-active fail2ban docker
-swapon --show
-sysctl vm.swappiness
-id -nG
+systemctl is-active fail2ban
+systemctl is-active docker
+systemctl --failed
 ```
 
-Beklenen sonuç:
+Gerçek sunucuda `sudo sshd -T` ile etkin ayarları, `sudo ss -ltnp` ile dinleyiciyi, `sudo fail2ban-client status sshd` ile korumayı ve `sudo docker compose version` ile eklentiyi doğrulayın. `swapon --show` ve `sysctl vm.swappiness` değerlerini planla karşılaştırın. Önceden açık geniş SSH izinleri varsa teslim etmeyin.
 
-- SSH sadece tanımlı portta dinlemeli ve password login kapalı olmalı.
-- UFW `active` dönmeli.
-- `fail2ban` ve `docker` `active` olmalı.
-- `swapon --show` ile `/swapfile` görünmeli.
-- `vm.swappiness` `10` dönmeli.
-- Yeni anahtarlı oturumda `ops` için sudo doğrulaması başarılı olmalı. Sorun çıkarsa konsolu koruyun. Önceki SSH ayarını geri yükleyip [dinleyici türüne göre](../../security/ssh.md) `sshd -t` sonrasında etkinleştirin.
+Yeni anahtarlı oturumda sudo başarısızsa konsolu koruyun. Önceki SSH dosyalarını, özellikle `90-server-hardening.conf` değişikliğini ve yönetim iznini geri alın. [OpenSSH denetimini](https://documentation.ubuntu.com/server/how-to/security/openssh-server/) `sshd -t` ile geçmeden yeniden yüklemeyin. Kısmi kurulumda gerekiyorsa başlangıç görüntüsüne dönün.

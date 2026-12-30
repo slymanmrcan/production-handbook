@@ -4,6 +4,19 @@
 
 ## 1. Kimlik ve erişim
 
+**Dene** oturumunda ilk paket ve hesap hazırlığı yapılmış durumdadır. `ops` hesabının anahtar dosyasını içerik göstermeden inceleyin.
+
+```bash
+id ops
+stat -c '%U %a %n' /home/ops/.ssh /home/ops/.ssh/authorized_keys
+test -s ~/.ssh/authorized_keys
+echo $?
+sudo sshd -t
+echo $?
+```
+
+İki denetim de `0` ile bitmeli. İlk sonuç dosyanın dolu olduğunu, ikincisi yapılandırmanın denetimden geçtiğini gösterir. Gerçek sunucuda parmak izini güvenilir kayıtla ve ikinci bağlantıyı [kurulum betiğindeki teslim adımlarıyla](../scripts/library/bootstrap.md) doğrulayın.
+
 | İşlem         | Komut                                           | Doğrulama                                                          |
 | :------------ | :---------------------------------------------- | :-------------------------------------------------------------------------- |
 | **Paketler**    | `sudo apt update` ve planı inceleyerek `sudo apt upgrade`             | `apt list --upgradable` çıktısında kalan her güncellemenin neden beklediğini belirleyin.                    |
@@ -12,16 +25,17 @@
 | **Yönetici** | Hesap yoksa `sudo adduser ops && sudo usermod -aG sudo ops` | `getent group sudo` çıktısında `ops` görünmeli.                        |
 | **SSH anahtarı** | Konsoldan doğrulanmış açık anahtarı `ops` için ekleyin. | `ssh -o PreferredAuthentications=publickey ops@<IP>` geçerli portta başarılı olmalı. |
 | **Yetki testi** | Yeni `ops` oturumunda `sudo -k && sudo -v && sudo -l` | Yerel doğrulama ve yönetici yetkileri çalışmalı. Hata varsa geçişi durdurun ve konsolu açık tutun. |
-| **Saat Senkronu** | `sudo timedatectl set-ntp true`                  | `timedatectl show --property=NTPSynchronized --value` -> `yes` olmalı.      |
+| **Saat Senkronu** | `sudo timedatectl set-ntp true`                  | `timedatectl show --property=NTPSynchronized --value` için `yes` olmalı.      |
 
 ## 2. SSH erişimini sınırlandırın
 
-`/etc/ssh/sshd_config` ile dahil edilen dosyaları birlikte inceleyin. `Match` kuralları varsa bağlantının kullanıcı ve adres bilgilerini `sudo sshd -T -C` ile ayrıca sınayın.
+`/etc/ssh/sshd_config` ile dahil edilen dosyaları birlikte inceleyin. `Match` kuralları varsa bağlantının kullanıcı ve adres bilgilerini `sudo sshd -T -C user=ops,host=client.example.org,addr=203.0.113.10` ile ayrıca sınayın. Örnekteki değerleri gerçek istemci bilgileriyle değiştirin.
 
 | Parametre                | Değer  | Neden?                               | Doğrulama |
 | :----------------------- | :----- | :----------------------------------- | :--------- |
 | `PermitRootLogin`        | `no`   | Doğrudan root girişini engeller.    | `sudo sshd -T \| grep -E '^permitrootlogin no$'` çıktısı dönmeli. |
 | `PasswordAuthentication` | `no`   | Parola yöntemini kapatır. Klavye etkileşimli girişi ayrıca denetleyin.                | `sudo sshd -T \| grep -E '^passwordauthentication no$'` çıktısı dönmeli. |
+| `KbdInteractiveAuthentication` | Yalnız anahtarlı profilde `no` | PAM üzerinden klavye etkileşimli yolu kontrol eder. | `sudo sshd -T \| grep '^kbdinteractiveauthentication '` sonucunu etkin profille karşılaştırın. [İkinci faktör](../security/2fa.md) kullanıyorsanız o profilin koşullarını sınayın. |
 | `PubkeyAuthentication`   | `yes`  | Açık anahtarla girişe izin verir.          | `sudo sshd -T \| grep -E '^pubkeyauthentication yes$'` çıktısı dönmeli. |
 | `PermitEmptyPasswords`   | `no`   | Boş parolayla girişi engeller.       | `sudo sshd -T \| grep -E '^permitemptypasswords no$'` çıktısı dönmeli. |
 | `Port` | Örnekte `22` | Portu değiştirmek isteğe bağlıdır. | `sudo sshd -T \| grep '^port '` ile yapılandırmayı, `sudo ss -ltnp` ile gerçek dinleyiciyi kontrol edin. |
@@ -31,7 +45,7 @@
 
 ## 3. Güvenlik duvarı
 
-**Dene** oturumunda UFW başlangıçta kapalıdır. Örnekte yönetim adresi `203.0.113.10`, çalışan SSH portu `22` ve çıkış politikası izinlidir. Gerçekte önce kaynak IP adresinizi, SSH portunuzu ve sağlayıcı kurallarını kontrol edin. Mevcut kurallar varsa [UFW rehberini](../security/firewall.md) izleyin.
+**Dene** oturumunda [UFW](https://documentation.ubuntu.com/server/how-to/security/firewalls/) başlangıçta kapalıdır. Örnekte yönetim adresi `203.0.113.10`, çalışan SSH portu `22` ve çıkış politikası izinlidir. Gerçekte önce kaynak IP adresinizi, SSH portunuzu ve sağlayıcı kurallarını kontrol edin. Mevcut kurallar varsa [UFW rehberini](../security/firewall.md) izleyin.
 
 ```bash
 sudo apt install ufw
@@ -62,17 +76,26 @@ SSH ve admin panellerini public internetten tamamen gizlemek için [WireGuard VP
 
 | Ayar            | Dosya/Komut                                                         | Doğrulama                                                                |
 | :-------------- | :------------------------------------------------------------------ | :-------------------------------------------------------------------- |
-| **Saat dilimi**    | `sudo timedatectl set-timezone UTC`                                      | `timedatectl show --property=Timezone --value` -> `UTC` olmalı.       |
+| **Saat dilimi**    | `sudo timedatectl set-timezone UTC`                                      | `timedatectl show --property=Timezone --value` için `UTC` olmalı.       |
 | **Çekirdek ayarları** | `sysctl vm.swappiness` | Değeri iş yükü ölçümleriyle karşılaştırın. [Swap rehberini](../how-to/swap.md) inceleyin. |
 | **Otomatik güncelleme** | `sudo apt install unattended-upgrades`                                   | `apt-config dump \| grep Periodic` ile sıklığı, `systemctl status apt-daily-upgrade.timer` ile zamanlayıcıyı doğrulayın.              |
 | **Fail2Ban**    | `sudo apt install fail2ban`                                              | `sudo fail2ban-client status sshd` ile SSH korumasını doğrulayın. Engellenen IP sayısı sıfır olabilir. |
-| **Auditd**      | `sudo apt install auditd` ([auditd](../security/auditd.md))              | `systemctl is-active auditd` -> `active` ve `sudo auditctl -l` kuralları listelemeli. |
+| **Auditd**      | `sudo apt install auditd` ([auditd](../security/auditd.md))              | `systemctl is-active auditd` için `active` ve `sudo auditctl -l` kuralları listelemeli. |
 | **Günlükler** | `journalctl --disk-usage`                                        | Disk tüketimini sınırlarla karşılaştırın. `journalctl -p err -b` ile son açılıştaki hataları inceleyin. |
 | **Başarısız birimler** | `systemctl --failed`                                               | `0 loaded units listed` veya bilinçli istisnalar görünmeli.           |
 
 ## 5. Docker altyapısı
 
 Docker kullanacaksanız kurulumu tamamladıktan sonra bu kontrolleri yapın.
+
+```bash
+systemctl is-active docker
+stat -c '%U %G %a' /var/run/docker.sock
+sudo docker ps
+systemctl --failed
+```
+
+Örnekte `ops` Docker grubunda değildir. `sudo` ile yapılan denetimi normal kullanıcının yetkisiyle karıştırmayın. [Soket ve grup denetimini](../scripts/library/audit.md) kaydedin.
 
 | Kontrol | Komut | Beklenen Sonuç |
 | :------ | :---- | :------------- |
@@ -94,3 +117,5 @@ Docker kullanacaksanız kurulumu tamamladıktan sonra bu kontrolleri yapın.
 | **Hata günlüğü** | `journalctl -p err -b --no-pager` | Açılışta kritik servis hatası olmamalı. |
 | **Docker Test** | `sudo docker ps` | Hata vermeden çalışmalı. |
 | **Güvenlik duvarı** | `sudo ufw status verbose` | Yeniden başlatma sonrasında `active` görünmeli. |
+
+**Teslim kararı** — Yeni oturum, sudo, saat veya beklenen dinleyiciler doğrulanamıyorsa Day 1'e geçmeyin. Konsoldan son çalışan dosya ve kuralları geri alın. `sudo sshd -t` geçtikten sonra [SSH geçişini](../security/ssh.md) tekrarlayın. Kurulum zamanı, yönetim kaynağı ve sonuçları sırları ayıklayarak kaydedin.

@@ -1,38 +1,36 @@
-# Security Audit Script
+# Sunucudaki güvenlik ayarlarını denetleyin
 
-Güncelleme notu: bu sürüm, daha sıkı shell options, daha net drift sinyali, UFW/SSHD/Fail2Ban kontrolleri ve socket permission denetimi ile güçlendirildi.
+**Güncelleme** — SSH ayarları tek okumadan denetlenir. Klavye etkileşimli giriş, eksik Docker soketi ve geçersiz eşikler artık sessizce geçmez.
 
-Bu script, host üzerinde hızlı bir güvenlik kontrolü yapar. Amaç kapsamlı pentest değil, baseline drift'i erken yakalamaktır.
+Bu salt okunur denetim UFW, OpenSSH, Fail2Ban ve root yetkisiyle çalışan Docker Engine bulunan sunucu içindir. Rootless Docker veya farklı güvenlik duvarında kontrol listesini uyarlayın. Dinleyiciler ve UFW kuralları elle incelenir.
 
-## Ne Kontrol Eder
-
-- Dinleyen portlar
-- UFW durumu
-- SSH hardening ayarları
-- Fail2Ban durumu
-- Docker socket erişimi
-- Disk kullanımı
-
-## Kullanım Notları
-
-- Root veya uygun `sudo` yetkisiyle çalıştır
-- Script çıktısını değişiklik takibi için sakla
-- Staging ve production sonuçlarını karşılaştır
-- Bulunan sorunları ayrı bir runbook'a bağla
-
-Örnek kurulum:
+## 1. Erişim yüzeyini okuyun
 
 ```bash
-install -m 0755 audit.sh /usr/local/bin/audit.sh
-bash -n /usr/local/bin/audit.sh
-shellcheck /usr/local/bin/audit.sh
+sudo sshd -t
+echo $?
+sudo ufw status verbose
+sudo ss -lntup
+systemctl is-active fail2ban
 ```
 
-## Kaynak Kod
+**Dene** içinde SSH yapılandırması geçerli, yönetim izni tek kaynağa bağlı. Beklenmeyen bir dış dinleyicide dağıtımı durdurun. Yerel adres, sağlayıcı güvenlik duvarı ve [Docker port yönlendirmelerini](../../security/docker-gateway.md) birlikte değerlendirin.
 
 ```bash
+stat -c '%a %U %G' /var/run/docker.sock
+id -nG
+df -h
+df -i
+```
+
+Örnek soket `660 root docker`. [Docker grubunun](https://docs.docker.com/engine/install/linux-postinstall/) üyeleri ana makinede root düzeyinde işlem yapabilir. İzinler dar olsa da üyeleri gözden geçirin. Soketi herkese açmayın.
+
+## 2. Denetim dosyası
+
+```bash title="audit.sh" frame="code"
 #!/usr/bin/env bash
 set -Eeuo pipefail
+export LC_ALL=C
 IFS=$'\n\t'
 PATH='/usr/sbin:/usr/bin:/sbin:/bin'
 
@@ -70,7 +68,7 @@ check_ufw() {
   fi
 
   log "ufw status"
-  if ufw status | awk 'NR==1 { exit ($0 ~ /^Status: active$/ ? 0 : 1) }'; then
+  if ufw status | awk 'NR==1 { active=($0 == "Status: active") } END { exit !active }'; then
     :
   else
     warn "ufw is not active"
@@ -91,20 +89,18 @@ check_sshd() {
     return
   fi
 
-  log "sshd runtime config"
-  local permit_root password_auth pubkey_auth empty_passwords
-  permit_root="$(sshd -T | awk '$1=="permitrootlogin" { print $2; exit }')"
-  password_auth="$(sshd -T | awk '$1=="passwordauthentication" { print $2; exit }')"
-  pubkey_auth="$(sshd -T | awk '$1=="pubkeyauthentication" { print $2; exit }')"
-  empty_passwords="$(sshd -T | awk '$1=="permitemptypasswords" { print $2; exit }')"
-
-  [[ "$permit_root" == "no" ]] || warn "sshd PermitRootLogin is ${permit_root:-unknown}"
-  [[ "$password_auth" == "no" ]] || warn "sshd PasswordAuthentication is ${password_auth:-unknown}"
-  [[ "$pubkey_auth" == "yes" ]] || warn "sshd PubkeyAuthentication is ${pubkey_auth:-unknown}"
-  [[ "$empty_passwords" == "no" ]] || warn "sshd PermitEmptyPasswords is ${empty_passwords:-unknown}"
-
-  printf '[%s] sshd permitrootlogin=%s passwordauthentication=%s pubkeyauthentication=%s permitemptypasswords=%s\n' \
-    "$SCRIPT_NAME" "${permit_root:-unknown}" "${password_auth:-unknown}" "${pubkey_auth:-unknown}" "${empty_passwords:-unknown}"
+  local config key expected value
+  if ! sshd -t || ! config=$(sshd -T); then
+    warn "cannot validate sshd configuration"
+    return
+  fi
+  for key in permitrootlogin passwordauthentication kbdinteractiveauthentication pubkeyauthentication permitemptypasswords; do
+    expected=no
+    if [[ $key == pubkeyauthentication ]]; then expected=yes; fi
+    value=$(awk -v key="$key" '$1 == key {print $2}' <<< "$config")
+    log "sshd $key=${value:-unknown}"
+    [[ $value == "$expected" ]] || warn "expected $key=$expected"
+  done
 }
 
 check_fail2ban() {
@@ -127,7 +123,7 @@ check_fail2ban() {
 
 check_docker_socket() {
   if [[ ! -S /var/run/docker.sock ]]; then
-    log "docker socket not found"
+    warn "docker socket not found"
     return
   fi
 
@@ -147,8 +143,8 @@ check_disk() {
   used="$(df -P / | awk 'NR==2 { gsub("%", "", $5); print $5 }')"
   inodes="$(df -Pi / | awk 'NR==2 { gsub("%", "", $5); print $5 }')"
 
-  [[ -n "$used" ]] || die "could not read disk usage"
-  [[ -n "$inodes" ]] || die "could not read inode usage"
+  [[ "$used" =~ ^[0-9]+$ ]] || die "could not read disk usage"
+  [[ "$inodes" =~ ^[0-9]+$ ]] || die "could not read inode usage"
 
   if (( used >= DISK_WARN_PERCENT )); then
     warn "disk usage on / is ${used}%"
@@ -166,6 +162,10 @@ check_disk() {
 main() {
   require_root
 
+  [[ $# == 0 ]] || die "unexpected arguments"
+  for threshold in "$DISK_WARN_PERCENT" "$INODE_WARN_PERCENT"; do
+    [[ $threshold =~ ^([1-9][0-9]?|100)$ ]] || die "invalid threshold"
+  done
   log "security audit starting"
   check_ufw
   check_listening_ports
@@ -181,23 +181,18 @@ main() {
 main "$@"
 ```
 
-## Okuma Prensibi
+## 3. Sonucu değerlendirin
 
-Bu script'in çıktısı bir "checklist" değil, bir drift sinyalidir. Aşağıdakiler varsa aksiyon al:
+```bash title="Yönetici konsolunda ilk denetim" frame="code"
+set -Eeuo pipefail
+bash -n audit.sh
+shellcheck audit.sh
+sudo install -o root -g root -m 0750 audit.sh /usr/local/bin/audit.sh
+sudo /usr/local/bin/audit.sh
+```
 
-- root login açıksa
-- password authentication aktifse
-- beklenmeyen public port dinliyorsa
-- docker socket fazla geniş yetkideyse
-- disk kullanımı beklenen eşik üstündeyse
+`0` otomatik kontrollerde uyarı olmadığını gösterir. `WARN` satırı veya herhangi bir hata varsa bulguyu kapanana kadar izleyin. Test makinesinde `DISK_WARN_PERCENT=0` ile geçersiz eşik reddedilmeli. Raporları yalnız yetkili kişilerin okuyabileceği yerde tutun.
 
-## Verify Matrix
-
-| Kontrol | Komut | Beklenen Sonuç |
-| :------ | :---- | :------------- |
-| Syntax doğru mu | `bash -n audit.sh` | Parse hatası olmamalı |
-| Lint temiz mi | `shellcheck audit.sh` | Kritik hata olmamalı |
-| SSH hardening görünür mü | `sshd -T \| rg 'permitrootlogin\|passwordauthentication'` | Beklenen değerler dönmeli |
-| Dinleyen portlar okunuyor mu | `ss -H -tulpn` | Aktif portlar listelenmeli |
-| UFW aktif mi | `ufw status verbose` | Beklenen firewall durumu görünmeli |
-| Fail2Ban çalışıyor mu | `systemctl is-active fail2ban` | `active` ya da bilinçli yokluk görünmeli |
+- [sshd -T](https://man.openbsd.org/sshd) disk üzerindeki etkin yapılandırmayı okur. `Match` varsa kullanıcı, adres ve makineyi `-C` ile ayrıca verin. Çalışan süreci ve yeni anahtarlı oturumu bağımsız sınayın.
+- `sudo fail2ban-client status sshd` ile jail durumunu ve gerçek engelleme yolunu doğrulayın. Servisin çalışması tek başına yeterli değildir.
+- Betik ayarları değiştirmez. Düzeltme sonrası tekrar çalıştırın. SSH bağlantısı bozulursa [erişim kurtarma adımlarını](../../runbooks/ssh-lockout.md) izleyin. Yeni betik eksik rapor üretiyorsa önceki onaylı sürüme dönün.

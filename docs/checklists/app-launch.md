@@ -51,6 +51,17 @@ logging:
 
 Dışarıya yalnızca giriş proxy'sinin 80 ve 443 portlarını açın. SSH yönetim erişimini ayrıca sınırlandırın. Uygulamayı, veritabanını, önbelleği ve yönetim arayüzlerini özel ağda tutun. Sunucudan erişim gerekiyorsa [loopback kurallarını](../security/docker-gateway.md) izleyin. `network_mode: host` kullanmayın.
 
+**Dene** içinde proxy'den API'ye ve API'den PostgreSQL'e ad çözümlemesini sınayın. Host üzerindeki port eşlemelerini de kontrol edin.
+
+```bash
+docker compose exec proxy getent hosts api
+docker compose exec api getent hosts postgres
+docker inspect -f '{{json .HostConfig.PortBindings}}' shop-api-1
+sudo ss -ltnp
+```
+
+Örnekte API için `{}` görülür. Ad çözümlemesi yalnızca ağ adını doğrular. Gerçek ortamda [Docker ağlarını](https://docs.docker.com/compose/how-tos/networking/) ve IPv4 ile IPv6 erişimini ayrıca sınayın. Veritabanına dış erişim varsa yayını durdurun.
+
 ## 5. Çalışma zamanı güvenliği
 
 Sürümü sabitlenmiş imajı root olmayan bir kullanıcıyla çalıştırın. `security_opt: ["no-new-privileges:true"]` ve `cap_drop: [ALL]` uygulayın. Uygun servislerde `read_only: true` kullanıp yazılabilir geçici dizinleri sınırlandırın.
@@ -67,6 +78,25 @@ Node.js için `NODE_ENV=production`, ASP.NET Core için `ASPNETCORE_ENVIRONMENT=
 
 Şema değişikliğinden sonra temel bir okuma işlemini ve proxy üzerinden uygulamanın hazır olduğunu doğrulayın. Önceki sürüme dönüşü aynı şema üzerinde test ortamında sınayın. Uyumluluk belirsizse yayını durdurun.
 
+Yalnız **Dene** içinde API kesintisini ve toparlanmayı deneyin. Gerçek kullanıcı trafiğinde servis durdurmayın.
+
+```bash
+docker compose stop api
+curl -sS -o /dev/null -w '%{http_code}\n' https://shop.example.com/readyz
+echo $?
+```
+
+Örnekte proxy `502` verir. `-f` kullanılmadığı için [curl](https://curl.se/docs/manpage.html) yanıtı okuyup `0` ile çıkabilir. HTTP kodunu ve gövdeyi ayrı değerlendirin.
+
+```bash
+docker compose start api
+docker compose ps
+curl -sS -o /dev/null -w '%{http_code}\n' https://shop.example.com/readyz
+curl -fsS https://shop.example.com/readyz
+```
+
+Bu örnekte `200`, `ready: true` ve `database: "ok"` beklenir. Aynı sürümün toparlanması, önceki imajın çalıştığını kanıtlamaz. [Geri dönüş provasını](../runbooks/deploy-rollback.md) ve [canlıya geçiş kararını](prod-ready.md) ayrıca kaydedin.
+
 ## Gerçek ortamda doğrulama
 
 `<container_id>` için `docker compose ps` çıktısındaki ilgili konteyner adını, `<app-url>` için alan adını, `<previous-image>` için önceki yayında kaydettiğiniz imaj referansını kullanın. Yalnızca uygulamanıza uygun ortam değişkenini sorgulayın.
@@ -80,7 +110,7 @@ Node.js için `NODE_ENV=production`, ASP.NET Core için `ASPNETCORE_ENVIRONMENT=
 | **PIDs Limit** | `docker inspect --format '{{.HostConfig.PidsLimit}}' <container_id>` | Pozitif bir limit görünmeli. |
 | **Log Ayarı** | `docker inspect --format '{{.HostConfig.LogConfig.Type}} {{json .HostConfig.LogConfig.Config}}' <container_id>` | `json-file` veya merkezi log driver ve `max-size` / `max-file` ayarı görünmeli. |
 | **Port Binding** | `docker inspect --format '{{json .HostConfig.PortBindings}}' <container_id>` | Dış erişim yalnızca giriş proxy’sinde olmalı. |
-| **Network Mode** | `docker inspect --format '{{.HostConfig.NetworkMode}}' <container_id>` | Beklenen özel ağ görünmeli. `host` kullanılmamalı. |
+| **Network Mode** | `docker inspect --format '{{.HostConfig.NetworkMode}} {{json .NetworkSettings.Networks}}' <container_id>` | Beklenen özel ağ görünmeli. `host` kullanılmamalı. |
 | **Non-Root** | `docker inspect --format '{{.Config.User}}' <container_id>` | Boş olmamalı ve `root` veya UID `0` olmamalı. |
 | **Read-Only FS** | `docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' <container_id>` | Uygunsa `true` görünmeli. |
 | **No New Privileges** | `docker inspect --format '{{json .HostConfig.SecurityOpt}}' <container_id>` | `no-new-privileges:true` görünmeli. |

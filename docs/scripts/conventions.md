@@ -1,144 +1,76 @@
-# Script Yazım Standartları
+# Tekrar çalıştırılabilen Bash betikleri yazın
 
-Üretimde çalışan bir Bash script, sadece "çalışıyor" diye kabul edilmez. Hata anında nasıl durduğuna, log üretimine, idempotency davranışına ve test edilebilirliğine de bakılır.
+Aynı girdilerle ikinci çalışmada neyin değişeceğini tanımlayın. Bir durum dosyası tek satır kalmalı. Yedek işi ise her başarıda yeni bir dosya üretirken eski kopyayı korumalı.
 
-## 1. Strict Mode
+## 1. İzinleri ve tekrar davranışını sınayın
 
-Her script şu iskeletle başlamalı:
+**Dene** içinde `ops` ev dizininde başlayın. Editördeki içeriği aşağıdaki dosyanın tamamıyla değiştirin ve kaydedin.
 
 ```bash
+pwd
+umask
+nano workspace.sh
+```
+
+```bash title="workspace.sh" frame="code"
 #!/usr/bin/env bash
 set -Eeuo pipefail
-IFS=$'\n\t'
+umask 077
+mkdir -p reports
+printf "%s\n" ready > reports/status
 ```
-
-Bu kombinasyonun anlamı:
-
-- `-e`: beklenmeyen hatada dur
-- `-u`: tanımsız değişkeni hata say
-- `-o pipefail`: boru hattında ilk hatayı da görünür yap
-- `-E`: `trap` ve hata yakalama davranışını koru
-
-`IFS=$'\n\t'` ayarı, boşluklu değerlerin yanlış bölünmesini azaltır. Yine de asıl savunma quote etmektir.
-
-## 2. İsimlendirme
-
-- `readonly` sabitler ve exported environment değişkenleri için büyük harf kullan
-- script içi yerel değişkenler için küçük harf kullan
-- command, path ve container isimleri açık ve okunur olsun
-
-Örnek:
 
 ```bash
-readonly BACKUP_DIR="/var/backups/db"
-readonly RETENTION_DAYS=7
-backup_file=""
+bash -n workspace.sh
+chmod 0700 workspace.sh
+./workspace.sh
+stat -c '%a %n' reports reports/status
+cat reports/status
 ```
 
-Kötü örnek:
+İlk oluşturmada, varsayılan ACL bulunmayan dizinde `700` ve `600` beklenir. `mkdir -p` mevcut dizini korur. Üst dizine güvenilmiyorsa bu örneği kullanmayın.
 
 ```bash
-BACKUPDIR="/tmp"
+./workspace.sh
+wc -l reports/status
+umask
 ```
 
-## 3. Fonksiyon Yapısı
+Satır sayısı `1` olmalı. Betiğin alt süreçte ayarladığı maske giriş kabuğunu değiştirmez. `source workspace.sh` kullanmak bu sınırı kaldırır.
 
-Her scriptte şu temel fonksiyonlar olmalı:
+## 2. İzin hatasını görün ve düzeltin
 
-- `log` veya `log_info`
-- `die`
-- `usage`
-- `main`
-
-Örnek iskelet:
+Yalnız **Dene** içinde oluşturduğunuz durum dosyasını yazmaya kapatın. `ops` bu dosyayı güncelleyemez.
 
 ```bash
-#!/usr/bin/env bash
-set -Eeuo pipefail
-IFS=$'\n\t'
-
-readonly SCRIPT_NAME="${0##*/}"
-readonly LOG_PREFIX="[${SCRIPT_NAME}]"
-
-log() {
-  printf '%s %s\n' "$LOG_PREFIX" "$*"
-}
-
-die() {
-  printf '%s ERROR: %s\n' "$LOG_PREFIX" "$*" >&2
-  exit 1
-}
-
-usage() {
-  cat <<'EOF'
-Kullanım: script.sh [options]
-EOF
-}
-
-main() {
-  log "başladı"
-}
-
-main "$@"
+chmod 0400 reports/status
+./workspace.sh
+echo $?
+cat reports/status
 ```
 
-## 4. Hata ve Exit Davranışı
-
-Hata çıktısı ile normal çıktı birbirine karışmamalı. Kritik işlem yapan scriptlerde `trap` kullan.
+Hata koduna rağmen eski `ready` satırı durur. Önceki çalışmanın çıktısını güncel başarı saymayın.
 
 ```bash
-trap 'die "satır $LINENO civarında hata oluştu"' ERR
+chmod 0600 reports/status
+./workspace.sh
+echo $?
+wc -l reports/status
 ```
 
-Destructive bir adım atmadan önce açık doğrulama yap. Örneğin boş path, root kontrolü veya allowlist olmadan devam etme.
+## 3. Yazım ve hata kuralları
 
-## 5. Logging Standardı
+| Karar | Uygulama |
+| --- | --- |
+| Kabuk | `#!/usr/bin/env bash` ve `set -Eeuo pipefail` kullanın. [Bash seçeneklerinin](https://www.gnu.org/software/bash/manual/html_node/The-Set-Builtin.html) istisnalarını inceleyin. |
+| Değişken | Dış girdiyi doğrulayın. Sabiti `readonly`, fonksiyon içini `local` ile sınırlayın. `local result` ve `result=$(komut)` satırlarını ayırın. |
+| Argüman | Yolları ve `"$@"` ifadesini tırnaklayın. Birden çok argümanı dizide tutun. `eval` veya `ls` çıktısını ayrıştıran döngüler kullanmayın. |
+| Hata | Beklenen olumsuz durumları `if` ile ayırın. `grep` için `1` eşleşme yok, `2` hata anlamına gelir. |
+| Günlük | Sonucu standart çıktıya, uyarı ve hatayı `>&2` ile hata akışına gönderin. Zamanı, işi ve başarısız adımı kaydedin. Sırları yazmayın. |
+| Temizlik | Yalnız işin kendi geçici dosyasını `EXIT` ile kaldırın. Eşzamanlı yazarlarda kilit ve çakışma politikası tanımlayın. |
 
-`echo` ile rastgele basmak yerine tutarlı log kullan.
+Karmaşık işlerde `main "$@"` ile akışı belirginleştirin. [Fonksiyon ve seçenek örneğini](bash-guide.md#fonksiyonlar) inceleyin. Geçersiz girdi ve izin hatasında işlemin devam etmediğini sınayın.
 
-Örnek:
+## 4. Teslim
 
-```bash
-log_info() { printf '[INFO] %s\n' "$*"; }
-log_warn() { printf '[WARN] %s\n' "$*" >&2; }
-log_error() { printf '[ERROR] %s\n' "$*" >&2; }
-```
-
-Kural:
-
-- kullanıcıya yönelik çıktı kısa olsun
-- hata çıktısı `stderr`'e gitsin
-- secret içeren hiçbir veri log'lanmasın
-
-## 6. Tehlikeli Alanlar
-
-- `eval` kullanma
-- word splitting'e güvenme
-- `for item in $(...)` kalıbından kaçın
-- `cat file | grep ...` yerine doğrudan `grep ... file` kullan
-- `ls` çıktısını parse ederek karar verme
-
-## 7. ShellCheck ve Syntax
-
-Commit öncesi minimum doğrulama:
-
-```bash
-bash -n my-script.sh
-shellcheck my-script.sh
-```
-
-Script izinleri de açık olmalı:
-
-```bash
-install -m 0755 my-script.sh /usr/local/bin/my-script.sh
-```
-
-## 8. Verify Matrix
-
-| Kontrol | Komut | Beklenen Sonuç |
-| :------ | :---- | :------------- |
-| Strict mode var mı | `head -n 5 <script>.sh` | `env bash`, `-Eeuo pipefail` ve `IFS` görünmeli |
-| Syntax doğru mu | `bash -n <script>.sh` | Parse hatası olmamalı |
-| Lint temiz mi | `shellcheck <script>.sh` | Kritik lint hatası olmamalı |
-| Help mesajı var mı | `<script>.sh --help` | Kullanım metni dönmeli |
-| Root kontrolü gerekli mi | `id -u` ve script kontrolü | Yetki modeli net olmalı |
+Gerçek Linux dizininde `bash -n workspace.sh` ile ayrıştırmayı ve `shellcheck workspace.sh` ile kullanım hatalarını kontrol edin. Yalnız boş test dizininde iki kez çalıştırıp izin ve satır sayısı denetimlerini yineleyin. Eski dosyaların izinlerini otomatik düzeltmeyin. Sahipliği ve kullanımı doğruladıktan sonra [güvenlik rehberini](safety.md) izleyin.

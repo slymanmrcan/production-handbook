@@ -524,6 +524,7 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
     if (cmd === 'docker network ls') return () => ['NETWORK ID     NAME              DRIVER    SCOPE',
       ...[...networks].map((n,i) => (i+1).toString(16).padStart(12,'0') + '   ' + n.padEnd(18) +
         (n === 'none' ? 'null' : n === 'host' ? 'host' : 'bridge').padEnd(10) + 'local')].join('\n');
+    if (cmd === 'docker volume ls -q') return () => [...volumes].join('\n');
     if (cmd === 'docker volume ls') return () => ['DRIVER    VOLUME NAME', ...[...volumes].map(v => 'local     ' + v)].join('\n');
     const detail = cmd.match(/^docker inspect ([\w.-]+) \| grep -A (?:10 Health|20 Networks)$/);
     if (detail) return () => {

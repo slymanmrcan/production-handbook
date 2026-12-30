@@ -18,6 +18,7 @@ import { recipeSession } from './ubuntu-recipes.ts';
 import { runbookSession } from './ubuntu-runbooks.ts';
 import { diagnosticSession } from './ubuntu-diagnostics.ts';
 import { recoverySession } from './ubuntu-recovery.ts';
+import { scriptSession } from './ubuntu-scripts.ts';
 import { observabilitySession } from './ubuntu-observability.ts';
 import { deliverySession } from './ubuntu-delivery.ts';
 import { storageSession } from './ubuntu-storage.ts';
@@ -74,7 +75,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   }
   if (!setup || guide === 'how-to/docker') {
     fs.groups.set('docker', 999);
-    if (guide !== 'checklists/server-first-setup') fs.users.get('ops')!.groups.add('docker');
+    if (!['checklists/server-first-setup','scripts/library/bootstrap','scripts/library/audit'].includes(guide)) fs.users.get('ops')!.groups.add('docker');
   }
   if (guide === 'how-to/file-permissions' || guide === 'how-to/systemd-service') running.delete('app');
   if (guide === 'how-to/tls') {
@@ -83,7 +84,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   }
   const proxy = guide === 'how-to/reverse-proxy';
   const site = guide === 'how-to/nginx';
-  const gateway = ['security/docker-gateway','architecture/overview','checklists/app-launch','checklists/prod-ready','ai-dev','ai-dev/infra-context','ai-dev/context-templates','ai-dev/ai-audit-gates','troubleshooting/cheat-sheet'].includes(guide);
+  const gateway = ['security/docker-gateway','architecture/overview','checklists/app-launch','checklists/prod-ready','scripts/automation','ai-dev','ai-dev/infra-context','ai-dev/context-templates','ai-dev/ai-audit-gates','troubleshooting/cheat-sheet'].includes(guide);
   const cowrie = guide === 'security/cowrie-analysis' || guide === 'security/tarpit';
   if (gateway || cowrie || guide === 'security/bastion') {
     running.delete('app');
@@ -116,12 +117,13 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   }
   if (guide === 'how-to/cloud-init') running.add('cloud-final');
   const recovery = recoverySession(guide,lab.files,fs,packages,running);
+  const scripts = scriptSession(guide,lab.files,fs,packages,running,() => host);
   const observation = observabilitySession(guide,lab.files,fs,packages,running);
   const recipe = recipeSession(guide,lab.files,fs,packages,running);
   const incident = runbookSession(guide,lab,fs,packages,running);
   const diagnostics = diagnosticSession(guide,lab.files,fs,packages,running);
   // These guides own the complete inline state, including unavailable services.
-  if (recovery || observation || recipe || diagnostics || incident) examples = {};
+  if (recovery || observation || recipe || diagnostics || incident || scripts || guide.startsWith('checklists/')) examples = {};
   const units = new Set([...running, 'app', 'cups', 'bluetooth', 'avahi-daemon']);
   const enabled = new Set(running);
   const masked = new Set<string>(), failed = new Set<string>(), holds = new Set<string>();
@@ -578,6 +580,8 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       return nginxTest;
     };
     if (cmd === 'sshd -t') return () => {
+      if ((scripts || guide === 'checklists/server-first-setup') && fs.actor(raw) !== 'root')
+        return guard('Sunucunun anahtarlarına erişim için sudo sshd -t kullanın.');
       const source = lab.files.get('/etc/ssh/sshd_config');
       if (!source) return fail('/etc/ssh/sshd_config: No such file or directory');
       if (bastion) {
@@ -983,7 +987,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
         return fs.write(fs.cwd() + '/incident.txt',fs.user(),result + '\n',redirect[2] === '>>') ?? '';
       };
     }
-    const local = incident?.action(raw,cmd) ?? diagnostics?.action(raw,cmd) ?? recipe?.action(raw,cmd) ?? observation?.action(raw,cmd) ?? recovery?.(raw,cmd);
+    const local = scripts?.(raw,cmd) ?? incident?.action(raw,cmd) ?? diagnostics?.action(raw,cmd) ?? recipe?.action(raw,cmd) ?? observation?.action(raw,cmd) ?? recovery?.(raw,cmd);
     if (local) return local;
     if (guide === 'reference/commands/docker' && cmd === "curl -fsS -o /dev/null -w '%{http_code}\\n' http://127.0.0.1:4000/readyz") return () =>
       !docker.online() ? fail('curl: (7) Failed to connect to 127.0.0.1 port 4000\n000',7) :
@@ -1020,7 +1024,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     if (/^(apt(?:-get)? |systemctl |journalctl )/.test(cmd) &&
         !lab.commands.includes(raw) && !Object.hasOwn(readings,cmd)) return;
     // Workshop setup, grading and completion rules belong to the separate exercise.
-    if (!incident && !diagnostics && !recipe && !recovery && !observation && !storage && !netplan && !delivery && !serviceGuide && !proxy && !site && lab.commands.includes(raw) && (!workshop || workshop.verify.some(([name]) => name === raw) ||
+    if (!scripts && !guide.startsWith('checklists/') && !incident && !diagnostics && !recipe && !recovery && !observation && !storage && !netplan && !delivery && !serviceGuide && !proxy && !site && lab.commands.includes(raw) && (!workshop || workshop.verify.some(([name]) => name === raw) ||
         /^(sudo )?(cat|nano) /.test(raw))) return () => lab.run(raw);
     if (Object.hasOwn(examples, raw)) return () => examples[raw];
     if (Object.hasOwn(readings, raw)) return () => readings[raw];

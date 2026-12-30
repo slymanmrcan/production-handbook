@@ -97,8 +97,9 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
       '/etc/cron.weekly','/etc/cron.monthly','/var/spool/cron/crontabs']) seed(dir,0o755);
     for (const name of ['passwd','group','shadow','gshadow','sudoers','crontab']) seed('/etc/' + name,0o600,'root','');
     seed('/usr/bin/dockerd',0o755,'root','');
-    seed('/var/run/docker.sock',0o660,'root','','docker');
   }
+  if (['security/auditd','scripts/library/audit','checklists/server-first-setup'].includes(guide))
+    seed('/var/run/docker.sock',0o660,'root','','docker');
   for (const [path, content] of files) seed(path, 0o644, path.startsWith('/home/ops/') ? 'ops' : 'root', content);
   function fixture(path: string, content: string, mode = 0o644, owner = 'root') {
     if (!entries.has(path)) seed(path, mode, owner, content);

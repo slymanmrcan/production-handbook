@@ -1,4 +1,6 @@
-# Otomasyon Rehberi: GitHub Actions 🤖
+# GitHub Actions ile onaylı bir sürümü dağıtın
+
+**Güncelleme** — Dağıtım adımı eksik bağlantı bilgisini ve aralık dışı SSH portunu reddeder.
 
 Bu akış, CI tarafından derlenip taranmış bir imajı onaydan sonra sunucuya dağıtır. Dağıtım sırasında kaynak ağacı veya anahtar dosyaları sunucuya kopyalanmaz.
 
@@ -47,7 +49,9 @@ jobs:
         run: |
           set -Eeuo pipefail
           [[ "$IMAGE_TAG" == "sha-${GITHUB_SHA:0:12}" ]]
-          [[ "$DEPLOY_PORT" =~ ^[0-9]{1,5}$ ]]
+          [[ "$DEPLOY_PORT" =~ ^[1-9][0-9]{0,4}$ && "$DEPLOY_PORT" -le 65535 ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ -n "$DEPLOY_SSH_KEY" && -n "$DEPLOY_HOST_KEY" ]]
           umask 077
           tmp=$(mktemp -d)
           trap 'rm -f -- "$tmp/key" "$tmp/known_hosts"; rmdir "$tmp"' EXIT
@@ -65,7 +69,7 @@ jobs:
 
 Aşağıdaki kontrolleri root sahipliğindeki dağıtım betiğinde etiket doğrulamasından sonra ve imaj çekilmeden önce çalıştırın. Dağıtım anahtarıyla ikinci bir kabuk açmayın.
 
-```bash
+```bash title="deploy-app.sh içinde imaj çekmeden önce" frame="code"
 set -Eeuo pipefail
 systemctl is-active --quiet docker
 docker_root=$(docker info --format '{{.DockerRootDir}}')
@@ -75,35 +79,46 @@ cd /opt/myapp
 IMAGE_TAG="$NEW_TAG" docker compose config --quiet
 ```
 
-## 4. Kritik: Ne Yapılır, Ne Yapılmaz? (Do's & Don'ts) 🛑
+## 4. Deneme ortamında yayın kararını sınayın
 
-GitHub Actions çok güçlüdür ama yanlış kullanılırsa sunucuyu patlatır.
-
-### ✅ YAPILMASI GEREKENLER (Do's)
-
-- **Idempotent Scriptler Yazın:** Scriptiniz 100 kere de çalışsa hata vermemeli.
-  - _Kötü:_ `mkdir /app` (Klasör varsa hata verir, CI durur).
-  - _İyi:_ `mkdir -p /app` (Varsa geçer, yoksa kurar).
-- **Önce Staging:** Ana sunucuya (`main` branch) yollamadan önce, test sunucusunda (`dev` branch) deneyin.
-- **SSH Timeout:** Bağlantı koparsa ne olacağını planlayın (`timeout` komutları kullanın).
-
-### ❌ YAPILMAMASI GEREKENLER (Don'ts)
-
-- **Root Kullanmak:** Asla `root` ile bağlanmayın. Bir hata tüm sunucuyu siler.
-- **Hassas Veri:** `.env` dosyasını repoya atmayın. Hassas değerleri yalnızca ilgili servisin okuyabildiği dosyalara teslim edin.
-- **Database Migration:** Otomatik yapmayın! Veri kaybı riski vardır. DB işlerini manuel ve yedekli yapın.
-
----
-
-## 5. Doğrulama
-
-Sunucuda yönetici hesabıyla çalıştırın.
+**Dene** içinde yönetici rolünde çalışan örnek `shop` projesini inceleyin. Bu oturum GitHub'a bağlanmaz ve imaj yayımlamaz. GitHub Actions anahtarının böyle bir yönetici kabuğu açamaması gerekir.
 
 ```bash
+systemctl is-active docker
+docker compose config --quiet
+echo $?
+docker compose ps
+curl -fsS https://shop.example.com/readyz
+```
+
+Yalnız sanal projede API'yi durdurun. Compose tanımı hâlâ geçerli olsa bile dış istek örnekte `502` alır. `curl -f` bu durumda `22` koduyla çıkar.
+
+```bash
+docker compose stop api
+docker compose config --quiet
+echo $?
+curl -fsS https://shop.example.com/readyz
+echo $?
+```
+
+```bash
+docker compose start api
+docker compose ps
+curl -fsS https://shop.example.com/readyz
+```
+
+Bu adım aynı sürümü başlatır. Gerçek sürüm geri dönüşü için önceki imaj kimliğini ve yapılandırmayı koruyun. Şema uyumunu sınayın. [Geri dönüş kaydını](../runbooks/deploy-rollback.md) doğrulamadan başarılı kararı vermeyin.
+
+## 5. Gerçek ortamda doğrulayın
+
+Dağıtım anahtarıyla kabuk açmayın. Yönetici oturumunda her denetimi ayrı değerlendirin.
+
+```bash title="Yönetim sunucusunda dosya ve politika denetimi" frame="code"
+set -Eeuo pipefail
 sudo bash -n /usr/local/sbin/deploy-app.sh
 sudo visudo -cf /etc/sudoers.d/deployer
 sudo sshd -t
 sudo stat -c '%U:%G %a %n' /usr/local/sbin/deploy-app.sh /opt/myapp/compose.yaml
 ```
 
-İzole staging ortamında bilinmeyen host anahtarının bağlantıyı, hatalı sürüm etiketinin dağıtımı durdurduğunu doğrulayın. Geçerli sürümde sağlık kontrolü geçmeli. Başarısız kontrolde [geri dönüş kaydını](../runbooks/deploy-rollback.md) ve son sağlam sürümün sağlık yanıtını doğrulayın.
+`deployer` bu dosyalara ve üst dizinlere yazamamalı. Yalıtılmış denemede tanınmayan makine anahtarı bağlantıyı, hatalı imaj etiketi dağıtımı durdurmalı. Yetkisiz dal veya onaysız ortam üretim sırlarına erişememeli. Zaman aşımında sunucuda işlemin sürüp sürmediğini ve çalışan sürümü doğrulamadan işi tekrar göndermeyin.

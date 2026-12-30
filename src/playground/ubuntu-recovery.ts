@@ -14,19 +14,21 @@ const denied = () => fail('Permission denied');
 
 export function recoverySession(guide: string, files: Map<string,string>, fs: Files, packages: Set<string>, running: Set<string>) {
   const restoreIncident = guide === 'runbooks/backup-restore-fail';
-  const backup = guide === 'how-to/backups', drill = guide === 'how-to/disaster-recovery-drill' || restoreIncident;
+  const libraryBackup = guide === 'scripts/library/backup';
+  const checkTarget = restoreIncident || guide === 'scripts/library/restore';
+  const backup = guide === 'how-to/backups', drill = guide === 'how-to/disaster-recovery-drill' || checkTarget;
   const timeshift = guide === 'how-to/snapshots', clone = guide === 'how-to/system-clone';
-  if (!backup && !drill && !timeshift && !clone) return;
+  if (!backup && !drill && !timeshift && !clone && !libraryBackup) return;
   const password = '/etc/restic/password', repo = '/etc/restic/repository';
   const scratch = '/srv/dr-lab';
   const manifest = '/root/db.sha256';
   const key = 'SIMULATION ONLY\n';
   const trusted = digest + '  ' + dump + '\n';
   let snapshot = '', passed = false, checksum = false, ready = false, restored = false;
-  let targetChecked = !restoreIncident;
-  if (backup || drill) {
+  let targetChecked = !checkTarget;
+  if (backup || drill || libraryBackup) {
     fs.fixture(dump,sample,0o600);
-    fs.entries.get(dir)!.mode = 0o750;
+    fs.entries.get(dir)!.mode = guide.startsWith('scripts/') ? 0o700 : 0o750;
   }
   if (backup) {
     packages.delete('restic');
@@ -34,9 +36,9 @@ export function recoverySession(guide: string, files: Map<string,string>, fs: Fi
     fs.fixture(password,key,0o600);
     fs.entries.get('/etc/restic')!.mode = 0o700;
   }
+  if (drill || libraryBackup) fs.fixture(manifest,trusted,0o600);
   if (drill) {
     if (restoreIncident) fs.fixture(dir + '/bad.sql.gz','broken',0o600);
-    fs.fixture(manifest,trusted,0o600);
     fs.fixture('/home/ops/timeline.log','09:48 DATA_CUTOFF\n10:00 OUTAGE\n10:22 RESTORE_DONE\n10:34 ORDER_OK\n',0o644,'ops');
   }
   const device = '/dev/vdb1';
@@ -55,8 +57,8 @@ export function recoverySession(guide: string, files: Map<string,string>, fs: Fi
   const targetDisk = fs.entries.get(mount);
   function action(raw: string, cmd: string): Action | undefined {
     const root = () => fs.actor(raw) === 'root';
-    if ((backup || drill) && (cmd === 'date' || cmd === 'date -u')) return () => 'Mon Jan 12 10:40:00 UTC 2026';
-    if ((backup || drill) && cmd === 'gzip -t ' + dump) return () => {
+    if ((backup || drill || libraryBackup) && (cmd === 'date' || cmd === 'date -u')) return () => 'Mon Jan 12 10:40:00 UTC 2026';
+    if ((backup || drill || libraryBackup) && cmd === 'gzip -t ' + dump) return () => {
       if (!root()) return denied();
       if (!files.has(dump)) return fail(dump + ': No such file or directory');
       if (files.get(dump) !== sample) return guard('Yalnız örnek gzip dosyasının bütünlüğü doğrulanabilir.');
@@ -103,12 +105,16 @@ export function recoverySession(guide: string, files: Map<string,string>, fs: Fi
         return 'Simülasyon · ' + copy + ' geri yüklendi. İçeriğini cmp ile karşılaştır.';
       };
     }
-    if (drill) {
+    if (drill || libraryBackup) {
       if (restoreIncident && cmd === 'gzip -t ' + dir + '/bad.sql.gz') return () => {
         if (!root()) return denied();
         const path = dir + '/bad.sql.gz';
         if (files.get(path) !== 'broken') return guard('Yalnız bozuk başlangıç örneği destekleniyor.');
         return fail('gzip: ' + path + ': not in gzip format');
+      };
+      if (libraryBackup && cmd === 'sha256sum ' + dump) return () => {
+        if (!root()) return denied();
+        return files.get(dump) === sample ? trusted.trimEnd() : guard('Yalnız başlangıç arşivinin özeti doğrulandı.');
       };
       if (cmd === 'sha256sum -c ' + manifest) return () => {
         if (!root()) return denied();
@@ -118,11 +124,12 @@ export function recoverySession(guide: string, files: Map<string,string>, fs: Fi
         checksum = true;
         return dump + ': OK';
       };
+      if (libraryBackup) return;
       const probe = 'docker exec staging-db pg_isready -q -U drill -d drill_db';
       const restore = 'gzip -dc ' + dump + ' | docker exec -i staging-db psql -X -q -v ON_ERROR_STOP=1 -1 -f - -U drill -d drill_db';
       const query = "docker exec staging-db psql -X -At -U drill -d drill_db -c 'SELECT count(*) FROM orders;'";
       const target = "docker exec staging-db psql -X -At -U drill -d drill_db -c 'SELECT current_database(), current_user, count(*) FROM pg_tables WHERE schemaname = $$public$$;'";
-      if ([probe,restore,query].includes(cmd) || (restoreIncident && cmd === target)) return () => {
+      if ([probe,restore,query].includes(cmd) || (checkTarget && cmd === target)) return () => {
         if (!packages.has('docker-ce-cli') || !running.has('docker')) return guard('Docker erişimini kontrol et.');
         // sudo on gzip does not grant access to the Docker socket on the right side of the pipe.
         const user = cmd === restore ? fs.user() : fs.actor(raw);
