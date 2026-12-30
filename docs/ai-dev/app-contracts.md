@@ -25,6 +25,8 @@ Host erişimi gereken özel servislerde Docker Engine 28.0.0 veya üzerinde loop
 
 ## 2. Stack Bazlı Kontratlar
 
+[Prometheus](../how-to/monitoring-stack.md) için varsa metrik yolunu özel ağda tutun. JSON sağlık yanıtını metrik kaynağı olarak kullanmayın. Hedefin son toplama sonucunu ve test alarmının teslimini ayrı doğrulayın. [Günlük aktarımını](../how-to/centralized-logging.md) benzersiz bir test kaydıyla sınayın.
+
 ### 🔷 .NET Core Backend
 Referans reçete: [.NET Core Hardening](../recipes/dotnet.md) · [Şablon](../file-templates/dotnet-backend.md)
 
@@ -50,7 +52,7 @@ Referans reçete: [PostgreSQL Tuning](../recipes/postgres.md) · [MySQL/MariaDB]
 - Şifreler `POSTGRES_PASSWORD_FILE: /run/secrets/db_pass` gibi dosya tabanlı secret ile verilir.
 - Dosya tabanlı Compose secret için çalışan servis UID/GID eşlemesini doğrulayın. `test -r` ile erişimi servis hesabından sınayın. Uygulama rolü veritabanı kurulum rolünden ayrı olmalı.
 - CI hesabı insan yönetici hesabından ayrılır. Docker soketine doğrudan erişemez. Yalnız root sahipliğindeki onaylı deploy komutunu ek argüman olmadan çalıştırabilir.
-- Backup script'i ([backup.md](../scripts/library/backup.md)) ve restore testi ([restore.md](../scripts/library/restore.md)) ile uyumlu dump alınabilir olmalı.
+- [Yedekleme betiği](../scripts/library/backup.md) ve [geri yükleme işlemi](../scripts/library/restore.md) ile uyumlu bir çıktı üretin. [Yalıtılmış kurtarma testinde](../how-to/disaster-recovery-drill.md) son tutarlı kaydı, uygulama işlemini ve iki kurtarma hedefinin sonucunu kaydedin.
 
 ### 🔴 Redis
 Referans reçete: [Redis Cache](../recipes/redis.md) · [Şablon](../file-templates/redis.md)

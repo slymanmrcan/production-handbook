@@ -1,144 +1,90 @@
-# Yedekleme Stratejisi ve Otomasyonu
+# Yedekleme ve geri okuma
 
-"Yedek yoksa, veri yoktur."
+Sipariş veritabanı saat 10.00’da kaybolursa hangi kayda kadar dönebilirsiniz? Yedeğin zamanı, konumu, erişim yetkisi ve başarılı bir [geri yükleme tatbikatı](disaster-recovery-drill.md) bu sorunun yanıtını verir.
 
-## 1. 3-2-1 Kuralı
+**3-2-1 planı** için canlı veriyi ve iki yedeği iki farklı ortamda tutun. En az bir kopyayı sunucu dışında, bağımsız erişimle saklayın. Kaynak sunucunun kaybıyla birlikte yedek hesabı ve kurtarma anahtarı da kaybolmamalı.
 
-Basit ama hayat kurtarır:
+## Veritabanı çıktısını doğrulayın
 
-- **3** kopya veriniz olsun (1 canlı, 2 yedek).
-- **2** farklı medya kullanın (Sunucu diski + Harici Depolama).
-- **1** kopya mutlaka "Off-site" (Sunucu dışında) olsun.
+[Veritabanı yedekleme betiği](../scripts/library/backup.md) PostgreSQL için düz SQL üretir. Çıktıyı sıkıştırır, `gzip -t` ile denetler ve ancak bundan sonra `/var/backups/db` altındaki nihai adına taşır. MySQL için araç, yetki ve tutarlılık adımları farklıdır. Dosyalar ve diğer veri kaynakları için ayrıca kapsam belirleyin.
 
-## 2. Otomatik Yedekleme Scripti
-
-Aşağıdaki script, belirlediğiniz klasörleri ve MySQL/Postgres veritabanını sıkıştırıp tarihli olarak `/backups` dizinine atar.
-
-Bu script **[Script Kütüphanesi > Veritabanı Yedekleme](../scripts/library/backup.md)** altında detaylandırılmıştır.
+**Dene** içinde iki satırlık bir tabloyu içeren sıkıştırılmış örnek hazırdır. Sadece bu örneğin baytları doğrulanır. Gerçek ortamda iş kaydından doğru adı bulun.
 
 ```bash
-# Scripti çalıştırma örneği
-/root/scripts/backup-db.sh
+sudo ls /var/backups/db
+sudo gzip -t /var/backups/db/db-2026-01-12_094800.sql.gz
+echo $?
 ```
 
-## 3. Zamanlama (Cron)
+`gzip -t` başarılıysa sessizdir. SQL içeriğinin doğruluğunu ve güncelliğini ayrıca kontrol edin. Eksik veya bozuk bir çıktıyı sağlam kopyanın yerine koymayın.
 
-Scripti her gece 03:00'da çalıştırmak için:
+## Restic ile ayrı kopya oluşturun
 
-```bash
-crontab -e
-```
-
-Eklenecek satır:
-
-```cron
-0 3 * * * /bin/bash /root/scripts/backup-db.sh >> /var/log/backup.log 2>&1
-```
-
-## 4. Off-Site Transfer (Rclone)
-
-Yedekleri sunucuda tutmak yetmez. `rclone` kullanarak S3, Google Drive veya Dropbox'a atın.
-
-Rclone kurulumu ve detaylı kullanımı script dosyasının içinde açıklanmıştır (bkz: [backup-db.sh](../scripts/library/backup.md#kaynak-kod)).
-
-## 5. Restore Testi ve DR Drill
-
-`restic check --read-data-subset=5%` geçtiği halde seçili dump geri okunamıyorsa işlem günlüğünü ve snapshot kimliğini koruyun. Yalnız eklemeye yetkili kaynak sunucudan budama veya onarım yapmayın. Depo yöneticisine iletin. Ayrı ve boş bir hedefte bağımsız kopyayı geri yükleyip uygulama sorgusuyla doğrulayın.
-
-Backup job'inin "success" dönmesi yeterli değildir. Duzenli olarak staging ortamina restore tatbikati yapin.
-
-- RPO/RTO hedeflerini belirleyin
-- Son backup dosyasinin bütünlüğünü test edin
-- Geri donus süresini ölçün
-- Sonucu yazili olarak kaydedin
-
-Devam rehberi:
-
-- [Disaster Recovery Drill (RPO / RTO / Restore Test)](disaster-recovery-drill.md)
-- [Database Restore Script](../scripts/library/restore.md)
-
----
-
-## 6. Ransomware Korumalı Append-Only Yedekleme (`restic`) { #restic-append-only }
-
-Klasik bir yedek script'i uzak depolamaya tam silme/yazma yetkisiyle erişiyorsa, production sunucuyu ele geçiren bir saldırgan aynı kimlik bilgisiyle **tüm uzak yedekleri de silebilir**. Bunu engellemek için istemci tarafında şifreli ve **append-only (yalnızca eklenebilir)** `restic` mimarisi kullanılır.
-
-### Çalışma Modeli
-
-- **Sunucu (Backup Client):** Yalnızca yeni snapshot ekleyebilir (`restic backup`). Eski snapshot'ları silemez (`forget` / `prune` engellenir).
-- **Depolama Hedefi:**
-  - **Seçenek A (Restic REST Server):** Ayrı yedek sunucusunda `rest-server --append-only` bayrağıyla çalışır.
-  - **Seçenek B (S3 + Object Lock):** Bucket üzerinde WORM Object Lock (örn. 14–30 gün retention) açılır; sunucudaki IAM anahtarına `s3:DeleteObject` yetkisi **verilmez** ([IAM Guardrails](../cloud/shared/iam-guardrails.md)).
-- **Temizlik (`forget --prune`):** Yalnızca ayrı, yüksek yetkili yönetim ortamından veya S3 lifecycle politikasıyla yürütülür.
-
-### Kurulum ve Secret Dosyaları (İzin 600)
+Dene için önceden başlatılmış, boş bir yerel test deposu ve temsili kimlik dosyaları bulunur. Gerçek parola girmeyin. Bu prova uzak erişim ya da silme korumasını sınamaz.
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y restic
-
-sudo install -d -m 700 /etc/restic
-
-# Güçlü repo şifresi üret (dosya izni 600 — güvenli yerde off-host kopyasını saklayın!)
-sudo bash -c '
-set -Eeuo pipefail
-umask 077
-openssl rand -base64 32 > /etc/restic/password
-chmod 600 /etc/restic/password
-'
-```
-
-:::caution[Repo Şifresini Kaybetmeyin]
-`restic` tüm veriyi istemci tarafında AES-256 ile şifreler. `/etc/restic/password` dosyası kaybolursa uzak yedekler **geri çözülemez**. Şifreyi parola yöneticinizde veya off-host güvenli kasada saklayın; asla Git reposuna koymayın.
-:::
-
-### Repo Başlatma ve Yedek Alma
-
-```bash
-#!/usr/bin/env bash
-# /usr/local/sbin/restic-backup.sh
-set -Eeuo pipefail
-
-umask 077
-source /etc/restic/env
-: "${RESTIC_REPOSITORY:?Yedek deposu tanımlanmalı}"
-export RESTIC_REPOSITORY
-export RESTIC_PASSWORD_FILE="/etc/restic/password"
-
-# İlk kurulumda bir kez: restic init
-restic backup /etc /var/backups/db \
-  --exclude-caches \
-  --tag prod-daily
-
-# Kısmi bütünlük doğrulaması (tam indirme yapmadan)
-check_dir=$(mktemp -d /var/log/restic-check.XXXXXXXX)
-restic check --read-data-subset=5% 2>&1 | tee "$check_dir/check.log"
-echo OK
-```
-
-:::note[Kimlik Bilgisi İzolasyonu]
-`/etc/restic/env` yalnız root tarafından okunup yazılan, güvenilir bir dosya olmalı (600). `RESTIC_REPOSITORY` ve `RESTIC_PASSWORD_FILE` değişkenlerini burada dışa aktarın. [Gizli bilgileri](../security/secrets.md) ve logları erişime kapalı tutun. Bash `pipefail` sayesinde `tee` başarılı olsa bile `restic` hatası betiği durdurur. İzole bir test deposunda hata üreterek `OK` yazılmadığını doğrulayın. %5 örnekleme tam kontrolün veya geri yükleme denemesinin yerini tutmaz. Kayıtlara saklama süresi uygulayın.
-:::
-
-### Verification
-
-```bash
-# 1. Restic sürümü ve şifre dosyası izinleri (600 olmalı)
+sudo apt-get install -y restic jq
 restic version
-sudo stat -c '%U:%G %a %n' /etc/restic/password
-
-# 2. Son snapshot'lar listeleniyor mu?
-sudo bash -c 'set -Eeuo pipefail; source /etc/restic/env; restic snapshots --latest 5'
-
-# 3. Repo bütünlüğü sağlam mı?
-sudo bash -c 'set -Eeuo pipefail; source /etc/restic/env; restic check'
-
+sudo stat -c '%U:%G %a %n' /etc/restic /etc/restic/repository /etc/restic/password
 ```
 
-Silme yasağını üretim yedeklerine dokunmadan sınayın. Aynı izin politikasının uygulandığı izole bir deneme deposunda, yalnız bu test için oluşturulmuş bir snapshot üzerinde silme isteğinin reddedildiğini ve snapshot’ın hâlâ listelendiğini doğrulayın.
+Dizin `root:root 700`, dosyalar `root:root 600` olmalı. Aşağıdaki komutlar bu örnek için yalnızca tamamlanmış tek bir dump içeren dizini okur. Yeni snapshot kimliğini kaydedin.
 
-Beklenen sonuç:
+```bash
+sudo restic --repository-file /etc/restic/repository --password-file /etc/restic/password backup -q --tag prod-daily /var/backups/db
+sudo restic --repository-file /etc/restic/repository --password-file /etc/restic/password snapshots --json --tag prod-daily --latest 1 | jq -er '.[0].short_id'
+```
 
-- `/etc/restic/password` izinleri `root:root 600`
-- `restic snapshots` güncel snapshot'ları, `restic check` `no errors were found` döner
-- Deneme deposunda silme reddedilir. Depolama tarafındaki saklama politikasını ve sürüm geçmişini ayrıca doğrulayın.
+Dene tek kopya için `8ab3c214` kimliğini kullanır. Gerçek ortamda yeni yedeğin tam kimliğini, kaynağını, yolunu ve zamanını iş kaydıyla eşleştirin. Eş zamanlı işler varken listedeki ilk satıra güvenmeyin.
+
+## Boş bir hedefe geri yükleyin
+
+[Depo kontrolünde](https://restic.readthedocs.io/en/stable/045_working_with_repos.html#checking-integrity-and-consistency) `--read-data` tüm veri paketlerini okur. `--read-data-subset=5%` rastgele bir örnek seçer. Birden fazla örnekleme tüm paketlerin denetlendiğini garanti etmez. Dene, tek kopyalı bellekteki veriyi karşılaştırır.
+
+```bash
+sudo restic --repository-file /etc/restic/repository --password-file /etc/restic/password check --read-data -q
+echo $?
+```
+
+Yeni ve boş bir test dizini kullanın. Gerçek çalışmada dizin varsa durun ve başka bir hedef ayırın. [Geri yükleme](https://restic.readthedocs.io/en/stable/050_restore.html) sırasında canlı dosyaların üzerine yazmayın.
+
+```bash
+sudo mkdir /srv/dr-lab
+sudo chmod 700 /srv/dr-lab
+sudo ls -la /srv/dr-lab
+sudo restic --repository-file /etc/restic/repository --password-file /etc/restic/password restore -q 8ab3c214 --target /srv/dr-lab
+```
+
+```bash
+sudo cmp -s /var/backups/db/db-2026-01-12_094800.sql.gz /srv/dr-lab/var/backups/db/db-2026-01-12_094800.sql.gz
+echo $?
+```
+
+`cmp -s` için `0` aynı içerik, `1` farklı içerik, `2` okuma veya erişim hatasıdır. Kaynak artık yoksa yedekleme sırasında ayrı ve güvenilir bir yerde saklanan SHA-256 kaydıyla karşılaştırın. Hata durumunda snapshot ve günlükleri koruyun. Ayrı bir boş hedefte önceki doğrulanmış kopyayı deneyin.
+
+## Yalnız eklemeye izin veren uzak depo { #restic-append-only }
+
+[Restic’in append-only modeli](https://restic.readthedocs.io/en/stable/060_forget.html#security-considerations-in-append-only-mode) depolama tarafında uygulanır. Kaynak hesaba eski yedekleri silme yetkisi vermeyin.
+
+1. Ayrı bir yedek sunucusunda [rest-server](https://github.com/restic/rest-server) için `--append-only` kullanın. Özel ağ, TLS ve hesap başına yetkilendirme uygulayın. Depoyu güvenilir yönetim ortamında bir kez `restic init` ile hazırlayın.
+2. `/etc/restic/repository` dosyasına hedefi, `/etc/restic/password` dosyasına depo parolasını güvenli bir kanaldan sağlayın. Taşıma kimliğini ayrı yönetin. Parolayı kasada yedekleyin. Mevcut parola dosyasının üzerine yeni parola üretmeyin. Git’e eklemeyin.
+3. `forget` ve `prune` işlemlerini ayrı yönetim hesabında tutun. Politikayı önce `forget --dry-run` ile inceleyin. Son sağlıklı kopyaları korumak için `--keep-within` penceresini olay tespit süresine göre belirleyin. Depo nesnelerini rastgele yaşa göre silmeyin.
+4. Aynı yetki modelindeki harcanabilir bir test deposunda silmenin reddedildiğini ve eski snapshot'ın hâlâ geri yüklenebildiğini doğrulayın. Üretimde silme denemesi yapmayın.
+
+## Gerçek işi zamanlayın
+
+Kütüphanedeki betiği `/usr/local/bin/backup-db.sh` olarak kurduğunuzu varsayın. [Tek bir zamanlayıcı](cron.md) seçin. Aşağıdaki sarmalayıcıyı root olarak çalıştırın. Önce depo erişimini sınayın. Başka bir yazar aynı dizini kullanıyorsa tüm işlem boyunca ortak kilit kullanın.
+
+```bash title="Test sunucusunda dump ve uzak yedek" frame="code"
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+repo=(--repository-file /etc/restic/repository --password-file /etc/restic/password)
+restic "${repo[@]}" snapshots --latest 1
+/usr/local/bin/backup-db.sh
+restic "${repo[@]}" backup --tag prod-daily /var/backups/db
+restic "${repo[@]}" check --read-data-subset=5%
+```
+
+Başarısız çıkışı, gecikmiş görevi ve uzak kopyanın yaşını izleyin. İş bozulursa zamanlayıcıyı durdurun, önceki çalışan sürüme dönün ve bağımsız kopyanın geri yükleme testini yenileyin. Tam okuma ve uygulama testini ayrıca planlayın.

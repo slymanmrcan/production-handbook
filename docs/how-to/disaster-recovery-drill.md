@@ -1,166 +1,74 @@
-# Disaster Recovery Drill (RPO / RTO / Restore Test)
+# PostgreSQL geri yükleme tatbikatı
 
-Backup almak tek basina yeterli degil. **Geri donebiliyor musun?** Asil soru bu.
+Tatbikattan önce hizmet sahibiyle iki hedef belirleyin. **RPO** kabul edilebilir veri kaybı penceresidir. **RTO** kesintiden hizmetin yeniden kabulüne kadar tanınan süredir. Örnek sipariş hizmetinde sınırlar 15 ve 30 dakikadır.
 
-Bu rehber, yedeklerinizi sadece saklamayi degil, duzenli olarak geri donus tatbikati yapmayi standartlastirir.
+## Hedefi yalıtın
 
-## 1. Temel Kavramlar
+Üretim bağlantıları, kimlik bilgileri ve dış bildirimleri olmayan bir test ortamı ayırın. Geri yüklenen uygulamanın gerçek sipariş, ödeme veya e-posta üretmesini engelleyin. Kaynağı ve geri yükleme rolünü doğrulayın. SQL dosyaları komut çalıştırabildiğinden yalnızca güvenilir yedeği yükleyin.
 
-| Terim | Anlam |
-| :---- | :---- |
-| **RPO** | Kabul edilebilir veri kaybi penceresi. Ornek: 15 dakika. |
-| **RTO** | Servisi geri getirmek icin kabul edilen toplam sure. Ornek: 30 dakika. |
-
-Ornek:
-
-- Saat 10:00'da ariza oldu
-- Elinizdeki son saglikli backup 09:50
-- Sistem 10:20'de geri dondu
-
-Bu durumda:
-
-- Gerceklesen RPO: 10 dakika
-- Gerceklesen RTO: 20 dakika
-
-## 2. Hedef Tanimla
-
-Tatbikat yapmadan once her kritik servis icin su tabloyu netlestirin:
-
-| Sistem | RPO | RTO | Owner |
-| :----- | :-- | :-- | :---- |
-| Postgres | 15 dk | 30 dk | Platform |
-| Redis cache | 1 saat | 15 dk | Platform |
-| Uygulama dosyalari | 24 saat | 1 saat | DevOps |
-
-RPO/RTO yoksa tatbikat "iyi hissettirdi" seviyesinde kalir.
-
-## 3. Tatbikat Frekansi
-
-Önerilen minimum takvim:
-
-- Gunluk: backup job basarisi kontrolu
-- Haftalik: backup butunlugu (`gzip -t`, checksum, off-site var mi)
-- Aylik: staging restore testi
-- Ceyreklik: tam DR drill ve sure ölçümü
-
-## 4. Tatbikat Oncesi Checklist
+**Dene** içinde `dr-lab` üzerinde PostgreSQL 17 çalışıyor. `staging-db` konteynerindeki `drill_db` boş, `drill` rolü hazırdır. [Yedekleme rehberindeki](backups.md) küçük örnek ve bağımsız doğrulama kaydı bu oturuma önceden alınmıştır. Sayfalar arasında dosya taşınmaz.
 
 ```bash
-date
 hostname
-ls -lh /var/backups/db
-gzip -t /var/backups/db/<latest>.sql.gz
-docker ps
+sudo ls /var/backups/db
+sudo cat /root/db.sha256
 ```
 
-Netlestirilecekler:
+Üretimde sadece host adına bakarak karar vermeyin. Docker bağlamını, hedef sunucuyu, volume kimliğini, veritabanı adını ve ağ yalıtımını ikinci bir operatörle kontrol edin. Şüphe varsa durun.
 
-- Hangi backup artefakti restore edilecek?
-- Hangi staging ortama donulecek?
-- Mevcut prod verisine dokunulmayacagi nasil garanti edilecek?
-- Tatbikat sonucu nereye kaydedilecek?
-
-## 5. Ornek DR Drill Akisi
-
-### A. Backup Artefaktini Dogrula
+## Sıkıştırmayı, içeriği ve bağlantıyı kontrol edin
 
 ```bash
-ls -lh /var/backups/db
-gzip -t /var/backups/db/<latest>.sql.gz
-sha256sum /var/backups/db/<latest>.sql.gz
+sudo gzip -t /var/backups/db/db-2026-01-12_094800.sql.gz
+sudo sha256sum -c /root/db.sha256
+docker exec staging-db pg_isready -q -U drill -d drill_db
+echo $?
 ```
 
-### B. Restore Icın Staging Ortamini Hazirla
+Her adımın sonucunu ayrı değerlendirin. `sha256sum -c` için güvenilir manifesti yedeğin alındığı anda oluşturup ayrı saklayın. Kurtarma sırasında aynı dosyadan yeniden üretmeyin. [`pg_isready -q`](https://www.postgresql.org/docs/17/app-pg-isready.html) bağlantı kabulünü sessizce sınar. Yetkiyi ve veriyi ayrıca sorgulayın.
 
-Staging DB container'i hazir olmalı:
+## Önce boş hedefi, sonra kayıtları sınayın
+
+Bu sorgu sanal hedefte ilk çalıştırmada `orders` tablosunu bulamaz. Gerçek ortamda bu hata tek başına veritabanının boş olduğunu kanıtlamaz. `template0` tabanlı yeni, bağımsız bir veritabanı oluşturun. Rol, sahiplik ve eklenti gereksinimlerini hazırlayın.
 
 ```bash
-docker ps --format 'table {{.Names}}\t{{.Status}}'
-docker exec <staging-db> pg_isready -U <db_user>
+docker exec staging-db psql -X -At -U drill -d drill_db -c 'SELECT count(*) FROM orders;'
 ```
 
-### C. Geri Donusu Calistir
-
-Bu repodaki restore standardi:
-
-- [DB Restore (Geri Donus)](../scripts/library/restore.md)
-
-Ornek:
+Aşağıdaki işlem yalnızca **izole tatbikat** içindir. Örnek [düz SQL yedeğini](https://www.postgresql.org/docs/17/backup-dump.html) standart girdiden okur. [`psql -X`](https://www.postgresql.org/docs/17/app-psql.html) başlangıç dosyasını atlar. `ON_ERROR_STOP` SQL hatasında durur. `-1 -f -` tek transaction içinde yürütülebilen bu örneğe uygundur. Özel biçimli arşivler için `pg_restore` gerekir. Gerçek çalışmada önce Bash’te `set -o pipefail` etkinleştirin.
 
 ```bash
-time /usr/local/bin/restore-db.sh /var/backups/db/<latest>.sql.gz --force
+sudo gzip -dc /var/backups/db/db-2026-01-12_094800.sql.gz | docker exec -i staging-db psql -X -q -v ON_ERROR_STOP=1 -1 -f - -U drill -d drill_db
+echo $?
 ```
 
-### D. Smoke Test
+Her iki işlem de sıfırla bitmelidir. Akışın erken kesilmesi halinde geçerli bir SQL öneki işlenmiş olabilir. Hatalı hedefi hizmete açmayın, ayrı bir boş veritabanında yeniden deneyin. [Kütüphane betiği](../scripts/library/restore.md) hedefi silip yeniden oluşturduğundan bu provada kullanılmaz.
 
 ```bash
-docker exec <staging-db> psql -U <db_user> -d <db_name> -c '\dt'
-docker exec <staging-db> psql -U <db_user> -d <db_name> -c 'SELECT NOW();'
-curl -fsS https://staging.example.com/healthz
+docker exec staging-db psql -X -At -U drill -d drill_db -c 'SELECT count(*) FROM orders;'
 ```
 
-### E. Veri Tutarliligi Kontrolu
+Sanal tabloda **2** kayıt vardır. İkinci yükleme aynı tabloda hata verir. İlk yüklemedeki iki satır korunur. Gerçek veride sayıyı ve son işlenen siparişi yedek zamanındaki bağımsız kayıtla karşılaştırın. Test uygulamasından bir siparişi okuyun ve yan etkileri kapalı bir deneme işlemini tamamlayın.
 
-Örnek kontroller:
+## Süreyi hesaplayın
 
 ```bash
-docker exec <staging-db> psql -U <db_user> -d <db_name> -c 'SELECT COUNT(*) FROM users;'
-docker exec <staging-db> psql -U <db_user> -d <db_name> -c 'SELECT COUNT(*) FROM orders;'
+cat timeline.log
 ```
 
-Amac birebir sayi ezberlemek degil; restore sonrasi bariz veri kopuklugu var mi görmek.
+Bu dosya tamamlanmış bir tatbikatın UTC kaydıdır. Komutları yazma sürenizi ölçmez.
 
-## 6. Ölç ve Kaydet
+| Olay | Saat | Karar |
+| --- | --- | --- |
+| Geri kazanılan son tutarlı kayıt | 09.48 | Kesintiye kadar 12 dakika veri kaybı var. RPO sağlandı. |
+| Kesinti | 10.00 | RTO sayacı başladı. |
+| SQL yüklemesi bitti | 10.22 | Uygulama testi henüz bitmedi. |
+| İlk başarılı sipariş işlemi | 10.34 | Hizmete dönüş 34 dakika sürdü. RTO 4 dakika aşıldı. |
 
-Tatbikat sonunda su sorularin cevabi yazilmali:
+**Sonuç başarısız.** Yüklemeden sonraki 12 dakikayı erişim, uygulama başlatma ve kabul kontrolü olarak ayırın. Gecikmenin sahibini ve tekrar tarihini kaydedin. Gerçek rapora snapshot kimliğini, zaman dilimini, kontrol sonuçlarını ve kanıtların konumunu ekleyin.
 
-- Restore kac dakika surdu?
-- En yavas adim neydi?
-- Backup dosyasi kolayca bulunabildi mi?
-- Credentials, key veya script eksigi var miydi?
-- Hedef RPO/RTO karsilandi mi?
+## Hata ve geri dönüş
 
-Ornek rapor satiri:
-
-```text
-2026-03-28 | Postgres | Backup: 02:00 | Restore finish: 02:18 | RPO: 12 dk | RTO: 18 dk | Result: PASS
-```
-
-## 7. Off-Site ve Ayriştirma
-
-Su durum DR sayilmaz:
-
-- backup ayni hostta duruyorsa
-- restore scripti tek bir kisinin laptopunda ise
-- restore icin gereken sifreler belgesiz ise
-- staging ortam yoksa
-
-Asgari gereksinim:
-
-- local backup
-- off-site backup
-- staging restore ortami
-- dokumante restore adimlari
-
-## 8. Verify Matrix
-
-Örneğin kesinti 10.00, son veri 09.48 ve ilk başarılı sipariş 10.34 UTC ise veri kaybı 12, hizmete dönüş 34 dakikadır. 15 ve 30 dakikalık hedeflerden yalnız ilki sağlanır. `grep -E 'OUTAGE|RESTORE_DONE|ORDER_OK|WAIT' timeline.log` ile yükleme sonrası süreyi ayırın. Yetkili erişim onayını sonraki provada önceden hazırlayın.
-
-| Kontrol | Komut | Beklenen Sonuc |
-| :------ | :---- | :------------- |
-| Backup varligi | `ls -lh /var/backups/db` | Son backup gorunmeli. |
-| Butunluk testi | `gzip -t /var/backups/db/<latest>.sql.gz` | Hata dönmemeli. |
-| Restore suresi | `time /usr/local/bin/restore-db.sh ... --force` | Ölçulen sure kayda gecmeli. |
-| DB health | `docker exec <staging-db> pg_isready -U <db_user>` | `accepting connections` dönmeli. |
-| Uygulama smoke test | `curl -fsS https://staging.example.com/healthz` | 200/healthy dönmeli. |
-| RPO / RTO uyumu | Tatbikat raporu | Hedef degerlerle karsilastirilmali. |
-
-## 9. Sonraki Adim
-
-Bu rehberi su belgelerle birlikte kullanin:
-
-- [Yedekleme Stratejisi ve Otomasyonu](backups.md)
-- [Database Backup Script](../scripts/library/backup.md)
-- [Database Restore Script](../scripts/library/restore.md)
-
-Backup'i otomatiklestirmek ilk adimdir. Restore'u ölçmek ise olgunluk seviyesidir.
+- Kaynak veya özet uyuşmazsa kanıtları koruyun. Önceki bağımsız kopyayla yeni bir hedefte başlayın.
+- Yükleme veya uygulama kontrolü başarısızsa trafik geçişini durdurun. Üretim hedefini değiştirmeyin. Test erişimini kaldırın ve hassas verileri saklama politikasına göre temizleyin.
+- Örnek takvim olarak her gün yedek yaşını, her hafta bütünlüğü, her ay izole yüklemeyi ve her çeyrekte uçtan uca kurtarma süresini sınayın. Hedefler değiştiğinde sıklığı yeniden değerlendirin.

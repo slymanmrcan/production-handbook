@@ -29,6 +29,8 @@ This application will be deployed to a hardened Ubuntu LTS server running Docker
    - Provide a healthcheck and return HTTP 200 from `GET /healthz` when healthy. Check required dependencies separately in `/readyz`.
    - Log structured output to `stdout`/`stderr` (no local log files inside containers).
    - Handle `SIGTERM` for graceful shutdown.
+   - Keep metrics private and separate from JSON health checks. Verify a fresh scrape, alert delivery and a unique log event at the destination.
+   - Test backups in an empty, isolated environment. Check RPO against the last consistent record and RTO against the first successful application operation.
 5. **Secrets & CI Hygiene:**
    - Never hardcode secrets or commit `.env`. Maintain `.env.example` with placeholders only.
    - Support file-based secrets (`/run/secrets/...`) where applicable.

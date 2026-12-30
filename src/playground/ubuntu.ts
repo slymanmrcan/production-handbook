@@ -14,6 +14,8 @@ import { cowrieSession, wazuhSession } from './ubuntu-events.ts';
 import { createLab } from './lab.ts';
 import { fail, guard, type Output } from './labs/common.ts';
 import { netplanSession, portChecks } from './ubuntu-network.ts';
+import { recoverySession } from './ubuntu-recovery.ts';
+import { observabilitySession } from './ubuntu-observability.ts';
 import { deliverySession } from './ubuntu-delivery.ts';
 import { storageSession } from './ubuntu-storage.ts';
 import { readings } from './ubuntu-outputs.ts';
@@ -28,7 +30,7 @@ const installable = new Set([
   'snapd','btop','dialog','vim','nano','unzip','zip','ncdu','tmux','screen','at','cpulimit','rkhunter','restic',
   'prometheus-node-exporter','sshguard','clamav','clamav-freshclam','update-notifier-common','testssl.sh',
   'apparmor','apparmor-utils','apparmor-profiles','auditd','audispd-plugins','wireguard-tools','netdata',
-  'python3-certbot-nginx', 'acl', 'lvm2', 'parted', 'netcat-openbsd', 'htop', 'lsof', 'dnsutils', 'logrotate', 'wireguard', 'rsync', 'ripgrep', 'net-tools',
+  'python3-certbot-nginx', 'acl', 'lvm2', 'parted', 'netcat-openbsd', 'htop', 'lsof', 'dnsutils', 'logrotate', 'timeshift', 'wireguard', 'rsync', 'ripgrep', 'net-tools',
 ]);
 const servicePackages = new Map([
   ['crowdsec','crowdsec'], [bouncer + '-nftables',bouncer], ['falco',falcoUnit],
@@ -38,7 +40,7 @@ const servicePackages = new Map([
 ]);
 const versions = new Map([['tree','2.1.1-2ubuntu3'],['nginx','1.24.0-2ubuntu7'],['docker-ce','5:28.1.1-1~ubuntu.24.04~noble'],
   ['trivy',trivyVersion],['falco','0.0.0+lab'],['crowdsec','0.0.0+lab'],[bouncer + '-nftables','0.0.0+lab']]);
-const executables = new Set(['tree','nginx','curl','docker','wget','git','ufw','jq','needrestart','nano','vim','htop','restic','tmux','rsync','zip','unzip','trivy','wg','wg-quick']);
+const executables = new Set(['tree','nginx','curl','docker','wget','git','ufw','jq','needrestart','nano','vim','htop','restic','tmux','rsync','zip','unzip','timeshift','trivy','wg','wg-quick']);
 type Action = () => string | Output;
 
 export function ubuntu(guide: string, examples: Record<string, string> = {}, commands: Iterable<string> = [], auditScript?: string) {
@@ -46,11 +48,12 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   const firewall = guide === 'checklists/server-first-setup' || guide === 'how-to/port-checks' ?
     createLab('security/firewall') : guide === 'security/firewall' || guide === 'security/ssh' ? lab : undefined;
   const workshop = workshops[guide];
-  let host = 'web-01';
+  let host = guide === 'how-to/disaster-recovery-drill' ? 'dr-lab' : 'web-01';
   let nginxChecked = '', sshChecked = '', sshPort = 22;
   const nginxPath = '/etc/nginx/nginx.conf';
   const nginxDefault = 'events {}\nhttp { include /etc/nginx/sites-enabled/*; }\n';
   const fs = linuxFiles(guide, lab.files);
+  if (guide === 'how-to/disaster-recovery-drill') lab.files.set('/etc/hosts','127.0.0.1 localhost\n127.0.1.1 dr-lab\n');
   fs.fixture(nginxPath,nginxDefault);
   if (guide === 'how-to/cron') fs.fixture('/root/scripts/backup-db.sh','# Sanal yedekleme betiği\n',0o700);
   if (guide === 'security/fail2ban' || guide === 'security/wireguard') {
@@ -109,6 +112,10 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       running.add(name);
   }
   if (guide === 'how-to/cloud-init') running.add('cloud-final');
+  const recovery = recoverySession(guide,lab.files,fs,packages,running);
+  const observation = observabilitySession(guide,lab.files,fs,packages,running);
+  // These guides own the complete inline state, including unavailable services.
+  if (recovery || observation) examples = {};
   const units = new Set([...running, 'app', 'cups', 'bluetooth', 'avahi-daemon']);
   const enabled = new Set(running);
   const masked = new Set<string>(), failed = new Set<string>(), holds = new Set<string>();
@@ -419,8 +426,6 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
         .find(line => line.split(/\s+/).slice(1).includes(host));
       return line ?? fail('getent · ' + host + ' bulunamadı (çıkış kodu 2).',2);
     };
-    if (guide === 'how-to/logrotate' && raw === 'sudo logrotate -d /etc/logrotate.d/app')
-      return () => 'warning: logrotate in debug mode does nothing except printing debug messages!\nreading config file /etc/logrotate.d/app\nReading state from file: /var/lib/logrotate/status\nHandling 1 logs\nconsidering log /var/log/app/app.log\n  log does not need rotating (log has already been rotated)';
   }
 
   function performanceAction(cmd: string): Action | undefined {
@@ -533,6 +538,9 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     if (/^ss -(lntup|tulpn|lntp|tlpn|tlnp|lntu|ltunp|ltnp)$/.test(cmd)) return () =>
       'Netid State  Recv-Q Send-Q Local Address:Port Peer Address:Port Process\n' +
       [['127.0.0.53', 53, 'systemd-resolve', 651], ['0.0.0.0', sshPort, 'sshd', 863],
+        ...(running.has('prometheus-node-exporter') && guide === 'how-to/monitoring' ? [['127.0.0.1',9100,'prometheus-node',1532]] : []),
+        ...(running.has('netdata') && guide === 'how-to/netdata' ? [['127.0.0.1',19999,'netdata',1532]] : []),
+        ...(running.has('alloy') ? [['127.0.0.1',12345,'alloy',1532]] : []),
         ...(running.has('nginx') ? [['0.0.0.0', 80, 'nginx', 1138], ['0.0.0.0', 443, 'nginx', 1138]] : []),
         ...(gateway && docker.serving('proxy') ? [['0.0.0.0', 80, 'docker-proxy', 1471], ['0.0.0.0', 443, 'docker-proxy', 1472]] : []),
         ...(cowrie && docker.serving('cowrie') ? [['127.0.0.1', 2223, 'docker-proxy', 1473]] : []),
@@ -728,6 +736,8 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       sshPort = Number(sshChecked.match(/^\s*Port\s+(\d+)/im)?.[1] ?? 22);
       fs.loadSsh(sshChecked);
     }
+    const problem = observation?.apply(unit,op);
+    if (problem) return problem;
     if (unit === 'myapp' && limits) {
       const error = limits.apply();
       if (error) return error;
@@ -870,6 +880,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
         if (install) {
           packages.add(name);
           tools?.installed(name);
+          observation?.install(name);
           if (name === 'chrony' && chrony) {
             chrony.install();
             enabled.delete('systemd-timesyncd');
@@ -971,6 +982,11 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
         return () => fs.write('/etc/sysctl.d/99-hardening.conf','root',body) ?? body;
       return;
     }
+    const local = observation?.action(raw,cmd) ?? recovery?.(raw,cmd);
+    if (local) return local;
+    if (recovery && /^(?:gzip |restic (?!version$)|update-grub$|docker )/.test(cmd)) return;
+    if ((guide === 'how-to/monitoring-stack' || guide === 'how-to/centralized-logging') &&
+        cmd.startsWith('docker ') && !['docker --version','docker compose version'].includes(cmd)) return;
     if (/^curl -(?:I|fsS) http:\/\/127\.0\.0\.1(?::(?:4000|8080))?\/(?:healthz|readyz)$/.test(cmd) &&
         (Object.hasOwn(readings,cmd) || guide === 'how-to/file-permissions')) return () => {
       const active = cmd.includes(':4000') ? appOnline() : running.has(cmd.includes(':8080') ? 'app' : 'nginx');
@@ -997,7 +1013,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     if (/^(apt(?:-get)? |systemctl |journalctl )/.test(cmd) &&
         !lab.commands.includes(raw) && !Object.hasOwn(readings,cmd)) return;
     // Workshop setup, grading and completion rules belong to the separate exercise.
-    if (!storage && !netplan && !delivery && !serviceGuide && !proxy && !site && lab.commands.includes(raw) && (!workshop || workshop.verify.some(([name]) => name === raw) ||
+    if (!recovery && !observation && !storage && !netplan && !delivery && !serviceGuide && !proxy && !site && lab.commands.includes(raw) && (!workshop || workshop.verify.some(([name]) => name === raw) ||
         /^(sudo )?(cat|nano) /.test(raw))) return () => lab.run(raw);
     if (Object.hasOwn(examples, raw)) return () => examples[raw];
     if (Object.hasOwn(readings, raw)) return () => readings[raw];
@@ -1020,6 +1036,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
 
   return {
     files: lab.files,
+    examples,
     expand,
     host: () => host,
     prompt: () => fs.prompt(host),
@@ -1080,5 +1097,5 @@ export function guideCommands(guide: string, body: string, scenarios: import('./
   const auditScript = guide === 'security/docker' ?
     body.match(/```bash\n(#!\/usr\/bin\/env bash\n[\s\S]*?)\n```/)?.[1] : undefined;
   const shell = ubuntu(guide, examples, [], auditScript);
-  return { commands: [...lines].filter(line => shell.supports(line)), examples, ...(auditScript && { auditScript }) };
+  return { commands: [...lines].filter(line => shell.supports(line)), examples:shell.examples, ...(auditScript && { auditScript }) };
 }

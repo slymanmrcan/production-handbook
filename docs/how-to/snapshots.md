@@ -1,114 +1,62 @@
-# Sistem Snapshot ve Geri Yükleme (Timeshift)
+# Timeshift ile değişiklik öncesi sistem görüntüsü
 
-Sunucu yönetiminde en büyük güvence, bir şeyler ters gittiğinde "zamanda geriye yolculuk" yapabilmektir.
+[Timeshift](https://github.com/linuxmint/timeshift) sistem dosyalarını ve ayarlarını geri almak için kullanılır. Kullanıcı dizinleri varsayılan olarak kapsam dışındadır. `/root`, uygulama verisi, ayrı diskler ve veritabanlarının korunduğunu varsaymayın. Önce [bağımsız yedeği](backups.md) ve [geri yükleme kaydını](disaster-recovery-drill.md) doğrulayın.
 
-Linux dünyasında bu işin standart aracı **Timeshift**'tir. Windows'taki "System Restore" veya macOS'teki "Time Machine" gibi çalışır.
+## Hedefi belirleyin
 
-## 1. Timeshift Nedir?
-
-Timeshift, sistem dosyalarının (kullanıcı verileri DEĞİL) anlık görüntüsünü alır.
-
-- **Kapsam:** `/etc`, `/usr`, `/boot`, `/root` gibi sistem dizinleri.
-- **Hariç:** `/home` (Kullanıcı dökümanları, web sitesi verileri).
-
-> [!TIP]
-> Veritabanı ve kullanıcı verileri için `backup-db.sh` scriptini kullanın. Timeshift sisteminizi kurtarır, verilerinizi değil.
-
-## 2. Kurulum ve Mod Seçimi (RSYNC vs BTRFS)
-
-Öncelikle dosya sisteminizi kontrol edin:
+**Dene** içindeki Ubuntu makinesinde kök bölüm `/dev/vda2`, ayrı ext4 hedef `/dev/vdb1` ve bağlantı noktası `/mnt/snap` olarak hazırlanmıştır. Gerçek disk adlarını kendiniz doğrulayın.
 
 ```bash
 df -Th /
+lsblk -f
+df -Th /mnt/snap
 ```
 
-| Özellik        | RSYNC                       | BTRFS                            |
-| :------------- | :-------------------------- | :------------------------------- |
-| **Hız**        | Yavaş (dosya kopyalar)      | Çok hızlı (CoW - Copy on Write)  |
-| **Alan**       | Fazla tüketir               | Minimal (Sadece değişen bloklar) |
-| **Gereksinim** | Tüm dosya sistemleri (EXT4) | Sadece BTRFS                     |
+`df` çıktısında hedef dizin hâlâ kök diski gösteriyorsa durun. UUID, dosya sistemi, boş alan ve bağlantı noktasını eşleştirin. Kaynak, değişim hızı ve saklama sayısına göre alan ayırın.
 
-### Kurulum (Ubuntu/Debian)
+| Kip | Ne zaman kullanılır? | Sınır |
+| --- | --- | --- |
+| RSYNC | Örnekteki gibi ayrı bir Linux dosya sistemine kopyalarken | İlk kopya alan ve zaman gerektirir. Sonraki görüntüler değişmeyen dosyaları hard link ile paylaşır. |
+| BTRFS | Timeshift’in desteklediği Ubuntu tipi `@` ve uygun `@home` düzeninde | Aynı aygıt kaybolursa üzerindeki görüntüler de kaybolabilir. Alt birim düzenini önceden kontrol edin. |
+
+## Paketi kurun ve listeyi okuyun
+
+Gerçek sunucuda önce `apt-cache policy timeshift` ile dağıtımınızdaki paketi inceleyin. [Ubuntu 24.04 komut seçenekleri](https://manpages.ubuntu.com/manpages/noble/en/man1/timeshift.1.html) kurulu sürümde `timeshift --help` ile karşılaştırılabilir.
 
 ```bash
-sudo apt update
-sudo apt install timeshift -y
+sudo apt-get update
+sudo apt-get install -y timeshift
+command -v timeshift
 ```
-
-### GRUB Entegrasyonu (Kritik!) 🛡️
-
-Sistem hiç açılmazsa boot menüsünden snapshot dönmek için bu paketi mutlaka kurun:
 
 ```bash
-sudo apt install timeshift-autosnap-apt -y
+sudo timeshift --list --snapshot-device /dev/vdb1
 ```
 
-_Bu paket her `apt upgrade` öncesi otomatik snapshot alır._
+İlk liste boşsa [Timeshift](https://github.com/linuxmint/timeshift/blob/master/src/AppConsole.vala) başarısız durum döndürebilir. `No snapshots found` ile bağlama ve izin hatalarını ayırın. Hedefi doğrulamadan devam etmeyin.
 
-## 3. Yapılandırma
+## Tek seferlik görüntü alın
 
-İlk çalıştırmada yapılandırma sihirbazını kullanın:
+Yalnız örnek hedefte aşağıdaki komutu kullanın. `--tags O` isteğe bağlı görüntüyü belirtir. `--create` her çağrıda yeni görüntü ister. Dene tek sanal kayıt oluşturur ve tarih, etiket, açıklama alanlarını gösterir. Disk kopyalamaz.
 
 ```bash
-sudo timeshift --setup
+sudo timeshift --create --rsync --snapshot-device /dev/vdb1 --comments pre-change --tags O
+sudo timeshift --list --snapshot-device /dev/vdb1
 ```
 
-### Manuel Komutla Snapshot
+`pre-change` açıklamasını, zamanı ve hedefi karşılaştırın. Gerçekte boş alanı yeniden ölçün. Saklama politikasını kurulu sürüm üzerinden ayarlayın. Onaylı bir kurtarma noktası kalmadan eski görüntüleri silmeyin.
+
+## Bakım kararı ve geri dönüş
+
+1. SSH olmadan sağlayıcı konsoluna veya kurtarma ortamına erişimi fiilen sınayın. Kök disk, önyükleme bölümleri ve şifreleme anahtarlarını kaydedin. Bunlar veya bağımsız veri yedeği eksikse bakımı erteleyin.
+2. Yalıtılmış bir kopyada kurtarma ortamını başlatın. `sudo timeshift --list` ile görüntüyü seçin. Etkileşimli `sudo timeshift --restore` öncesinde hedef UUID’yi, EFI bölümünü ve önyükleyici seçimini doğrulayın. Yanlış hedefte onay vermeyin.
+3. İlk açılışta kök dosya sistemini, başarısız servisleri ve uygulamayı denetleyin. Dene burada **mevcut** makinenin durumunu gösterir. Gerçek kurtarmanın kanıtını kurtarılan makineden alın.
 
 ```bash
-# Snapshot al (Yorum eklemek önemlidir)
-sudo timeshift --create --comments "Update Oncesi Guvenlik"
+df -Th /
+systemctl --failed
+systemctl is-active app
+curl -fsS http://127.0.0.1:4000/healthz
 ```
 
-> [!CAUTION] > **Disk Alanı Uyarısı:** RSYNC modu her snapshot için GB'larca alan tüketebilir! Küçük disklerde (20-40GB) maksimum 2-3 snapshot tutun.
-
-### Rotasyon Ayarı (Retention)
-
-Eski snapshot'ların diski doldurmasını önlemek için `/etc/timeshift/timeshift.json` dosyasını düzenleyin:
-
-```json
-{
-  "schedule_daily": "true",
-  "count_daily": "3",
-  "count_weekly": "2",
-  "count_monthly": "1"
-}
-```
-
-## 4. Geri Yükleme (Restore)
-
-Sistemi eski bir tarihe döndürmek için:
-
-```bash
-# 1. Mevcut snapshotları listele
-sudo timeshift --list
-
-# 2. İnteraktif mod (Tarih seçimi menüsü)
-sudo timeshift --restore
-
-# 3. (Opsiyonel) Direkt belirli bir tarih
-# sudo timeshift --restore --snapshot "2024-01-15_10-30-45"
-```
-
-> [!WARNING]
-> Restore işlemi canlı çalışan sunucuda risklidir. Mümkünse Rescue Mode veya Live CD üzerinden yapılması daha sağlıklıdır. Ancak sistem açılıyorsa CLI üzerinden de denenebilir.
-
-## 5. Hızlı Kontrol Listesi (Snapshot Öncesi)
-
-`sudo timeshift --list` ile görüntü zamanını doğrulamak yeterli olmaz. Çekirdek değişikliği öncesi SSH bağlantısı olmadan ulaşabileceğiniz sağlayıcı konsolunu veya kurtarma ortamını fiilen sınayın. Bağımsız DB geri yükleme kaydı ya da kurtarma erişimi eksikse bakımı erteleyin.
-
-Kritik bir işlem yapmadan önce:
-
-- [ ] `df -h` → Yeterli disk alanı var mı?
-- [ ] `sudo timeshift --list` → Gerekirse eski snapshot'ları (`--delete`) temizle.
-- [ ] Veritabanı backup'ı alındı mı? (`backup-db.sh`)
-- [ ] Cloud panel snapshot'ı alındı mı? (Kernel update ise)
-
-## 6. Cloud Snapshots (En Güvenli Yöntem)
-
-Eğer sanal sunucu (VPS/Cloud) kullanıyorsanız (AWS, Oracle, DigitalOcean), paneldeki **Snapshot** özelliği Timeshift'ten çok daha üstündür.
-
-- **Tam İmaj:** Diskin bit-bit kopyasını alır.
-- **Güvenilirlik:** %100 garantilidir. İşletim sistemi çökmüş olsa bile kurtarır.
-
-**Öneri:** Kritik update (Kernel, Docker sürüm yükseltme) öncesi mutlaka Cloud Provider panelinden Snapshot alın.
+Deneme başarısızsa kopyayı trafiğe açmayın. Önceki çalışan diski koruyun. Sağlayıcı snapshot'ında da kapsanan diskleri, uygulama tutarlılığını ve ayrı bir makineye geri yüklemeyi doğrulayın. Timeshift kurulumu tek başına GRUB menüsü veya her paket yükseltmesinden önce otomatik görüntü oluşturma garantisi vermez.

@@ -1,46 +1,97 @@
-# Monitoring Stack: Prometheus + Grafana + Alertmanager
+# Prometheus, Grafana ve Alertmanager ile izleme
 
-Bu rehber, küçük ve orta ölçekli Linux server kurulumları için production-usable bir izleme baseline kurar. Amaç sadece dashboard açmak değil, metrik, alarm ve operasyon akışını tek yerde toplamaktır.
+Prometheus hedeflerden metrik toplar ve kuralları değerlendirir. Grafana bu verileri sorgular. Alertmanager alarmları gruplar ve yapılandırılmış alıcılara yollar. İzleme sunucusunun kaybını fark etmek için ayrıca [dışarıdan kontrol](monitoring.md) kurun.
 
-## 1. Mimari
+## Hedef eklemeyi prova edin
 
-Önerilen minimum bileşenler:
-
-- `Prometheus`: metrik toplama ve sorgulama
-- `Grafana`: dashboard ve operatör görünümü
-- `Alertmanager`: alarm yönlendirme ve susturma
-- `node_exporter`: host metrikleri
-
-Basit akış:
-
-1. `node_exporter` host metriklerini verir.
-2. Prometheus bu hedefleri scrape eder.
-3. Alert kuralları Prometheus'ta değerlendirilir.
-4. Alarm üretilince Alertmanager bildirim kanalına yollar.
-5. Grafana hem Prometheus hem Alertmanager verisini operatöre gösterir.
-
-Bu setup tek sunucuda da çalışır. Daha sonra node_exporter'i diğer host'lara yayabilirsiniz.
-
-## 2. Dizin Yapısı
-
-Bir Docker Compose tabanı için temiz dizin yapısı kullanın:
+**Dene** içinde servisler çalışıyor. `~/prometheus` dizini Prometheus'a bağlı. Başlangıç dosyasında yalnız toplama aralığı var. Üretim yapılandırması aşağıdaki ayrı örnektir. Önce [hazır olma](https://prometheus.io/docs/prometheus/latest/management_api/) durumuyla [hedef listesini](https://prometheus.io/docs/prometheus/latest/querying/api/#targets) karşılaştırın. İlk sorguda `node` yoktur. `jq -e` sonuç üretmediği için çıkış kodu 4 olur.
 
 ```bash
-sudo mkdir -p /opt/monitoring/{prometheus,alertmanager,grafana/provisioning/datasources,grafana/provisioning/dashboards}
-sudo install -d -m 700 /opt/monitoring/secrets
-cd /opt/monitoring
-(umask 077; set -C; openssl rand -hex 24 > secrets/grafana_admin_password.txt)
-sudo chown 472:472 secrets/grafana_admin_password.txt
+curl -fsS -o /dev/null http://127.0.0.1:9090/-/ready
+curl -fsS -o /dev/null http://127.0.0.1:9093/-/ready
+curl -fsS http://127.0.0.1:3001/api/health | jq -er '.database'
+curl -fsS http://127.0.0.1:9090/api/v1/targets | jq -er '.data.activeTargets[] | select(.labels.job == "node") | .scrapeUrl, .health'
+echo $?
 ```
 
-## 3. Docker Compose Örneği
+```bash
+cp -n prometheus/prometheus.yml prometheus.before
+nano prometheus/prometheus.yml
+```
 
-`/opt/monitoring/docker-compose.yml`:
+Sanal dosyanın tamamını aşağıdakiyle değiştirin. Konteynerde `127.0.0.1` o konteyneri gösterir. Diğer servise DNS adıyla ulaşın.
+
+```yaml
+global:
+  scrape_interval: 15s
+scrape_configs:
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+```
+
+Dene iki örneğin YAML yapısını denetler. Gerçek `promtool` kontrolünü ayrıca çalıştırın. Dosyayı kaydetmek çalışan ayarı değiştirmez. Son kaydı kontrol ettikten sonra `SIGHUP` gönderin.
+
+```bash
+docker compose exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
+docker compose kill -s SIGHUP prometheus
+sleep 16
+curl -fsS http://127.0.0.1:9090/api/v1/targets | jq -er '.data.activeTargets[] | select(.labels.job == "node") | .scrapeUrl, .health'
+```
+
+### Toplama hatasını ve geri dönüşü sınayın
+
+Yalnız Dene içinde exporter'ı durdurun. `sleep 16` bir toplama turunu ilerletir. İlk toplamadan önce `unknown` görülebilir. Gerçekte `lastScrape` zamanının değişmesini bekleyip `lastError` alanını inceleyin. Prometheus hazır kalabilirken hedef `down` olur. Kısa kesinti, aşağıdaki iki dakikalık alarmı tetiklemek için yeterli değildir.
+
+```bash
+docker compose stop node-exporter
+sleep 16
+curl -fsS -o /dev/null http://127.0.0.1:9090/-/ready
+curl -fsS http://127.0.0.1:9090/api/v1/targets | jq -er '.data.activeTargets[] | select(.labels.job == "node") | .scrapeUrl, .health'
+```
+
+```bash
+docker compose start node-exporter
+sleep 16
+curl -fsS http://127.0.0.1:9090/api/v1/targets | jq -er '.data.activeTargets[] | select(.labels.job == "node") | .scrapeUrl, .health'
+```
+
+Önce `up` sonucunu doğrulayın. Ardından sadece provada başlangıç dosyasına dönün. Hedef listeden çıkar. Hedefin hiç tanımlanmaması `up == 0` alarmı üretmez.
+
+```bash
+cp prometheus.before prometheus/prometheus.yml
+docker compose exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
+docker compose kill -s SIGHUP prometheus
+curl -fsS http://127.0.0.1:9090/api/v1/targets | jq -er '.data.activeTargets[] | select(.labels.job == "node") | .scrapeUrl, .health'
+```
+
+## Yeni bir test ortamını hazırlayın
+
+Buradan itibaren gerçek Docker Engine 28+ ve Compose v2 kullanın. [Port eşlemelerini](../architecture/port-strategy.md), [Prometheus bileşenlerinin sürümlerini](https://prometheus.io/download/) ve [Grafana imajını](https://grafana.com/grafana/download?edition=oss&platform=docker) dağıtımdan önce doğrulayın. Mevcut verilerle sürüm yükseltmeden önce geçiş notlarını inceleyin ve geri yüklenebilir bir kopya alın.
+
+İlk kurulumda aşağıdaki betiği root olarak çalıştırın. Dosya zaten varsa betik durur. `472` UID değerini ve secret erişimini kullandığınız imajda doğrulayın. Parolayı kasada saklayın. Mevcut Grafana veritabanının yönetici parolası bu dosyayı değiştirmekle yenilenmez.
+
+```bash title="İlk kurulumda dizinler ve Grafana secret dosyası" frame="code"
+#!/usr/bin/env bash
+set -Eeuo pipefail
+install -d -m 0755 /opt/monitoring/{prometheus,alertmanager,grafana/provisioning/datasources}
+install -d -m 0700 /opt/monitoring/secrets
+cd /opt/monitoring
+umask 077
+set -C
+openssl rand -hex 24 > secrets/grafana_admin_password.txt
+chown 472:472 secrets/grafana_admin_password.txt
+stat -c '%u:%g %a %n' secrets/grafana_admin_password.txt
+```
+
+## Compose dosyası
+
+`/opt/monitoring/compose.yaml` dosyasını oluşturun. Yapılandırma dizinlerini salt okunur bağlayın. Bu dizinlerin altındaki YAML dosyaları, ilgili servis UID’si tarafından okunabilmelidir. Secret dosyalarını bu dizinlere koymayın.
 
 ```yaml
 services:
   prometheus:
-    image: prom/prometheus:v2.54.1
+    image: prom/prometheus:v3.13.7
     user: "65534:65534"
     container_name: prometheus
     restart: unless-stopped
@@ -49,10 +100,8 @@ services:
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
-      - --web.enable-lifecycle
     volumes:
-      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ./prometheus/rules.yml:/etc/prometheus/rules.yml:ro
+      - ./prometheus:/etc/prometheus:ro
       - prometheus-data:/prometheus
     cap_drop:
       - ALL
@@ -74,7 +123,7 @@ services:
       start_period: 20s
 
   alertmanager:
-    image: prom/alertmanager:v0.28.0
+    image: prom/alertmanager:v0.35.1
     user: "65534:65534"
     container_name: alertmanager
     restart: unless-stopped
@@ -84,7 +133,7 @@ services:
       - --config.file=/etc/alertmanager/alertmanager.yml
       - --storage.path=/alertmanager
     volumes:
-      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./alertmanager:/etc/alertmanager:ro
       - alertmanager-data:/alertmanager
     cap_drop:
       - ALL
@@ -106,7 +155,7 @@ services:
       start_period: 15s
 
   grafana:
-    image: grafana/grafana:11.1.0
+    image: grafana/grafana:13.4.1
     user: "472:472"
     container_name: grafana
     restart: unless-stopped
@@ -137,14 +186,14 @@ services:
         max-size: "10m"
         max-file: "3"
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:3000/api/health"]
       interval: 15s
       timeout: 5s
       retries: 3
       start_period: 30s
 
   node-exporter:
-    image: prom/node-exporter:v1.8.2
+    image: prom/node-exporter:v1.13.1
     user: "65534:65534"
     container_name: node-exporter
     restart: unless-stopped
@@ -153,8 +202,7 @@ services:
       - --web.listen-address=:9100
     volumes:
       - /:/host:ro,rslave
-    ports:
-      - "127.0.0.1:9100:9100"
+    expose: ["9100"]
     cap_drop:
       - ALL
     security_opt:
@@ -184,9 +232,9 @@ volumes:
   grafana-data:
 ```
 
-`node-exporter` aynı Docker ağına bağlıdır ve 9100 portunu local host'a açar.
+[Node Exporter](https://github.com/prometheus/node_exporter#docker) için `/:/host:ro,rslave` geniş okuma erişimi verir. Yalnız güvendiğiniz imajı kullanın. Bu örnek host PID veya ağ ad alanını paylaşmaz. Ağ ve süreç ölçümlerini host ile karşılaştırmadan host metriği saymayın. Bu erişim uygun değilse [yerel paketle](monitoring.md) kurulum yapın.
 
-## 4. Prometheus Konfigürasyonu
+## Prometheus hedefleri
 
 `/opt/monitoring/prometheus/prometheus.yml`:
 
@@ -214,12 +262,7 @@ scrape_configs:
       - targets: ["node-exporter:9100"]
 ```
 
-Notlar:
-
-- `node-exporter` target'ı aynı Docker ağı üzerinden erişilir.
-- Uygulama metrikleri için sonra ikinci bir `scrape_config` ekleyin; bu baseline host metrikleri için yeterlidir.
-
-## 5. Alert Kuralları
+## Alarm kuralları
 
 `/opt/monitoring/prometheus/rules.yml`:
 
@@ -227,13 +270,13 @@ Notlar:
 groups:
   - name: host-alerts
     rules:
-      - alert: HostDown
+      - alert: NodeScrapeFailed
         expr: up{job="node"} == 0
         for: 2m
         labels:
           severity: critical
         annotations:
-          summary: "Host down"
+          summary: "Node scrape failed"
           description: "Node exporter target is unreachable."
 
       - alert: HighCpuUsage
@@ -264,9 +307,9 @@ groups:
           description: "Memory usage is above 90 percent."
 ```
 
-Bu kurallar basit ama işe yarar. Üretimde ilk alarm seti buna benzer olmalıdır: host down, CPU, disk, memory.
+Eşikleri iş yüküne göre ayarlayın. `node` için toplama sorunu ile hedefin tamamen kaybolmasını ayrı izleyin. Tek hedefli bu örnekte `absent(up{job="node"})` ikinci durumu yakalayabilir.
 
-## 6. Alertmanager Konfigürasyonu
+## Alarm yönlendirmesi
 
 `/opt/monitoring/alertmanager/alertmanager.yml`:
 
@@ -283,13 +326,12 @@ route:
 
 receivers:
   - name: default
-    # Slack/Email/Webhook entegrasyonunu buraya ekleyin.
-    # Alertmanager ilk etapta en azından bu receiver ile ayağa kalkmalı.
+    # Test alıcısı bildirim göndermez.
 ```
 
-İlk kurulumda bildirim kanalı boş kalabilir, ama route ve receiver yapısı hazır olmalıdır. Sonra Slack, email veya webhook eklenir.
+**Bu alıcı bildirim göndermez.** Üretime geçmeden önce [alıcıya](https://prometheus.io/docs/alerting/latest/configuration/) yetkili bir kanal ekleyin. Kimlik bilgilerini dosyadan okutun. Test alarmının doğru ekibe ulaştığını ve `send_resolved` açıksa düzelme kaydının aynı olayla eşleştiğini doğrulayın.
 
-## 7. Grafana Provisioning
+## Grafana veri kaynağı
 
 `/opt/monitoring/grafana/provisioning/datasources/prometheus.yml`:
 
@@ -304,54 +346,23 @@ datasources:
     isDefault: true
 ```
 
-Alertmanager datasource veya plugin kullanıyorsanız sonradan ekleyin.
+## Gerçek kurulumu doğrulayın
 
-## 8. Kurulum ve Başlatma
+Yetkili yönetim oturumunda Compose dosyasını ve iki uygulamanın ayarlarını ayrı ayrı doğrulayın. Bu örnek yalnız `prometheus` ve `node` hedeflerini tanımlar.
 
-```bash
+```bash title="Test sunucusunda kurulum ve doğrulama" frame="code"
+#!/usr/bin/env bash
+set -Eeuo pipefail
 cd /opt/monitoring
 docker compose config --quiet
+docker compose run --rm --no-deps --entrypoint /bin/promtool prometheus check config /etc/prometheus/prometheus.yml
+docker compose run --rm --no-deps --entrypoint /bin/amtool alertmanager check-config /etc/alertmanager/alertmanager.yml
 docker compose up -d --wait
 docker compose ps
+curl -fsS http://127.0.0.1:9090/api/v1/targets | jq -e '.data.activeTargets[] | {scrapeUrl,health,lastScrape,lastError}'
+curl -fsS http://127.0.0.1:9090/api/v1/rules | jq -e '.data.groups[] | select(.name == "host-alerts") | .name'
 ```
 
-Node exporter host target olarak görünmüyorsa Prometheus'u kontrol edin:
+İki hedefte de `up` durumunu ve ilerleyen `lastScrape` zamanını görmeden tamamlandı saymayın. Grafana Explore üzerinden `up{job="node"}` sorgusunu da çalıştırın. Grafana’nın kendi veritabanı sağlıklı olsa bile Prometheus bağlantısı hatalı olabilir.
 
-```bash
-docker logs prometheus --tail 50
-```
-
-## 9. İlk Dashboard ve Görüşler
-
-Grafana'da ilk bakılacak dashboard'lar:
-
-- host CPU, memory, disk
-- filesystem usage
-- load average
-- Prometheus target health
-
-İlk üç soru şunlar olmalı:
-
-1. Host up mı?
-2. Disk doluyor mu?
-3. CPU ve memory neden yükselmiş?
-
-## 10. Verify Matrix
-
-Prometheus hazır yanıtı verdiğinde `curl -fsS http://127.0.0.1:9090/api/v1/targets | jq '.data.activeTargets[] | {health,lastScrape,lastError}'` ile son toplama zamanının ilerlediğini inceleyin. [Hedef durumunda](https://prometheus.io/docs/concepts/jobs_instances/) `up=0` son toplamanın başarısız olduğunu gösterir. Tatbikatta `send_resolved` etkinse aynı alarm, instance ve alıcı için firing sonrasında resolved kaydını da bekleyin.
-
-| Kontrol | Komut | Beklenen Sonuç |
-| :------ | :---- | :------------- |
-| Prometheus hazır mı | `curl -fsS http://127.0.0.1:9090/-/ready` | `Ready` dönmeli |
-| Alertmanager hazır mı | `curl -fsS http://127.0.0.1:9093/-/ready` | `Ready` dönmeli |
-| Grafana hazır mı | `curl -fsS http://127.0.0.1:3001/api/health` | `{"database":"ok"...}` benzeri çıktı dönmeli |
-| Node exporter açık mı | `curl -fsS http://127.0.0.1:9100/metrics \| head` | Metrik çıktısı görünmeli |
-| Target'lar scrape ediliyor mu | `curl -fsS http://127.0.0.1:9090/api/v1/targets` | `node`, `prometheus` ve `app` hedefleri görünmeli |
-| Alarm kuralı yüklendi mi | `curl -fsS http://127.0.0.1:9090/api/v1/rules` | `host-alerts` grubu görünmeli |
-
-## 11. Sık Sorulan Operasyon Kararları
-
-- Tek sunucu için bu stack yeterli midir? Evet, başlangıç için yeterlidir.
-- Remote host'lar nasıl eklenir? `scrape_configs` içine yeni target'lar eklenir.
-- Node exporter şart mı? Host health için evet, en azından bir host exporter gerekir.
-- Grafana admin password'ü ne olacak? Yukarıdaki gibi `GF_SECURITY_ADMIN_PASSWORD__FILE` (çift alt çizgi) üzerinden yalnızca `472:472` (`600`) izinli bir secret dosyasından okutun; parolayı düz `environment` içine yazmayın.
+Hata halinde `docker compose logs --tail 50 prometheus` ile ilk hatayı bulun. Önceki uyumlu yapılandırmayı ve imaj sürümlerini geri alın. Gerekirse yedekten ayrı volume oluşturun. Doğrulamaları ve bildirim provasını tekrarlayın. Veri volume’lerini silmeyin.

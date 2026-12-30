@@ -1,139 +1,96 @@
-# Monitoring Kurulumu
+# Sunucuyu ve uygulamayı izleme
 
-Bu rehber, Ubuntu/Debian tabanli bir sunucuda minimum ama production-usable monitoring baseline kurmak icin yazildi. Ama hedef "dashboard acmak" degil; servis, host ve kullanici etkisini erken yakalamak.
+Bir kullanıcı “sayfa açılmıyor” dediğinde önce isteğin nerede kesildiğini bulun. Nginx çalışırken uygulama yanıt vermeyebilir. Metrik toplayıcıya erişilemiyorsa uygulama yine de çalışıyor olabilir.
 
-## Kapsam
+## Önce kullanıcı isteğini izleyin
 
-Bu sayfa su katmanlari kapsar:
-
-- host sagligi: CPU, memory, disk, load, network
-- servis sagligi: systemd unit, HTTP healthcheck, port dinleme
-- alarm politikasi: ne zaman page edilir, ne zaman sadece warn olur
-- log gorunurlugu: journal, uygulama logu, reverse proxy logu
-
-Detayli stack kurulum icin: [Monitoring Stack](monitoring-stack.md)
-
-Tek sunucuda olağan kaynak tüketiminden sapmaları incelemek için [Netdata ile anomali tespiti](netdata.md) rehberini kullanın.
-
-## Ne Zaman Kullanilir
-
-- yeni server teslim alindiginda
-- yeni servis yayina alinmadan once
-- incident sonrasi eksik gozlem noktasi kapatirken
-- uptime, latency veya error rate konularinda kararlilik ararken
-
-## Monitoring Politikasi
-
-- "Bildir" ile "page et" ayri seylerdir; her anomali alarm degildir.
-- Her kritik servis icin en az bir `availability`, bir `latency`, bir `error rate` sinyali tanimlanmali.
-- Host monitoring ile app monitoring karismamali; ikisi ayri dashboard ve ayri alarm gruplari olmalidir.
-- Loglar, metric yerine gecmez; metric, log ve healthcheck birlikte kullanilmalidir.
-
-## Minimum Baseline
-
-Her production host icin asgari olarak su sinyallerin gorunur olmasi gerekir:
-
-- `systemd` unit state
-- `journalctl -u <service>` cikisi
-- HTTP health endpoint
-- disk usage
-- memory pressure
-- network reachability
-
-Host exporter kullanacaksaniz Ubuntu/Debian icin en pratik yol:
+**Dene** içindeki `web-01` üzerinde Nginx kendi `/healthz` yoluna yanıt verir. Uygulama yalnızca `127.0.0.1:4000` adresinde dinler. Üretimde servis adını ve yolları kendi [sağlık sözleşmenizle](../ai-dev/app-contracts.md) eşleştirin.
 
 ```bash
-sudo apt update
-sudo apt install -y prometheus-node-exporter
-sudo systemctl enable --now prometheus-node-exporter
-curl -fsS http://127.0.0.1:9100/metrics | head
+systemctl is-active nginx
+systemctl is-active app
+curl -fsS http://127.0.0.1/healthz
+curl -fsS http://127.0.0.1:4000/healthz
 ```
 
-## Pratik Kurulum Akisi
+Yalnız sanal oturumda uygulamayı durdurun. Nginx aynı yanıtı verirken ikinci bağlantı reddedilir. Son komutun çıkış kodunu hemen okuyun.
 
-1. Izlenecek servisleri ve endpointleri listele.
-2. Her servis icin bir healthcheck tanimla.
-3. Host metriklerini node exporter ile ac.
-4. Dashboard ve alarm icin ortak isimlendirme standardi kullan.
-5. Alarm threshold'larini gercek trafik uzerinden belirle.
-6. Incident sonrasi alarm gürültüsünü azalt.
+```bash
+sudo systemctl stop app
+curl -fsS http://127.0.0.1/healthz
+curl -fsS http://127.0.0.1:4000/healthz
+echo $?
+```
 
-## Ornek Prometheus Scrape
+`curl` için `7` bağlantının kurulamadığını gösterir. Günlüğü inceleyip uygulamayı geri alın. Dışarıdan erişimi ayrıca alan adı, TLS ve gerçek bir kullanıcı işlemi üzerinden sınayın.
 
-Eger Prometheus kullaniyorsaniz, en azindan su iki hedefi gorecek sekilde basin:
+```bash
+sudo journalctl -u app -b -n 20 --no-pager
+sudo systemctl start app
+systemctl is-active app
+curl -fsS http://127.0.0.1:4000/healthz
+```
+
+## Kaynak baskısını kontrol edin
+
+```bash
+df -Th /
+free -h
+vmstat 1 5
+sudo ss -lntup
+```
+
+Diskte kullanılabilir alanı ve bellekte `available` sütununu kontrol edin. `vmstat` ilk satırda açılıştan beri ortalamaları verir. Sonraki örneklerde `si/so` ile swap hareketine, `wa` ile I/O beklemesine bakın. Aynı zaman aralığını [Netdata](netdata.md) ve [merkezi kayıtlarla](centralized-logging.md) karşılaştırın.
+
+## Node Exporter’ı loopback ile sınırlandırın
+
+Bu örnekte Prometheus ve [Node Exporter](https://prometheus.io/docs/guides/node-exporter/) aynı host ağında çalışır. [Compose kurulumunda](monitoring-stack.md) özel ağdaki servis adını kullanın. İki yöntemi aynı porta kurmayın.
+
+Gerçek makinede kurulumdan **önce** dışarıdan 9100/TCP erişimini engelleyin ve paket kurulurken servisin otomatik başlamasını dağıtım politikanızla önleyin. Dene, loopback ayarı önceden sağlanmış Ubuntu 24.04 örneğidir.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y prometheus-node-exporter
+sudo cat /etc/default/prometheus-node-exporter
+sudo nano /etc/default/prometheus-node-exporter
+```
+
+Ubuntu paketinde `systemctl cat prometheus-node-exporter` ile kullanılan `EnvironmentFile` ve `ExecStart` satırlarını doğrulayın. Mevcut seçenekleri koruyun. Dene yalnız bu satırı tanır.
+
+```ini
+ARGS="--web.listen-address=127.0.0.1:9100"
+```
+
+```bash
+sudo systemctl restart prometheus-node-exporter
+systemctl is-active prometheus-node-exporter
+ss -H -lnt 'sport = :9100'
+curl -fsS http://127.0.0.1:9100/metrics | grep '^node_memory_MemTotal_bytes '
+```
+
+Yerel adres sütununda yalnız `127.0.0.1:9100` ve metrikte bayt cinsinden toplam bellek bekleyin. Eşleşme yoksa önce `curl` hatasını inceleyin. Hat sonunda görülen kod varsayılan Bash ayarında `grep` işlemine aittir. Yanlış dinleyici varsa servisi durdurun, güvenli ayarı geri yükleyin ve kontrolleri yineleyin.
+
+```bash
+sudo systemctl enable prometheus-node-exporter
+systemctl is-enabled prometheus-node-exporter
+```
+
+Aynı host üzerindeki Prometheus için örnek bölüm aşağıdadır. JSON döndüren sağlık yolunu metrik kaynağı olarak eklemeyin.
 
 ```yaml
 scrape_configs:
   - job_name: node
     static_configs:
-      - targets:
-          - "127.0.0.1:9100"
-
-  - job_name: app-health
-    metrics_path: /health
-    static_configs:
-      - targets:
-          - "127.0.0.1:3000"
+      - targets: ["127.0.0.1:9100"]
 ```
 
-Bu sadece iskelet. Gercek ortamda app tarafini HTTP health, exporter ve gerekiyorsa blackbox probe ile ayir.
+## Alarmı kullanıcı etkisiyle eşleştirin
 
-## Alarm Eslikleri
+| Sinyal | İlk kontrol | Karar |
+| --- | --- | --- |
+| [`up{job="node"} == 0`](https://prometheus.io/docs/concepts/jobs_instances/) | Son toplama hatası, adres ve exporter servisi | Host kesintisi demeden önce ayrı bir kaynaktan erişimi sınayın. |
+| [`probe_success == 0`](https://prometheus.io/docs/guides/multi-target-exporter/) | Dış HTTP kontrolünde DNS, TLS ve beklenen yanıt | Kritik kullanıcı işlemi de başarısızsa nöbetçiyi çağırın. |
+| p95 gecikmesi veya 5xx oranı yükseliyor | İstek hacmi, son sürüm, bağımlılıklar | SLO ve trafikle uyumlu bir süre boyunca devam ederse müdahale edin. |
+| Disk azalıyor | Büyüme hızı ve tahmini dolma zamanı | [Disk müdahalesini](../runbooks/disk-full.md) planlayın. |
 
-Baseline icin tipik ilk kurallar:
-
-- `HostDown`: host veya exporter erisilemiyor
-- `HighCpuUsage`: 10 dakika ust uste yuksek CPU
-- `MemoryPressure`: memory available dusuk
-- `LowDiskSpace`: filesystem bos alan kritik
-- `ServiceDown`: health endpoint cevap vermiyor
-- `HighLatency`: p95/p99 threshold asti
-- `HighErrorRate`: 5xx veya islem hatasi artti
-
-Yalin ve faydali threshold'lar kullan. Bir haftalik grafige bakmadan threshold belirleme.
-
-## Log ve Healthcheck Sinyalleri
-
-Monitoring, loglara dokunmadan eksik kalir.
-
-```bash
-systemctl status nginx --no-pager -l
-journalctl -u nginx -b -n 100 --no-pager
-curl -fsS http://127.0.0.1/healthz
-df -h /
-free -h
-ss -lntup
-```
-
-Eger servis container icindeyse ayni kontrolleri container ve host seviyesinde ayri ayri yap.
-
-## Uptime / External Check
-
-Disari acik servisler icin en az bir dis probe kullan:
-
-- Uptime Kuma
-- Pingdom
-- Better Stack
-- PagerDuty heartbeat veya webhook tabanli checker
-
-Dis probe ile ic host metriğini karistirma. Disari aciklik ile ic saglik ayni sey degildir.
-
-## Verify Matrix
-
-| Kontrol | Komut | Beklenen Sonuc |
-| :------ | :---- | :------------- |
-| Node exporter aktif mi | `systemctl is-active prometheus-node-exporter` | `active` olmali |
-| Exporter metrics geliyor mu | `curl -fsS http://127.0.0.1:9100/metrics` | Metrics text donmeli |
-| Servis saglik endpoint'i calisiyor mu | `curl -fsS http://127.0.0.1/healthz` | `200` veya beklenen body donmeli |
-| Journal erisilebilir mi | `journalctl -u <service> -n 50 --no-pager` | Son run gorunmeli |
-| Disk ve memory gorunuyor mu | `df -h /` ve `free -h` | Degerler okunabilir olmali |
-| Alarm yolu calisiyor mu | Test alert tetikle | Bildirim gercek kanalina gitmeli |
-
-## Common Mistakes
-
-- Sadece dashboard bakip alarm kurgulamamak
-- `UP` metriğine bakip latency ve error rate'i yok saymak
-- Host ve app alarm'larini tek alarm grubunda birlestirmek
-- Logu monitoring ile degistirmek
-- `curl -k` ile sertifika problemini gizlemek
-- Threshold'lari veri olmadan belirlemek
+Eşikleri normal trafik ve bakım dönemleriyle karşılaştırın. Kontrollü test alarmını ve düzelmesini alıcıda doğrulayın. İzleme aynı host üzerindeyse host kaybını haber verecek bağımsız bir kontrol de kurun.

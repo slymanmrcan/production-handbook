@@ -58,6 +58,7 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
   if (deployerKey) account('deployer',uid++,['sudo']);
   if (guide === 'security/resource-limits') account('deploy',uid++);
   if (guide === 'security/cowrie-analysis' || guide === 'security/tarpit') account('cowrie',uid++,[],'/usr/sbin/nologin','/var/lib/cowrie');
+  if (guide === 'how-to/centralized-logging') account('alloy',996,['adm'],'/usr/sbin/nologin','/var/lib/alloy');
   if (guide === 'how-to/user-management') account('opc', uid++);
   // These chapters begin at the provisioning console and include unprefixed admin commands.
   let user = ['how-to/base-os','how-to/user-management','how-to/package-management'].includes(guide) ? 'root' : 'ops';
