@@ -20,6 +20,8 @@ graph LR
 
 ## 2. Bastion Sunucu Kurulumu
 
+**Dene** terminalinde aynı özel ağdaki iki sunucu için örnek ayarlar ve istemci profilleri hazırdır. `sudo` ile bastion’ı, `ssh` ile örnek istemciyi kontrol edin. İzin eklemeden önce `ssh db-lab` bağlantısı zaman aşımına uğrar. Gerçek bağlantı açılmaz, anahtar veya ikinci faktör kodu istenmez.
+
 Bu sunucu üzerinde **hiçbir uygulama çalışmamalıdır**. Sadece SSH servisi olmalıdır.
 
 ### Adım 1: Sıkılaştırma (Hardening)
@@ -72,6 +74,8 @@ sudo ufw status numbered
 Bastion kullanmak zor veya yavaş değildir. `ProxyJump` özelliği ile sanki direkt bağlanıyormuşsunuz gibi çalışır.
 
 ### Yöntem 1: Tek Seferlik Komut (-J)
+
+**Dene** içinde yönetim kuralını ekledikten sonra hem aşağıdaki komut hem `ssh db-lab` aynı özel hedefe ulaşmalı. `ssh -G` yalnız istemci ayarlarını gösterir.
 
 ```bash
 # Format: ssh -J <bastion-user>@<bastion-host> <target-user>@<target-host>
@@ -132,6 +136,8 @@ En güvenli yöntemdir. Hedef sunucuların **Public IP adresi yoktur**.
 Saldırgan App Server'a istese de ulaşamaz çünkü internete kapalıdır. Bastion üzerinden `10.0.0.5`'e tünel atılır.
 
 ### Senaryo B: Farklı Ağlarda (Remote Bastion)
+
+Bu bölüm ayrı bir hedef sunucu içindir. **Dene** önceki özel ağ örneğinde kalır.
 
 Eğer Bastion AWS'de, App Server ise başka bir veri merkezindeyse ve aralarında özel bir ağ (VPN/VPC Peering) yoksa:
 

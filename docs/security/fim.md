@@ -32,6 +32,8 @@ AIDE, sistemdeki kritik dosyalarin baslangic durumunu baz alir ve sonradan olan 
 
 ## Ilk Baseline
 
+**Dene** terminali `/etc/hosts`, `/etc/ssh/sshd_config` ve `/etc/ssh/sshd_config.d/50-policy.conf` yollarında içerik, sahiplik ve izin değişimlerini karşılaştırır. Gerçek bir dosya sistemi taranmaz. İlk referansı kaydedip yedekleyin.
+
 ```bash
 sudo apt update
 sudo apt install -y aide
@@ -71,17 +73,19 @@ Gunluk kullanımda akış şudur:
 3. Yetkili degisiklikse baseline'i yenile.
 4. Yeni veritabaniyi eski ile degistir.
 
-Kontrol:
+Önce fark olmadığını görün. Ardından **yalnız Dene içinde** `sudo nano /etc/hosts` ile dosyanın sonuna `# bakım denemesi` ekleyip kaydedin. Aşağıdaki kontrolü tekrarlayın. [AIDE çıkış kodu](https://manpages.debian.org/bookworm/aide/aide.1.en.html) bu tek değişiklik için `4` olmalı.
 
 ```bash
 sudo aide --check
+echo $?
 ```
 
-Yetkili degisiklikten sonra:
+Yetkili değişiklikten sonra `--update` yeni bir aday üretir ve farkları bildirir. Önce farkları inceleyin. Yalnız onaylı adayı etkinleştirip tekrar denetleyin.
 
 ```bash
 sudo aide --update
 sudo cp /var/lib/aide/aide.db.new /var/lib/aide/aide.db
+sudo aide --check
 ```
 
 ## Rollback ve Break-Glass

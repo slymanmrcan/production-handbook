@@ -32,6 +32,8 @@ sudo ufw allow 443/tcp comment 'HTTPS'
 
 ## 3. Politikayı Uygulayın ve Test Edin
 
+**Dene** terminalinde ilk sorgu `inactive` döner. Yönetim iznini ve varsayılan gelen trafik politikasını ayarlamadan etkinleştirme denemesi durdurulur. Tüm adımları uyguladıktan sonra `sudo ufw status numbered` çıktısında SSH kaynağı ile iki web portunu kontrol edin.
+
 SSH kuralı eklendikten sonra gelen trafik politikasını uygulayın. `enable` komutunu yalnızca UFW kapalıysa kullanın.
 
 ```bash

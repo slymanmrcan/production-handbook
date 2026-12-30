@@ -67,10 +67,13 @@ Bu araçlar dışarıdan veya ağ üzerinden zafiyet taraması yapar.
 
 ## Verification
 
+**Dene** terminalinde üç araç da hazırdır. Önce ajan durumunu okuyun. Sonra `sudo systemctl stop wazuh-agent` komutunu yalnız sanal terminalde deneyin. Sürüm sorgusu ve yerel denetim hâlâ çalışır. `sudo systemctl start wazuh-agent` sonrasında ilk sorguyu tekrarlayın.
+
 ```bash
 systemctl is-active wazuh-agent
 osqueryi --version
-lynis audit system -Q
+sudo lynis audit system -Q
+sudo test -s /var/log/lynis.log
 ```
 
 Beklenen sonuç:

@@ -12,10 +12,11 @@ Linux'ta servisler genellikle `systemd` ile yönetilir. Systemd, her servisin ne
 
 Diyelim ki `myapp.service` adında bir uygulamanız var.
 
-Dosyayı açın:
+**Dene** terminalinde `myapp.service` çalışıyor. Aşağıdaki ek dosyaya örnekteki `[Service]` bölümünü kaydedin. Simülasyon bu bölümdeki dört değeri birlikte denetler.
 
 ```bash
-sudo systemctl edit myapp.service --full
+sudo install -d -m 0755 /etc/systemd/system/myapp.service.d
+sudo nano /etc/systemd/system/myapp.service.d/50-limits.conf
 ```
 
 `[Service]` bloğunun altına şu sınırları ekleyin:
@@ -39,11 +40,13 @@ MemorySwapMax=0
 TasksMax=100
 ```
 
-Ayarları uygulayın:
+Ayarları doğrulayın ve uygulayın. [`CPUQuota=80%`](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html) bir saniyede tek çekirdeğin 800 ms işlem süresine karşılık gelir.
 
 ```bash
+sudo systemd-analyze verify myapp.service
 sudo systemctl daemon-reload
 sudo systemctl restart myapp
+systemctl show myapp.service -p CPUQuotaPerSecUSec -p MemoryMax -p MemoryHigh -p TasksMax
 ```
 
 > **Mantık:** Saldırgan içeri girip Mining başlatsa bile, CPU kullanımı %80'i (veya belirlediğiniz sınırı) geçemez. Sunucu nefes almaya devam eder, SSH ile bağlanıp müdahale edebilirsiniz.
@@ -81,6 +84,8 @@ deploy          hard    nofile         8192
 ---
 
 ## 3. Acil Durumda CPU Frenleme (`cpulimit`) 🚑
+
+**Dene** terminalinde tek `python3` sürecinin PID değeri `1234`. İki yöntemi ayrı ayrı deneyin ve son bölümdeki `ps` çıktısını karşılaştırın. Simülasyon son komut için örnek bir ölçüm gösterir.
 
 Eğer halihazırda çalışan ve kontrolden çıkmış bir süreç varsa, onu öldürmeden yavaşlatmak için `cpulimit` aracı kullanılabilir.
 
@@ -147,6 +152,7 @@ Uygula:
 
 ```bash
 sudo systemctl daemon-reload
+systemctl show user-1000.slice -p CPUQuotaPerSecUSec
 ```
 
 ---
@@ -155,30 +161,22 @@ sudo systemctl daemon-reload
 
 Mining virüsleri en kolay Docker konteynerlerine bulaşır. Eğer limit koymazsanız tüm sunucuyu kilitlerler.
 
-### Docker Run ile
+### Çalışan konteynerin sınırları
 
-```bash
-docker run -d \
-  --cpus="0.5" \        # Yarım çekirdek
-  --memory="512m" \     # 512MB RAM
-  --pids-limit=100 \    # Fork bomb koruması
-  my-app
-```
+**Dene** terminalindeki `report-worker` için yarım çekirdek, 512 MiB ve 100 görev sınırı tanımlı. [Docker güvenliği](docker.md) rehberindeki Compose yapılandırması kullanılıyor. `nano compose.yaml` ile `pids_limit` değerini değiştirip yeniden oluşturma öncesi ve sonrası `inspect` çıktısını karşılaştırın.
 
-### Docker Compose ile (Önerilen)
+Mevcut servis tanımındaki sınırlar şu şekilde görünür. Kullanıcı, sağlık kontrolü, günlük döndürme ve güvenlik ayarlarını koruyun.
 
 ```yaml
-services:
-  app:
-    image: my-app
-    deploy:
-      resources:
-        limits:
-          cpus: "0.50"
-          memory: 512M
-        reservations:
-          cpus: "0.25"
-          memory: 256M
+cpus: "0.5"
+mem_limit: 512m
+pids_limit: 100
+```
+
+```bash
+docker compose config -q
+docker compose up -d worker
+docker inspect report-worker --format '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}} {{.HostConfig.PidsLimit}}'
 ```
 
 ---
@@ -223,7 +221,7 @@ Limit koyduktan sonra gerçekten uygulandığını aşağıdaki kontrollerle do�
 
 ```bash
 # Systemd servisi için aktif limitleri gör
-systemctl show myapp.service -p CPUQuota -p MemoryMax -p MemoryHigh -p TasksMax
+systemctl show myapp.service -p CPUQuotaPerSecUSec -p MemoryMax -p MemoryHigh -p TasksMax
 
 # Cgroup kullanımını canlı izle
 systemd-cgtop
@@ -232,7 +230,7 @@ systemd-cgtop
 sudo -u deploy bash -lc 'ulimit -u && ulimit -n'
 
 # Docker container limitlerini kontrol et
-docker inspect <container> --format '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}} {{.HostConfig.PidsLimit}}'
+docker inspect report-worker --format '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}} {{.HostConfig.PidsLimit}}'
 
 # Anormal CPU/RAM kullanımını gözlemle
 ps -eo pid,ppid,cmd,%cpu,%mem --sort=-%cpu | head
@@ -240,7 +238,7 @@ ps -eo pid,ppid,cmd,%cpu,%mem --sort=-%cpu | head
 
 Beklenen sonuç:
 
-- `systemctl show` içinde boş olmayan `CPUQuota`, `MemoryMax` ve `TasksMax` değerleri görünmeli.
+- `CPUQuotaPerSecUSec=800ms`, `MemoryMax=1073741824` ve `TasksMax=100` görünmeli.
 - `ulimit` çıktısı tanımladığınız kullanıcı limitleriyle uyumlu olmalı.
 - `docker inspect` çıktısında limit alanları `0` olmamalı.
 - Saldırı veya runaway process simülasyonunda bütün host değil sadece ilgili servis dar boğaza girmeli.

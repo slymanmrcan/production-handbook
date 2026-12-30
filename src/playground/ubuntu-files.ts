@@ -55,6 +55,8 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
   account('www-data', 33, [], '/usr/sbin/nologin', '/var/www');
   account('app', 997, [], '/usr/sbin/nologin', '/opt/app');
   if (guide === 'security/wireguard') account('deployer',uid++,['sudo']);
+  if (guide === 'security/resource-limits') account('deploy',uid++);
+  if (guide === 'security/cowrie-analysis' || guide === 'security/tarpit') account('cowrie',uid++,[],'/usr/sbin/nologin','/var/lib/cowrie');
   if (guide === 'how-to/cloud-init') account('deployer', uid++, ['sudo']);
   if (guide === 'how-to/user-management') account('opc', uid++);
   // These chapters begin at the provisioning console and include unprefixed admin commands.
@@ -209,6 +211,13 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
   function remove(path: string) {
     entries.delete(path);
     files.delete(path);
+  }
+  function report(path: string, content: string) {
+    const e = entries.get(path);
+    if (e && (e.owner !== 'root' || e.dir)) return fail(path + ': Güvenli bir rapor yolu seç.');
+    const error = write(path,'root',content);
+    if (!error) entries.get(path)!.mode = 0o600;
+    return error;
   }
   function actor(raw: string) {
     return raw.startsWith('sudo ') ? raw.match(/^sudo -u ([\w.-]+) /)?.[1] ?? 'root' : user;
@@ -553,7 +562,7 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
     return can(base,who,2) && (!(base.mode & 0o1000) || who === 'root' || base.owner === who || entries.get(path)?.owner === who);
   }
   return {
-    accounts, fileAction, actor, member, keyAllowed, write, users, groups, entries, fixture,
+    accounts, fileAction, actor, member, keyAllowed, write, report, users, groups, entries, fixture,
     user: () => user, cwd: () => cwd, home,
     prompt(host: string) {
       return user + '@' + host + ':' + (under(cwd,home()) ? '~' + cwd.slice(home().length) : cwd) + (user === 'root' ? '#' : '$');

@@ -4,6 +4,12 @@ Wazuh ajanları günlükleri ve dosya bütünlüğü olaylarını merkeze iletir
 
 ## Ajanın bağlantısını doğrulayın
 
+**Dene** terminalinde `017` numaralı sanal 5.x ajanının yönetici ve günlük ayarları hazırdır. Yalnızca `syscheck` bölümünü düzenleyin. CA bir yer tutucudur. Ajan ve merkez aynı eğitim verisini kullanır. Gerçek TLS bağlantısı veya olay teslimi yapılmaz.
+
+```bash
+sudo /var/ossec/bin/wazuh-agentd -V
+```
+
 Önce `sudo /var/ossec/bin/wazuh-agentd -V` ile sürümü kontrol edin. [4.x ajanlarında](https://documentation.wazuh.com/current/user-manual/reference/ossec-conf/client.html) mevcut `client/server/address` ve varsayılan 1514/TCP bağlantısını inceleyin. [5.x ajanları](https://documentation.wazuh.com/current/user-manual/reference/ossec-conf/agent.html) için yönetici API’si varsayılan olarak özel ağ üzerinden HTTPS ve 1517/TCP kullanır. Portu internete açmayın.
 
 4.x üzerinde `sudo grep -E '<(address|port)>' /var/ossec/etc/ossec.conf` ile aday değerleri bulun. Birden çok sunucu varsa her adresi kendi `server` bloğu ve protokolüyle eşleştirin. Sürümünüzün şemasını koruyun. `getent hosts manager.lab.internal` ile özel DNS kaydını doğrulayın. DNS düzeldikten sonra ajan durumunu ve merkezde son olay zamanını yeniden kontrol edin. Kalıcı IP yazarak hatayı gizlemeyin. 5.x geçişinde eski `client` ayarlarını yeni `agent` ayarlarıyla karıştırmayın. Etkin `agent/manager/endpoint` değerini ve bağlantı günlüğünü birlikte kontrol edin.
@@ -62,7 +68,7 @@ Staging sunucusunda yalnız bu denemeye ayrılmış boş bir dizin kullanın. Ka
 
 ```bash
 sudo install -d -o root -g root -m 0750 /srv/fim-demo
-sudoedit /var/ossec/etc/ossec.conf
+sudo nano /var/ossec/etc/ossec.conf
 ```
 
 Etkin `<syscheck>` bloğuna aşağıdaki satırı ekleyin. [Gerçek zamanlı takip](https://documentation.wazuh.com/current/user-manual/capabilities/file-integrity/basic-settings.html) Linux’ta dizin düzeyinde çalışır. [`report_changes`](https://documentation.wazuh.com/current/user-manual/reference/ossec-conf/syscheck.html) kapalıyken bu tanım metin farklarını rapora eklemez.
@@ -100,9 +106,9 @@ Dosya izinleri değiştiğinde içerik özeti sabit kalabilir. İzin ve sahiplik
 Playground’da `events.ndjson`, aynı UTC günü için ekibin hazırladığı sadeleştirilmiş bir dışa aktarımdır. Her satırda `agent_id`, `utc`, `kind` ve `event_id` bulunur. Dosya olaylarında ayrıca `path` yer alır. Gerçek kayıtlarda alan eşlemesini ve saat dilimini doğrulayın.
 
 ```bash
-jq -r 'select(.agent_id == "017")
-  | select(.utc >= "12:00:00" and .utc < "12:10:00")
-  | [.utc, .kind, .event_id, (.path // "-")] | @tsv' events.ndjson | sort
+jq -r 'select(.agent_id == "017") | select(.utc >= "12:00:00" and .utc < "12:10:00") | [.utc, .kind, .event_id, (.path // "-")] | @tsv' events.ndjson | sort
 ```
+
+**Dene** terminalinde `mktemp` öncesi yalnız `demo-1` görünür. Dizin takibi etkinken her yeni dosya için `added` satırı ve tam yol eklenir. Bu örnek yalnızca dosya oluşturma olayını modeller. Diğer ajan ve saat `12:10:00` kaydı süzülür.
 
 Birden çok güne yayılan incelemede tam zaman damgası kullanın. Oturum, yetki kullanımı ve FIM olaylarının yakınlığı inceleme yönü verir. Aktörü [audit kayıtları](auditd.md) ile doğrulayın. Ajan kimliğini, dosya yolunu ve zamanı değişiklik kaydıyla eşleştirin. Eşleşme yoksa kanıtları koruyup [şüpheli erişim prosedürünü](../runbooks/suspected-compromise.md) izleyin. Yerel bütünlük kontrolü için [AIDE](fim.md), merkezi araç seçimi için [güvenlik araçları](advanced-tools.md) rehberine bakın.

@@ -36,6 +36,8 @@ Lynis ile önce baseline'ı toparla. OpenSCAP ile sonra standarda göre kanıt �
 
 Paket isimleri sürüme göre değişebilir; önce içerik paketlerini doğrula, sonra kur:
 
+**Dene** terminali Ubuntu 24.04 için örnek bir içerik paketi ve profil kullanır. `rg` hazırdır. Gerçek sistemde paket ve veri akışı adlarını dağıtımınızda doğrulayın. Bu örnek bir uyumluluk belgesi üretmez.
+
 ```bash
 sudo apt update
 apt-cache search openscap | rg 'openscap-scanner|scap-security-guide|libopenscap8'
@@ -49,7 +51,7 @@ Ubuntu Pro kullanıyorsan `ubuntu-security-guide` da değerlendirilebilir. Ama s
 Önce hangi benchmark dosyasının sistemde olduğunu kontrol et:
 
 ```bash
-oscap info /usr/share/xml/scap/ssg/content/ssg-ubuntu2204-ds.xml
+oscap info /usr/share/xml/scap/ssg/content/ssg-ubuntu2404-ds.xml
 ```
 
 Yaygın profil türleri:
@@ -60,12 +62,16 @@ Yaygın profil türleri:
 
 ## Tarama Akışı
 
+Çıktıları erişimi sınırlı bir dizine yazın. [OpenSCAP çıkış kodunu](https://manpages.debian.org/bookworm/openscap-scanner/oscap.8.en.html) değerlendirmeden hemen sonra okuyun. Simülasyonda bir kontrol geçer, diğeri kalır. `2` koduna rağmen iki rapor da üretilir. `1` değerlendirme hatasını belirtir.
+
 ```bash
+sudo install -d -m 0700 /var/log/openscap
 sudo oscap xccdf eval \
   --profile xccdf_org.ssgproject.content_profile_cis_level1_server \
-  --results-arf /tmp/results.xml \
-  --report /tmp/report.html \
-  /usr/share/xml/scap/ssg/content/ssg-ubuntu2204-ds.xml
+  --results-arf /var/log/openscap/results.xml \
+  --report /var/log/openscap/report.html \
+  /usr/share/xml/scap/ssg/content/ssg-ubuntu2404-ds.xml
+echo $?
 ```
 
 Bu komut üç şey üretir:
@@ -84,10 +90,10 @@ Bu komut üç şey üretir:
 ## Verification
 
 ```bash
-test -f /tmp/results.xml
-test -f /tmp/report.html
-oscap info /usr/share/xml/scap/ssg/content/ssg-ubuntu2204-ds.xml
-grep -E 'pass|fail' /tmp/results.xml >/dev/null
+sudo test -s /var/log/openscap/results.xml
+sudo test -s /var/log/openscap/report.html
+oscap info /usr/share/xml/scap/ssg/content/ssg-ubuntu2404-ds.xml
+sudo grep -E 'pass|fail' /var/log/openscap/results.xml
 ```
 
 Beklenen sonuç:

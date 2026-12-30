@@ -17,6 +17,8 @@ Güvenlik izlemesi için erişim kayıtlarını, host ve container metriklerini 
 
 ## CPU Alarmı ve Olay İncelemesi
 
+**Dene** içinde `ss` çıktısındaki SSH istemci adresini, kaynak portunu ve süreç numarasını `Accepted publickey` kaydıyla karşılaştırın. Örnek oturum `ops` hesabına aittir. `vmstat` ile `top` çıktılarında aynı anda yüksek CPU olup olmadığını inceleyin.
+
 [Monitoring Stack](../how-to/monitoring-stack.md) içindeki `HighCpuUsage` kuralı, beş dakikalık ortalama non-idle CPU oranını hesaplar ve eşik 10 dakika aşıldığında uyarır. Yüzde 80 başlangıç eşiğidir. Normal iş yüküne göre değiştirin ve backup/deploy saatleriyle birlikte yorumlayın.
 
 ```bash

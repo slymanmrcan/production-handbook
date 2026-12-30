@@ -66,7 +66,6 @@ export const readings: Record<string, string> = {
   'osqueryi --version': 'osqueryi version 5.14.1',
   'gcc --version': 'gcc (Ubuntu 13.3.0-6ubuntu2~24.04) 13.3.0',
   'ld --version': 'GNU ld (GNU Binutils for Ubuntu) 2.42',
-  'git -C /opt/security-tools/docker-bench-security describe --tags --exact-match': 'v1.6.1',
   "grep -m 1 '^SF:' coverage/lcov.info": 'SF:src/Cart.tsx',
   'test -s coverage/lcov.info': '',
   'visudo -cf /etc/sudoers.d/deployer': '/etc/sudoers.d/deployer: parsed OK',

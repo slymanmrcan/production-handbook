@@ -28,13 +28,15 @@
 
 ### Yöntem 1: Host Üzerinde Pinlenmiş Git Tag ile (Önerilen)
 
+**Dene** terminalinde bu yöntemi izleyin. Örnek `ops` hesabı `adm` grubunda. Araç dizini yalnızca root tarafından yazılabilir. Gerçek depo indirilmez, betik çalıştırılmaz ve Docker soketine bağlanılmaz. Örnek puan ile uyarı yalnız rapor okuma alıştırması içindir.
+
 Resmi depodan belirli bir sürüm etiketini (`v1.6.1`) çekip salt okunur şekilde çalıştırın:
 
 ```bash
 sudo apt-get update
 sudo apt-get install -y git
 
-sudo install -d -m 750 /opt/security-tools
+sudo install -d -o root -g adm -m 0750 /opt/security-tools
 sudo git clone --depth 1 --branch v1.6.1 \
   https://github.com/docker/docker-bench-security.git \
   /opt/security-tools/docker-bench-security
@@ -127,7 +129,7 @@ cd /opt/security-tools/docker-bench-security
 
 ```bash
 # 1. Araç pinlenmiş tag üzerinde mi?
-git -C /opt/security-tools/docker-bench-security describe --tags --exact-match
+sudo git -C /opt/security-tools/docker-bench-security describe --tags --exact-match
 
 # 2. daemon.json geçerli JSON mu?
 sudo jq . /etc/docker/daemon.json > /dev/null && echo "OK: daemon.json valid"
@@ -146,7 +148,7 @@ Beklenen sonuç:
 - `describe --tags` çıktısı pinlenmiş sürümü (`v1.6.1`) döner
 - `jq` hatasız geçer
 - Rapor dosyası (`.log` ve `.log.json`) `/var/log/docker-bench/` altında oluşur
-- `Section 2` (`icc`, `no-new-privileges`, `live-restore`, `userland-proxy`) ve `Section 5` (non-root, `cap_drop`, `read_only`, `pids_limit`) kontrolleri `PASS` verir
+- `Section 2` ve `Section 5` için her `WARN` kaydını inceleyin. **Dene** içinde `verify.log` dosyasında örnek kaynak sınırı uyarısını bulun. Raporun üretilmesi tüm kontrollerin geçtiği anlamına gelmez.
 
 ## Handbook İlişkisi
 

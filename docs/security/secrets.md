@@ -10,20 +10,24 @@ Uygulamalarınızın içinde veritabanı şifresi, API anahtarı veya Secret Key
 
 ### Nasıl Yapılır?
 
+:::caution[Dene için yalnızca örnek değerler kullanın]
+Tarayıcıya gerçek parola, anahtar veya token girmeyin. Sanal `.env` dosyasında yalnızca örnek dosya yolu bulunur. Gerçek Git deposuna, ortam değişkenlerinize ve parolalarınıza erişilmez.
+:::
+
 1.  Proje dizininde `.env` dosyasını oluşturun:
 
     ```bash
     nano .env
     ```
 
-2.  İçine hassas verilerinizi yazın:
+2.  Uygulama dosya tabanlı secret destekliyorsa yalnızca yolları belirtin:
 
     ```properties
     DB_HOST=localhost
-    DB_USER=admin
-    DB_PASSWORD=cok_gizli_sifre_burada
-    JWT_SECRET=ozel_uretilen_hash_degeri
-    API_KEY=x8s7ad7sa8d7s8d7a8s
+    DB_USER=app
+    DB_PASSWORD_FILE=/run/secrets/db_password
+    JWT_SECRET_FILE=/run/secrets/jwt_secret
+    API_KEY_FILE=/run/secrets/api_key
     ```
 
 ### Güvenli Hale Getirme (Çok Önemli!) 🛡️
@@ -36,6 +40,7 @@ chmod 600 .env
 
 # Sahipliğini garantiye al
 sudo chown $USER:$USER .env
+stat -c '%a %U:%G %n' .env
 ```
 
 ### Git'ten Uzak Tutma 🚫
@@ -80,9 +85,8 @@ Bu yöntemde şifreler konteynerin içine `/run/secrets/db_password` dosyası ol
 ### OpenSSL ile (Önerilen)
 
 ```bash
-# 32 karakterlik base64 şifre (JWT Secret için ideal)
+# 32 rastgele baytı Base64 olarak kodla
 openssl rand -base64 32
-# Çıktı: K7xP9mN2vQ8wR4tY6uI0oL3jH5gF1dS7aZ9xC2bV4nM=
 ```
 
 ### Çoklu Üretim
@@ -120,7 +124,7 @@ Gerçek şifrelerin olmadığı bir şablon dosyası oluşturun ve Git'e gönder
 ```bash
 # .env.example (Git'e eklenir - İÇİ BOŞ OLSUN!)
 DB_HOST=localhost
-DB_USER=root
+DB_USER=app
 DB_PASSWORD=
 JWT_SECRET=
 API_KEY=
@@ -129,8 +133,9 @@ API_KEY=
 Kullanım:
 
 ```bash
-cp .env.example .env
-nano .env  # Kendi şifrelerini yazar
+umask 077
+cp -n .env.example .env
+nano .env
 ```
 
 ### 🌍 Ortamları Ayırın
@@ -309,7 +314,7 @@ if ! command -v gitleaks >/dev/null 2>&1; then
   exit 1
 fi
 
-gitleaks protect --staged --redact --verbose
+gitleaks git --staged --redact --verbose
 EOF
 
 chmod 755 .git/hooks/pre-commit
@@ -350,6 +355,16 @@ jobs:
 
 #### 3. Geçmiş Commit'leri Tarama (`gitleaks git`)
 
+**Dene** terminalinde geçmiş temizdir. [`--staged`](https://github.com/gitleaks/gitleaks/blob/v8.24.2/cmd/git.go) denetimi ise sanal `settings.example` dosyasındaki eğitim işaretçisini bulur. Gerçek tarayıcı çalışmaz. `nano` içinde yalnız `API_KEY=` kalacak şekilde düzenleyin. İlk iki kontrol aynı uyarıyı vermeli. `git add` sonrasında son denetim temiz dönmeli.
+
+```bash
+gitleaks git --staged --redact
+nano settings.example
+gitleaks git --staged --redact
+git add settings.example
+gitleaks git --staged --redact
+```
+
 Repo tarihçesindeki tüm commit'leri taramak için:
 
 ```bash
@@ -359,6 +374,7 @@ gitleaks git --redact --verbose
 # Raporu JSON olarak kaydet (izin 600)
 umask 077
 gitleaks git --redact --report-format json --report-path /tmp/gitleaks-report.json
+stat -c '%a %U:%G %n' /tmp/gitleaks-report.json
 ```
 
 ### Sonuç Nasıl Okunur
@@ -378,15 +394,15 @@ gitleaks version
 test -x .git/hooks/pre-commit && echo "OK: pre-commit hook executable"
 
 # 3. Staged alan ve tüm geçmiş taraması
-gitleaks protect --staged --redact
+gitleaks git --staged --redact
 gitleaks git --redact
 ```
 
 Beklenen sonuç:
 
 - `gitleaks version` pinlenen sürümü (`8.24.2`) döner
-- `.git/hooks/pre-commit` çalıştırılabilir (`755`)
-- Temiz repoda `gitleaks protect --staged --redact` ve `gitleaks git --redact` `no leaks found` ile `exit 0` döner; bilerek eklenen sahte bir test anahtarında `exit 1` ile commit'i durdurur
+- `.git/hooks/pre-commit` çalıştırılabilir olmalı.
+- Temiz repoda iki denetim de `no leaks found` ile `0` döner. Simülasyonda eğitim işaretçisi varsa staged denetimi `1` döner.
 
 ### Handbook İlişkisi
 

@@ -40,6 +40,7 @@ Aşağıdaki scripti `lock_compilers.sh` olarak kaydedip çalıştırın. Bu scr
 
 ```bash
 #!/bin/bash
+set -Eeuo pipefail
 # compiler_hardening.sh - Daha kapsamlı versiyon
 
 COMPILER_GROUP="compiler"
@@ -62,13 +63,13 @@ BINARIES=(
 )
 
 # Versiyonlu binaryleri (gcc-12 gibi) güvenli bir şekilde ekle
-for bin in /usr/bin/gcc-* /usr/bin/g++-* /usr/bin/clang-* 2>/dev/null; do
+for bin in /usr/bin/gcc-* /usr/bin/g++-* /usr/bin/clang-*; do
     [ -e "$bin" ] && BINARIES+=("$bin")
 done
 
 # 3. Binary'leri Kısıtla
 for bin in "${BINARIES[@]}"; do
-    if [ -e "$bin" ] && [ ! -L "$bin" ]; then
+    if [ -f "$bin" ] && [ ! -L "$bin" ]; then
         sudo chgrp "$COMPILER_GROUP" "$bin"
         sudo chmod 750 "$bin"
         echo "[+] Kısıtlandı: $bin"
@@ -76,10 +77,10 @@ for bin in "${BINARIES[@]}"; do
 done
 
 # 4. Symlink Hedeflerini Kısıtla (Örn: gcc -> gcc-12)
-for bin in /usr/bin/gcc /usr/bin/g++ /usr/bin/cc; do
+for bin in "${BINARIES[@]}"; do
     if [ -L "$bin" ]; then
         target=$(readlink -f "$bin")
-        if [ -e "$target" ]; then
+        if [ -f "$target" ]; then
             sudo chgrp "$COMPILER_GROUP" "$target"
             sudo chmod 750 "$target"
             echo "[+] Symlink hedefi kısıtlandı: $target"
@@ -92,14 +93,17 @@ echo "[!] Manuel kontrol önerisi:"
 echo "    which -a gcc    # Başka PATH'te gcc var mı?"
 echo "    ls /usr/local/bin/gcc* 2>/dev/null"
 echo ""
-echo "✅ İşlem tamamlandı. Artık sadece 'root' ve 'compiler' grubu derleme yapabilir."
+echo "İzinler güncellendi. Yetkili ve yetkisiz hesaplarla doğrulayın."
 ```
 
 ### Scripti Çalıştırma
 
+**Dene** terminalinde `lock_compilers.sh` hazırdır. Yalnızca `gcc` ve `ld` izinlerini modelleyen bu örnek gerçek betik çalıştırmaz. Önce `sudo -u www-data gcc --version` yazın. Kısıtlama sonrası aynı komutu tekrarlayın.
+
 ```bash
 sudo chmod +x lock_compilers.sh
 sudo ./lock_compilers.sh
+stat -c '%a %U:%G %n' /usr/bin/gcc /usr/bin/ld
 ```
 
 ### Yetkili Kullanıcı Ekleme
@@ -109,6 +113,8 @@ Eğer bir kullanıcının (veya CI/CD agent'ın) derleme yapması gerekirse:
 ```bash
 sudo usermod -aG compiler $USER
 # Değişikliğin aktif olması için logout/login yapın
+id -nG
+gcc --version
 ```
 
 ---
@@ -118,30 +124,21 @@ sudo usermod -aG compiler $USER
 Normal bir kullanıcı (gruba dahil olmayan) ile deneyelim:
 
 ```bash
-# root olmayan, gruba eklenmemiş bir kullanıcıya geç (örn: nobody)
-su -s /bin/bash nobody
-
-# Çalıştırmayı dene
-gcc --version
+# Örnekte www-data compiler grubuna dahil değil.
+sudo -u www-data gcc --version
 # Beklenen Hata: "Permission denied" veya "Erişim engellendi"
 
 # Linker dene
-ld --version
+sudo -u www-data ld --version
 # Beklenen Hata: "Permission denied"
-
-exit
 ```
 
-**Sonuç:** Saldırgan artık sunucu üzerinde rahatça "make", "gcc" diyemeyecek. Kernel exploit derlemek için kendi makinesinde cross-compile yapıp taşıması gerekecek (bu da size zaman kazandırır).
+Örnek hesap her iki sorguda da `Permission denied` almalı. Paket yükseltmelerinden sonra asıl dosyaların grup ve çalıştırma izinlerini tekrar kontrol edin.
 
 ## 4. Geri Alma (Rollback) 🔄
 
-Eğer bu kısıtlamalar bir soruna yol açarsa, şu komutlarla her şeyi eski haline getirebilirsiniz:
+Geri almadan önce değişiklik kaydındaki asıl dosya yollarını, grup ve izinleri doğrulayın. Geniş joker desenler ilgisiz programları da değiştirebilir. **Dene** terminalinde başlangıç durumuna dönmek için **Sıfırla** düğmesini kullanın. Ardından izinleri kontrol edin.
 
 ```bash
-# Kritik araçların izinlerini düzelt (755 herkese açık)
-sudo chmod 755 /usr/bin/gcc* /usr/bin/g++* /usr/bin/make* /usr/bin/cc* /usr/bin/as* /usr/bin/ld*
-
-# Sahipliği root grubuna geri ver
-sudo chgrp root /usr/bin/gcc* /usr/bin/g++* /usr/bin/make* /usr/bin/cc* /usr/bin/as* /usr/bin/ld*
+stat -c '%a %U:%G %n' /usr/bin/gcc /usr/bin/ld
 ```

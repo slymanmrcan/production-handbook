@@ -16,6 +16,15 @@ Bu bölüm tek bir ürün ya da tek bir ayar seti değil. Amaç, güvenliği bir
 
 ## Operasyon Modeli
 
+**Dene** ile sanal sunucudaki dinleyicileri, güvenlik duvarını ve servis durumlarını karşılaştırın. Örnekte web portları proxy’ye, `4000` ise yalnızca loopback’e aittir. Her rehberin terminali bağımsızdır. Aynı sayfadaki komutlar ve dosya değişiklikleri `Sıfırla` düğmesine kadar paylaşılır.
+
+```bash
+sudo ss -lntup
+sudo ufw status verbose
+systemctl is-active ssh
+systemctl --failed
+```
+
 Güvenliği şu sırayla düşün:
 
 1. Erişim yüzeyini daralt.

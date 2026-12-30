@@ -28,6 +28,8 @@ Bu sayfa world-writable temp alanlarinda kod calistirmayi zorlastirmak icin kull
 
 ## Mevcut Durumu Kontrol Et
 
+**Dene** terminalinde `/tmp` zaten tmpfs olarak bağlı. `nosuid` ve `nodev` etkin, `noexec` henüz yok. `/var/tmp` ayrı bir disk. İlk seçenekte yalnızca mevcut `/tmp` satırını değiştirin.
+
 ```bash
 findmnt /tmp
 findmnt /var/tmp
@@ -42,7 +44,7 @@ Yeterli RAM varsa en basit ve temiz model budur:
 
 ```bash
 sudo cp /etc/fstab /etc/fstab.bak
-sudo editor /etc/fstab
+sudo nano /etc/fstab
 ```
 
 Ornek satir:
@@ -67,7 +69,11 @@ Bu ikinci model, `tmpfs`'e gore daha az RAM tuketir ve bazen uzun temp kullanan 
 
 ## Degisikligi Uygula
 
+[`findmnt --verify`](https://man7.org/linux/man-pages/man8/findmnt.8.html) ile tabloyu kontrol edin. [`mount -a`](https://man7.org/linux/man-pages/man8/mount.8.html) bağlı bir dosya sistemini normalde atlar. Simülasyonda bu noktada eski seçenekleri görmelisiniz.
+
 ```bash
+sudo findmnt --verify
+sudo systemctl daemon-reload
 sudo mount -a
 sudo findmnt /tmp
 ```
@@ -76,6 +82,7 @@ Eger mevcut mount zaten varsa ve sadece option degistirdinse:
 
 ```bash
 sudo mount -o remount /tmp
+findmnt -no OPTIONS /tmp
 ```
 
 ## Riskler ve Tuzaklar
@@ -104,8 +111,13 @@ Eger fstab degisikligi yaptiysan ve sistem bozulduysa, console uzerinden `/etc/f
 
 ```bash
 sudo cp /etc/fstab.bak /etc/fstab
+sudo findmnt --verify
+sudo systemctl daemon-reload
 sudo mount -a
+findmnt -no OPTIONS /tmp
 ```
+
+Yedeği geri yüklemek etkin bağlantı seçeneklerini kendiliğinden değiştirmez. **Dene** yalnızca güvenli seçeneklerin uygulanmasını modeller. İlk duruma dönmek için **Sıfırla** düğmesini kullanın.
 
 ## Verification Matrix
 

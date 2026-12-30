@@ -104,15 +104,17 @@ Sunucularda (genelde) bulunmayan donanımlar için servisler.
 
 ## Özet: Temizlik Komutu
 
-Eğer yukarıdaki tablodan emin olduysanız, en yaygın gereksizleri temizlemek için:
+**Dene** terminalinde bu altı servis çalışır ve açılışta etkindir. Önce `systemctl status cups` ile kontrol edin. Durdurma sonrasında `inactive`, devre dışı bıraktıktan sonra `disabled` beklenir. İki sonuç da sıfırdan farklı çıkış kodu verebilir. Gerçek makinede önce bağımlılıkları doğrulayın.
 
 ```bash
 # Servisleri durdur
 sudo systemctl stop cups cups-browsed bluetooth ModemManager udisks2 rpcbind
+systemctl is-enabled cups
 
 # Başlangıçta çalışmasınlar
 sudo systemctl disable cups cups-browsed bluetooth ModemManager udisks2 rpcbind
 
 # Durum kontrolü
 systemctl status cups
+systemctl is-enabled cups
 ```

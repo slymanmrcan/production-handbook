@@ -6,6 +6,11 @@ import { sysctlSession } from './ubuntu-sysctl.ts';
 import { wgUnit, wireguardSession } from './ubuntu-wireguard.ts';
 import { trivySession, trivyVersion } from './ubuntu-trivy.ts';
 import { bouncer, crowdsecSession, falcoSession, falcoUnit } from './ubuntu-monitoring.ts';
+import { auditTools, scapPackages } from './ubuntu-audits.ts';
+import { compilerTools, limitsSession, tempMount } from './ubuntu-host.ts';
+import { bastionSession, sshguardSession } from './ubuntu-access.ts';
+import { benchSession, secretsSession } from './ubuntu-reports.ts';
+import { cowrieSession, wazuhSession } from './ubuntu-events.ts';
 import { createLab } from './lab.ts';
 import { fail, type Output } from './labs/common.ts';
 import { readings } from './ubuntu-outputs.ts';
@@ -15,7 +20,7 @@ const nginxTest = 'nginx: the configuration file /etc/nginx/nginx.conf syntax is
 const installable = new Set([
   'nginx', 'ufw', 'curl', 'wget', 'git', 'ca-certificates', 'gnupg', 'chrony', 'needrestart', 'tree', 'jq', 'sysstat',
   'fail2ban', 'unattended-upgrades', 'apt-listchanges', 'lynis', 'aide', 'libpam-google-authenticator', 'apt-transport-https',
-  ...dockerPackages, 'certbot', 'trivy', 'crowdsec', bouncer + '-nftables', 'falco',
+  ...dockerPackages, ...scapPackages, 'certbot', 'trivy', 'crowdsec', bouncer + '-nftables', 'falco',
   'docker.io','docker-compose','docker-compose-v2','docker-doc','podman-docker','containerd','runc',
   'snapd','btop','dialog','vim','nano','unzip','zip','ncdu','tmux','screen','at','cpulimit','rkhunter','restic',
   'prometheus-node-exporter','sshguard','clamav','clamav-freshclam','update-notifier-common','testssl.sh',
@@ -61,10 +66,15 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   }
   if (guide === 'how-to/file-permissions') running.delete('app');
   const gateway = guide === 'security/docker-gateway';
-  if (gateway) {
+  const cowrie = guide === 'security/cowrie-analysis' || guide === 'security/tarpit';
+  if (gateway || cowrie || guide === 'security/bastion') {
     running.delete('app');
     running.delete('nginx');
     packages.delete('nginx');
+  }
+  if (guide === 'security/bastion') {
+    running.delete('docker');
+    for (const pkg of dockerPackages) packages.delete(pkg);
   }
   if (guide === 'security/apparmor') {
     packages.add('apparmor');
@@ -74,7 +84,12 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     packages.add('falco');
     running.add(falcoUnit);
   }
-  if (guide === 'security/services') {
+  if (guide === 'security/advanced-tools' || guide === 'security/wazuh') running.add('wazuh-agent');
+  if (guide === 'security/resource-limits') running.add('myapp');
+  if (guide === 'security/monitoring') running.add('alertmanager');
+  if (guide === 'security/advanced-tools' || guide === 'security/resource-limits') packages.add('lynis');
+  if (guide === 'security/compliance' || guide === 'security/tmp-hardening') packages.add('ripgrep');
+  if (guide === 'security/services' || guide === 'security/service-glossary') {
     for (const name of ['cups','cups.socket','cups-browsed','bluetooth','ModemManager','udisks2','snapd.socket','rpcbind','rpcbind.socket','postfix'])
       running.add(name);
   }
@@ -84,6 +99,8 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   const events = new Map<string,string[]>();
   const sudoLog: string[] = [];
   for (const unit of running) record(unit, 'Started');
+  if (guide === 'security/monitoring')
+    events.get('ssh')!.push('Jan 12 09:14:06 web-01 sshd[1204]: Accepted publickey for ops from 203.0.113.10 port 50814 ssh2');
   const variables = new Map<string,string>();
   const docker = dockerSession(guide, lab.files, fs, packages, running, variables);
   const localeFile = '/etc/default/locale';
@@ -98,6 +115,17 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   const trivy = guide === 'security/trivy' ? trivySession(lab.files,fs,packages) : undefined;
   const crowdsec = guide === 'security/crowdsec' ? crowdsecSession(lab.files,fs,packages,running) : undefined;
   const falco = guide === 'security/falco' ? falcoSession(lab.files,fs,packages,running,events.get(falcoUnit)!) : undefined;
+  const tools = ['security/fim','security/malware','security/compliance','security/lynis','security/advanced-tools','security/resource-limits']
+    .includes(guide) ? auditTools(guide,lab.files,fs,packages) : undefined;
+  const temp = guide === 'security/tmp-hardening' ? tempMount(lab.files,fs,packages) : undefined;
+  const compiler = guide === 'security/compilers' ? compilerTools(lab.files,fs) : undefined;
+  const limits = guide === 'security/resource-limits' ? limitsSession(lab.files,fs,packages,running) : undefined;
+  const bastion = guide === 'security/bastion' ? bastionSession(lab.files,fs) : undefined;
+  const sshguard = guide === 'security/sshguard' ? sshguardSession(lab.files,fs,packages,running) : undefined;
+  const secrets = guide === 'security/secrets' ? secretsSession(lab.files,fs,packages) : undefined;
+  const bench = guide === 'security/docker-bench' ? benchSession(lab.files,fs,packages,running) : undefined;
+  const honeypot = cowrie ? cowrieSession(lab.files,fs,packages,variables) : undefined;
+  const wazuh = guide === 'security/wazuh' ? wazuhSession(lab.files,fs,packages,running) : undefined;
   let lastExit = 0;
   const locales = new Set(['C.UTF-8']);
   const worker = guide === 'runbooks/cpu-spike';
@@ -111,6 +139,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   const shortcuts = new Map([['ll', 'ls -lah']]);
 
   function expand(command: string) {
+    if (guide === 'security/fim') return command.replace('aide.db.$(date +%F)','aide.db.2026-01-12');
     if (guide === 'security/docker' && /^(?:sudo )?docker inspect <container> /.test(command))
       return command.replace('<container>', 'report-worker');
     if (sysctl) return command.replaceAll('~/sysctl-backup-$(date +%Y%m%d).conf','~/sysctl-backup-20260112.conf');
@@ -141,7 +170,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
 
   function guideAction(raw: string, cmd: string): Action | undefined {
     if (raw === 'clear') return () => ({ text: '', clear: true });
-    if (trivy && raw === 'echo $?') return () => String(lastExit);
+    if (guide.startsWith('security/') && raw === 'echo $?') return () => String(lastExit);
     if (vpn && cmd === 'echo "OK: sshd config valid"') return () => 'OK: sshd config valid';
     if (guide === 'security/docker' || gateway) {
       const format = raw.match(gateway ? /^(NET_FMT|PORT_FMT)='([^']+)'$/ : /^(BEFORE_FMT|AFTER_FMT)='([^']+)'$/);
@@ -393,6 +422,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       [['127.0.0.53', 53, 'systemd-resolve', 651], ['0.0.0.0', sshPort, 'sshd', 863],
         ...(running.has('nginx') ? [['0.0.0.0', 80, 'nginx', 1138], ['0.0.0.0', 443, 'nginx', 1138]] : []),
         ...(gateway && docker.serving('proxy') ? [['0.0.0.0', 80, 'docker-proxy', 1471], ['0.0.0.0', 443, 'docker-proxy', 1472]] : []),
+        ...(cowrie && docker.serving('cowrie') ? [['127.0.0.1', 2223, 'docker-proxy', 1473]] : []),
         ...(appOnline() ? [['127.0.0.1', guide === 'how-to/systemd-service' ? 8080 : 4000, 'portal', 3342]] : [])].map(([addr, port, name, pid]) =>
           'tcp   LISTEN 0      511    ' + (addr + ':' + port).padEnd(18) + ' 0.0.0.0:*' +
           (raw.startsWith('sudo ') && cmd.includes('p') ? '       users:(("' + name + '",pid=' + pid + ',fd=6))' : '')).join('\n') +
@@ -400,7 +430,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   }
 
   function serviceAction(raw: string, cmd: string): Action | undefined {
-    if (guide === 'security/services') {
+    if (guide === 'security/services' || guide === 'security/service-glossary') {
       if (cmd === 'snap list') return () => {
         if (!packages.has('snapd')) return fail('snap: command not found');
         if (!running.has('snapd') && !running.has('snapd.socket')) return fail('error: cannot communicate with server: dial unix /run/snapd.socket: connect: no such file or directory');
@@ -425,6 +455,13 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     if (cmd === 'sshd -t') return () => {
       const source = lab.files.get('/etc/ssh/sshd_config');
       if (!source) return fail('/etc/ssh/sshd_config: No such file or directory');
+      if (bastion) {
+        if (fs.actor(raw) !== 'root') return fail('Permission denied');
+        const error = bastion.check();
+        if (error) return error;
+        sshChecked = source;
+        return '';
+      }
       if (vpn && source !== 'Port 2222\nPermitRootLogin no\nPasswordAuthentication no\n')
         return fail('Bu VPN örneğinde hazır SSH ayarlarını ve 2222 portunu koru.');
       for (const line of source.split('\n').map(s => s.split('#')[0].trim()).filter(Boolean)) {
@@ -436,6 +473,8 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     };
     if (cmd === 'systemctl daemon-reload') return () => {
       if (fs.actor(raw) !== 'root' && !fs.member(fs.actor(raw),'sudo')) return fail('Failed to reload daemon: Access denied');
+      const error = limits?.reload();
+      if (error) return error;
       record('systemd', 'Reloaded unit configuration for');
       return '';
     };
@@ -545,6 +584,18 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
         return fail('Önce sudo sshd -t ile yapılandırmayı denetle.');
     }
     if (unit === 'ssh' && sshChecked) sshPort = Number(sshChecked.match(/^\s*Port\s+(\d+)/im)?.[1] ?? 22);
+    if (unit === 'myapp' && limits) {
+      const error = limits.apply();
+      if (error) return error;
+    }
+    if (unit === 'sshguard' && sshguard) {
+      const error = sshguard.check();
+      if (error) return error;
+    }
+    if (unit === 'wazuh-agent' && wazuh) {
+      const error = wazuh.apply();
+      if (error) return error;
+    }
     if (unit === 'crowdsec' && crowdsec) {
       const error = crowdsec.apply();
       if (error) return error;
@@ -577,6 +628,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
 
   function packageAction(raw: string, cmd: string): Action | undefined {
     const available = (name: string) => name === 'trivy' ? trivy?.available() :
+      scapPackages.includes(name) ? guide === 'security/compliance' :
       name === 'falco' ? !!falco : name === 'crowdsec' || name === bouncer + '-nftables' ? !!crowdsec :
       dockerPackages.includes(name) ? docker.available() : installable.has(name);
     if (cmd === 'for pkg in docker.io docker-doc docker-compose podman-docker containerd runc; do sudo apt-get remove $pkg; done')
@@ -661,6 +713,8 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
         const unit = servicePackages.get(name);
         if (install) {
           packages.add(name);
+          tools?.installed(name);
+          if (name === 'sshguard') sshguard?.install();
           lines.push('Selecting previously unselected package ' + name + '.', 'Unpacking ' + name + ' ...', 'Setting up ' + name + ' ...');
           if (name === 'unattended-upgrades') {
             fs.fixture('/etc/apt/apt.conf.d/50unattended-upgrades', '// Unattended upgrades\n');
@@ -678,6 +732,8 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
             enabled.add(unit);
             const result = operate(unit,'start',false);
             if (typeof result !== 'string') return result;
+            if (unit === 'clamav-freshclam' && guide === 'security/malware')
+              events.get(unit)!.push('Jan 12 09:14:09 web-01 freshclam: daily.cvd database is up-to-date (lab)');
           }
         } else {
           packages.delete(name);
@@ -746,7 +802,10 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       const active = cmd.includes(':4000') ? appOnline() : running.has(cmd.includes(':8080') ? 'app' : 'nginx');
       return active ? readings[cmd] ?? '{"ready":true}' : fail('curl: (7) Failed to connect to 127.0.0.1: Connection refused');
     };
-    const match = vpn?.action(raw,cmd) ?? trivy?.action(raw,cmd) ?? crowdsec?.action(raw,cmd) ?? falco?.action(raw,cmd) ??
+    const match = honeypot?.(raw,cmd) ?? wazuh?.action(raw,cmd) ?? secrets?.(raw,cmd) ?? bench?.(raw,cmd) ??
+      bastion?.action(raw,cmd) ?? sshguard?.action(raw,cmd) ??
+      temp?.(raw,cmd) ?? compiler?.(raw,cmd) ?? limits?.action(raw,cmd) ?? tools?.action(raw,cmd) ??
+      vpn?.action(raw,cmd) ?? trivy?.action(raw,cmd) ?? crowdsec?.action(raw,cmd) ?? falco?.action(raw,cmd) ??
       sysctl?.(raw,cmd) ?? totp?.action(raw,cmd) ?? armor?.(raw,cmd) ?? audit?.action(raw,cmd) ??
       guideAction(raw,cmd) ??
       performanceAction(cmd) ??
@@ -774,7 +833,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     command = expand(command);
     // Security checks and the following reload must share the inline service state.
     const check = guide === 'security/ssh' || guide === 'security/fail2ban' || guide === 'security/2fa' ||
-      (crowdsec && command.startsWith('sudo crowdsec '));
+      (crowdsec && command.startsWith('sudo crowdsec ')) || bastion || (wazuh && command.startsWith('sudo /var/ossec/'));
     const single = check && command.includes(' && ') ? undefined : action(command);
     if (single) return [single];
     const parts = command.split(/\s+&&\s+/);

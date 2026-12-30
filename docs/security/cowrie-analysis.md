@@ -4,6 +4,8 @@ Cowrie'yi üretim ağı ve kimlik bilgilerinden ayrılmış bir laboratuvar sunu
 
 ## 1. Servis ve Log Durumu
 
+**Dene** terminali üç ayıklanmış [Cowrie olayını](https://docs.cowrie.org/en/latest/OUTPUT.html) ve önceden oluşturulmuş özel raporu içerir. `lab-017` oturumunu sorgulayın. Gerçek kullanıcı bilgileri işlenmez ve dış bağlantı kurulmaz.
+
 ```bash
 cd /mnt/block/cowrie
 docker compose ps
@@ -16,10 +18,7 @@ JSON olayları dışarıdan gelen kullanıcı girdileri içerebilir. Analiz ve r
 ```bash
 log_file=/mnt/block/cowrie/var/log/cowrie/cowrie.json
 
-tail -n 100 "$log_file" | jq -c '
-  select(.eventid == "cowrie.login.success" or .eventid == "cowrie.login.failed")
-  | {timestamp, eventid, src_ip, username, session}
-'
+tail -n 100 "$log_file" | jq -c 'select(.eventid == "cowrie.login.success" or .eventid == "cowrie.login.failed") | {timestamp, eventid, src_ip, username, session}'
 ```
 
 Sorgu, aktif log dosyasının son 100 satırını kapsar. Belirli bir zaman aralığı için rotasyondaki dosyaları da hesaba katın. İndirilen dosyaları karantinada tutun ve incelemeyi ayrılmış analiz ortamında yürütün.
@@ -30,16 +29,17 @@ Olay tiplerinin dağılımı ve belirli bir oturumun zaman çizelgesi için JSON
 log_file=/mnt/block/cowrie/var/log/cowrie/cowrie.json
 
 jq -r '.eventid // empty' "$log_file" | sort | uniq -c | sort -rn
-jq -c --arg session 'ORNEK_OTURUM' '
-  select(.session == $session) | {timestamp, eventid, src_ip}
-' "$log_file"
+jq -c --arg session 'lab-017' 'select(.session == $session) | {timestamp, eventid, src_ip}' "$log_file"
 ```
 
 ## 2. Yerel HTML Raporu
 
+Simülasyonda betiği atlayın. Son bölümde hazır raporun sahibini ve `600` iznini kontrol edin.
+
 Operatör hesabıyla çalıştırın. Rapor, logdaki son 50 olayın zamanını, türünü ve kaynak adresini gösterir. Dinamik alanlar HTML bağlamına uygun biçimde kodlanır. Çıktıyı özel operatör dizininde tutun ve yetkili erişimle açın.
 
 ```bash
+#!/usr/bin/env bash
 (
     set -Eeuo pipefail
     umask 077
@@ -81,7 +81,7 @@ Container'ın kullanıcı ve grup kimliğini, host'taki volume sahipliği ve izi
 
 ```bash
 docker compose ps
-stat "$HOME/.local/state/cowrie/report.html"
+stat ~/.local/state/cowrie/report.html
 ```
 
 Cowrie'nin çalıştığını, yeni olayın loga yazıldığını ve raporun yalnızca operatör tarafından okunabildiğini doğrulayın. Raporda zaman, olay türü ve kaynak IP alanları görünmelidir. [OWASP HTML çıktı kodlama kuralları](https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html)

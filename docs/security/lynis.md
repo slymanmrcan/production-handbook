@@ -32,6 +32,8 @@ sudo apt install -y lynis
 
 ## Çalıştırma
 
+**Dene** terminalinde ilk [Lynis denetimini](https://cisofy.com/documentation/lynis/) çalıştırın. `sudo cat /var/log/lynis.log` ile öneriyi okuyun. Yalnızca simülasyonda `sudo apt install clamav` yazıp denetimi tekrarlayın. Örnek puan değişir. Puan gerçek bir makineyi ölçmez.
+
 En temiz başlangıç komutu:
 
 ```bash
@@ -94,8 +96,8 @@ SSH banner'ı gereksiz bilgi sızdırıyor olabilir.
 
 ```bash
 sudo lynis audit system -Q
-test -f /var/log/lynis.log
-grep -E 'Hardening index|warnings|suggestions' /var/log/lynis.log >/dev/null
+sudo test -f /var/log/lynis.log
+sudo grep -E 'Hardening index|warnings|suggestions' /var/log/lynis.log >/dev/null
 ```
 
 Beklenen sonuç:

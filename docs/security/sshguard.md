@@ -38,6 +38,8 @@ SSHGuard tek basina "güvenlik" saglamaz; sadece tekrar eden kume davranisi goru
 
 ## Kurulum
 
+**Dene** içinde yönetim adresi `203.0.113.10` ve SSH portu `22`. Kurulumdan önce ve sonra `systemctl is-active sshguard` çıktısını karşılaştırın. Örnekte paket hazır bir nftables yardımcısı ve tek adresli istisna dosyasıyla gelir. Gerçek makinede önce paket içeriğini ve mevcut ayarları okuyun.
+
 ```bash
 sudo apt update
 sudo apt install -y sshguard
@@ -48,7 +50,7 @@ Servis ve config yerini hostta dogrula:
 ```bash
 systemctl cat sshguard
 ls /etc/sshguard 2>/dev/null
-ls /usr/lib/*/ssh_guard 2>/dev/null
+dpkg -L sshguard | grep sshg-fw
 ```
 
 ## Yapilandirma
@@ -57,9 +59,9 @@ Ubuntu/Debian build'lerinde config genellikle `/etc/sshguard/sshguard.conf` alti
 
 Ornek:
 
-```bash
+```ini
 # /etc/sshguard/sshguard.conf
-BACKEND="/usr/lib/x86_64-linux-gnu/ssh_guard/sshg-fw-ufw"
+BACKEND="/usr/lib/x86_64-linux-gnu/ssh_guard/sshg-fw-nft-sets"
 THRESHOLD=30
 BLOCK_TIME=600
 WHITELIST_FILE="/etc/sshguard/whitelist"
@@ -68,15 +70,12 @@ WHITELIST_FILE="/etc/sshguard/whitelist"
 Whitelist dosyasi:
 
 ```text
-127.0.0.0/8
-10.0.0.0/8
-192.168.1.0/24
-203.0.113.15
+203.0.113.10
 ```
 
 Notlar:
 
-- Backend yolu UFW yerine nftables olabilir; helper'in varligini kontrol etmeden service'i acma.
+- Örnekteki yolu `dpkg -L` çıktısıyla karşılaştırın. Dağıtımın sağladığı günlük kaynağını ve diğer gerekli ayarları koruyun.
 - `BLOCK_TIME`'i test ortaminda kisa, production'da daha uzun sec.
 - Whitelist'i mutlaka management subnet'e gore doldur.
 
@@ -84,17 +83,19 @@ Notlar:
 
 ```bash
 sudo install -d -m 0755 /etc/sshguard
-sudo editor /etc/sshguard/sshguard.conf
-sudo editor /etc/sshguard/whitelist
+sudo nano /etc/sshguard/sshguard.conf
+sudo nano /etc/sshguard/whitelist
+sudo grep -Fx 203.0.113.10 /etc/sshguard/whitelist
 sudo systemctl enable --now sshguard
 sudo systemctl restart sshguard
 ```
 
-Firewall tarafinda management erisimi zaten acik olmalidir:
+Örnekte yönetim erişimi UFW üzerinde önceden tanımlı. UFW listesini ve SSHGuard’ın nftables tablolarını ayrı kontrol edin. Tabloların görünmesi tek başına engelleme kanıtı değildir.
 
 ```bash
-sudo ufw allow from <mgmt-subnet> to any port 22 proto tcp
+systemctl is-active sshguard
 sudo ufw status numbered
+sudo nft list tables | grep sshguard
 ```
 
 ## Riskler ve Tuzaklar
@@ -112,12 +113,11 @@ Olay aninda en kolay geri donus:
 sudo systemctl stop sshguard
 ```
 
-Eger ban firewall kurallari ile kaldiysa:
+**Dene** terminalinde durdurma sonrası tablo sorgusu eşleşme bulmaz. Servisi yeniden başlatıp aynı sorguyu tekrarlayın. Gerçek bir olayda yalnızca onaylanan geçici kuralı ilgili güvenlik duvarından kaldırın. UFW kullanıyorsanız güncel kural numarasını tekrar okuyun.
 
 ```bash
-sudo ufw status numbered
-sudo ufw delete <kural-numarasi>
-sudo ufw reload
+sudo systemctl start sshguard
+sudo nft list tables | grep sshguard
 ```
 
 `ufw` yerine `nftables` kullaniyorsan ilgili temporary deny kurallarini sil ve firewall'u reload et. Console erişimi olmadan production'da deneme yapma.

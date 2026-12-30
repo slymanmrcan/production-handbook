@@ -65,17 +65,21 @@ services:
 export function dockerSession(guide: string, files: Map<string,string>, fs: ReturnType<typeof linuxFiles>,
   packages: Set<string>, running: Set<string>, variables: Map<string,string>) {
   // Only a newly created container takes a snapshot of the validated Compose settings.
-  let worker = guide === 'security/docker' ? { pids: 200, published: false } : undefined;
+  let worker = ['security/docker','security/resource-limits'].includes(guide) ?
+    { pids: guide === 'security/docker' ? 200 : 100, published: false } : undefined;
   const shop = guide === 'security/docker-gateway';
   const maintenance = guide === 'security/falco';
-  const main = worker ? 'worker' : shop || guide === 'how-to/docker' ? 'api' : 'web';
-  const services = shop ? ['postgres','api','proxy'] : worker || maintenance ? [main] : ['db',main];
-  const network = worker ? 'worker_default' : 'orders_default';
+  const cowrie = guide === 'security/cowrie-analysis' || guide === 'security/tarpit';
+  const main = cowrie ? 'cowrie' : worker ? 'worker' : shop || guide === 'how-to/docker' ? 'api' : 'web';
+  const services = shop ? ['postgres','api','proxy'] : worker || maintenance || cowrie ? [main] : ['db',main];
+  const network = cowrie ? 'cowrie_default' : worker ? 'worker_default' : 'orders_default';
   const projectNetworks = shop ? ['shop_frontend','shop_backend'] : [network];
   const member = (service: string, net: string) => shop ?
     (net === 'shop_frontend' && service !== 'postgres') || (net === 'shop_backend' && service !== 'proxy') : net === network;
-  const project = fs.cwd() + '/compose.yaml';
-  const initial = shop ? shopCompose() : worker ? workerCompose(worker) : maintenance ?
+  const project = (cowrie ? '/mnt/block/cowrie' : fs.cwd()) + '/compose.yaml';
+  const initial = cowrie ? stringify({name:'cowrie',services:{cowrie:{...trainingService('cowrie-lab:1.0'),
+    ports:['127.0.0.1:2223:2222'],volumes:['./var:/app/var']}}}) :
+    shop ? shopCompose() : worker ? workerCompose(worker) : maintenance ?
     stringify({services:{web:{...trainingService('orders-web:1.4'),container_name:'web-maint-1',ports:['127.0.0.1:4000:8080']}}}) :
     'services:\n  ' + main + ':\n    image: orders-' + main + ':1.4\n' +
     '    ports: ["127.0.0.1:4000:8080"]\n    depends_on: [db]\n' +
@@ -89,9 +93,9 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
   const stores = new Map([[root,storage()]]);
   let { containers, images, networks, volumes } = stores.get(root)!;
   let indexed = '';
-  const nameOf = (service: string) => worker ? 'report-worker' : maintenance && service === 'web' ? 'web-maint-1' :
+  const nameOf = (service: string) => cowrie ? 'cowrie-cowrie-1' : worker ? 'report-worker' : maintenance && service === 'web' ? 'web-maint-1' :
     (shop ? 'shop-' : 'orders-') + service + '-1';
-  const imageOf = (service: string) => shop ? shopImages[service as keyof typeof shopImages] :
+  const imageOf = (service: string) => cowrie ? 'cowrie-lab:1.0' : shop ? shopImages[service as keyof typeof shopImages] :
     worker ? workerImage : service === 'db' ? 'postgres:16' : 'orders-' + main + ':1.4';
   function ports(service: string, c: Container) {
     if (shop) {
@@ -100,14 +104,14 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
       return {port:'',address:'',bindings,display:edge ? '0.0.0.0:80->8080/tcp, 0.0.0.0:443->8443/tcp' :
         service === 'api' ? '8080/tcp' : '5432/tcp'};
     }
-    const port = c.worker ? '9105/tcp' : service === 'db' ? '5432/tcp' : '8080/tcp';
-    const hostPort = c.worker ? (c.worker.published ? '9105' : '') : service === 'db' ? '' : '4000';
+    const port = cowrie ? '2222/tcp' : c.worker ? '9105/tcp' : service === 'db' ? '5432/tcp' : '8080/tcp';
+    const hostPort = cowrie ? '2223' : c.worker ? (c.worker.published ? '9105' : '') : service === 'db' ? '' : '4000';
     const address = hostPort ? '127.0.0.1:' + hostPort : '';
     return { port, address, display: address ? address + '->' + port : port,
       bindings: hostPort ? { [port]: [{HostIp:'127.0.0.1',HostPort:hostPort}] } : {} };
   }
   const status = (c: Container) => c.running ? 'Up 1 minute (healthy)' : 'Exited (0)';
-  const log = (service: string) => worker ? 'Report worker ready on port 9105' :
+  const log = (service: string) => cowrie ? 'Cowrie lab ready on port 2222' : worker ? 'Report worker ready on port 9105' :
     service === 'db' || service === 'postgres' ? 'database system is ready to accept connections' : 'Listening on http://0.0.0.0:8080';
   function create(service: string) {
     for (const net of projectNetworks) if (member(service,net)) networks.add(net);
@@ -115,7 +119,7 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
     const image = imageOf(service);
     images.add(image);
     containers.set(service, { id: (nextId++).toString(16).padStart(12,'0'), running:true, image, logs:[log(service)],
-      options: worker || shop || maintenance ? workerLogs : options, worker });
+      options: worker || shop || maintenance || cowrie ? workerLogs : options, worker });
   }
   function config() {
     try {
@@ -200,7 +204,7 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
           return 'Simülasyon · Yalnız pids_limit ve 9105 eşlemesini değiştir. Portu sadece 127.0.0.1 üzerinde yayımla.';
         worker = next;
       } else if (!sameConfig(model, parseDocument(initial).toJS()))
-        return 'Simülasyon yalnız ' + (shop ? 'shop' : 'orders') + ' projesinin örnek servislerini destekliyor.';
+        return 'Simülasyon yalnız ' + (shop ? 'shop' : cowrie ? 'cowrie' : 'orders') + ' projesinin örnek servislerini destekliyor.';
       return '';
     } catch { return 'yaml: invalid compose.yaml'; }
   }
@@ -211,8 +215,12 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
   function compose(cmd: string): Action | undefined {
     const args = cmd.slice('docker compose '.length);
     if (['config','config --quiet','config -q','config --services'].includes(args))
-      return () => args === 'config' ? (worker || shop ? '' : 'name: orders\n') + files.get(project) :
+      return () => args === 'config' ? (worker || shop || cowrie ? '' : 'name: orders\n') + files.get(project) :
         args.endsWith('--services') ? [...services].reverse().join('\n') : '';
+    if (cowrie && ['exec -T cowrie id','port cowrie 2222'].includes(args)) return () => {
+      if (!containers.get('cowrie')?.running) return fail('service "cowrie" is not running');
+      return args.startsWith('exec') ? 'uid=1001(cowrie) gid=1001(cowrie)' : '127.0.0.1:2223';
+    };
     if (shop && args === 'port postgres 5432') return () => containers.get('postgres')?.running ?
       fail('no public port 5432/tcp published for shop-postgres-1') : fail('service "postgres" is not running');
     const lookup = shop && args.match(/^exec (proxy|api) getent hosts (api|postgres)$/);
