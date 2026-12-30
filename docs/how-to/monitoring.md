@@ -13,6 +13,8 @@ Bu sayfa su katmanlari kapsar:
 
 Detayli stack kurulum icin: [Monitoring Stack](monitoring-stack.md)
 
+Tek sunucuda olağan kaynak tüketiminden sapmaları incelemek için [Netdata ile anomali tespiti](netdata.md) rehberini kullanın.
+
 ## Ne Zaman Kullanilir
 
 - yeni server teslim alindiginda

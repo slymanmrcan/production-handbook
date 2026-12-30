@@ -71,16 +71,27 @@ Güvenliği şu sırayla düşün:
 
 ## Araç Seçimi
 
+Örnek planda SonarQube kurulu. Öncelik puanları kalan çalışmaları sıralar. Bu yedi aracı birlikte çalışmak için sayfanın başında **Pratik yap** menüsünü açın. **Sadece bu rehberdekiler** seçiliyken **Yapılandırma alıştırmaları** filtresini işaretleyin.
+
+| Araç | Görevi | Öncelik | Doğrulama |
+| :--- | :--- | :--- | :--- |
+| [Trivy](trivy.md) | Docker imajındaki bilinen açıkları bulur. | 5/5 | Yayın adayının raporu ve tarama çıkış kodu |
+| [CrowdSec](crowdsec.md) | Erişim günlüklerini analiz eder. Engelleme kararını bouncer uygular. | 5/5 | Okunan satırlar, etkin karar ve güvenlik duvarı kaydı |
+| [Falco](falco.md) | Çalışan konteynerlerde şüpheli davranışları algılar. | 5/5 | Kural, konteyner ve olay zamanı |
+| [Netdata](../how-to/netdata.md) | Kaynak kullanımının olağan seyrini öğrenir ve sapmaları gösterir. | 4/5 | Anomali oranı ve aynı anda değişen metrikler |
+| [SonarQube](../how-to/sonarqube.md) | Kaynak kodu statik olarak analiz eder. | Kurulu | İlgili commit için Quality Gate sonucu |
+| [Renovate](../how-to/renovate.md) | Bağımlılık güncellemeleri için pull request açar. | 4/5 | Sürüm farkı, kilit dosyası ve CI sonucu |
+| [Wazuh](wazuh.md) | Ajanlardan gelen günlükleri ve dosya değişikliklerini merkezde toplar. | 3/5 | Doğru ajandan gelen dosya bütünlüğü olayı |
+
+### Diğer güvenlik ihtiyaçları
+
 | İhtiyaç | En Mantıklı Başlangıç | Not |
 | :------ | :-------------------- | :-- |
 | Tek sunucuda brute-force engelleme | [Fail2ban](fail2ban.md) | Basit, anlaşılır, hızlı |
-| Birden fazla hostta ortak saldırı verisi | [CrowdSec](crowdsec.md) | Daha merkezi ve paylaşımlı yaklaşım |
 | Hafif SSH odaklı koruma | [SSHGuard](sshguard.md) | Küçük yüzey, düşük kaynak kullanımı |
 | Hızlı host audit'i | [Lynis](lynis.md) | En iyi ilk kontrol |
 | Docker CIS konfigürasyon denetimi | [Docker Bench](docker-bench.md) | Lynis'in Docker karşılığı |
 | Host ve container zorunlu erişim kontrolü (MAC) | [AppArmor](apparmor.md) | `docker-default` profili ve CIS 5.1 karşılığı |
-| İmaj & bağımlılık CVE taraması | [Trivy](trivy.md) | Deploy öncesi CI gate |
-| Container çalışma anı (runtime) anomali tespiti | [Falco](falco.md) | Trivy'yi canlı davranış tespitiyle tamamlar |
 | Gerçek zamanlı dosya/komut değişikliği kaydı | [auditd](auditd.md) | Kim, ne zaman değiştirdi (AIDE'yi tamamlar) |
 | SSH & admin panellerini internetten gizleme | [WireGuard VPN](wireguard.md) | SSH'ı yalnızca `wg0` üzerinden açar |
 | Git repo secret sızıntısı önleme | [Gitleaks](secrets.md#gitleaks) | Pre-commit + CI gate |

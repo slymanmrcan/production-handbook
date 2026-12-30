@@ -62,24 +62,39 @@ apt-cache policy trivy
 Belirli bir sürümü sabitlemek isterseniz:
 
 ```bash
-sudo apt-get install -y trivy=<sürüm>
-sudo apt-mark hold trivy
+sudo apt-get install -y "trivy=${TRIVY_VERSION:?Onaylanmış tam paket sürümünü tanımlayın}" &&
+  sudo apt-mark hold trivy
 ```
 
-### Alternatif: Kurulumsuz (Docker ile)
+### CI imajını arşivden inceleme
 
-Host'a paket kurmak istemiyorsanız pinlenmiş image ile çalıştırın. Zafiyet veritabanı cache'i için bir volume kullanın:
+Derleme işi `docker image save -o orders.tar orders:4.8.3` ile kendi ürettiği imajı erişimi sınırlı bir çalışma alanına aktarabilir. Tarama işi [`--input` seçeneğiyle](https://trivy.dev/docs/latest/guide/references/configuration/cli/trivy_image/) bu arşivi okur. Tarayıcıya Docker soketi veya dağıtım anahtarı vermeyin.
+
+Aşağıdaki `trivy.yaml` örneği, [yapılandırma dosyasında](https://trivy.dev/docs/latest/guide/references/configuration/config-file/) düzeltmesi henüz çıkmamış bulgular dahil tüm HIGH ve CRITICAL paket açıklarını kapsar. Bu örnekte engelleyici bulgunun çıkış kodu `2` olarak seçildi.
+
+```yaml
+scan:
+  scanners: [vuln]
+severity: [HIGH, CRITICAL]
+vulnerability:
+  ignore-unfixed: false
+exit-code: 2
+```
+
+Temiz bir CI çalışma dizininde tarama işini şu komutla çalıştırın.
 
 ```bash
-docker run --rm \
-  -v /var/run/docker.sock:/var/run/docker.sock:ro \
-  -v trivy-cache:/root/.cache/trivy \
-  aquasec/trivy:<sürüm> image my-app:1.4.2
+trivy image --config trivy.yaml --input orders.tar --format json --output report.json
 ```
 
-:::note
-Docker socket'i container'a vermek root'a eşdeğer erişimdir. Bunu sadece güvendiğiniz, pinlenmiş Trivy image'ı ile ve tek seferlik (`--rm`) çalıştırın.
-:::
+Sonraki inceleme adımında raporu okuyun. Hata durumunda da rapor toplayan CI adımı, tarama işinin çıkış durumunu korumalıdır.
+
+```bash
+jq -r '.ArtifactName' report.json
+jq '[.Results[].Vulnerabilities[]?] | length' report.json
+```
+
+Çıkış `2` ise rapordaki bileşenleri inceleyin. Başka bir hata kodu, eksik rapor veya farklı bir imaj görürseniz yayını bekletin. Başarılı sonuç için aynı derlemeye ait geçerli raporu ve `0` çıkışını birlikte arayın. Aşağıdaki `--ignore-unfixed` örnekleri daha dar bir politika kullanır.
 
 ## Kullanım
 
@@ -161,7 +176,7 @@ install -d -m 750 "$REPORT_DIR"
 docker ps --format '{{.Image}}' | sort -u | while read -r img; do
   safe_name=$(echo "$img" | tr '/:@' '___')
   trivy image --quiet --severity HIGH,CRITICAL --ignore-unfixed \
-    --output "$REPORT_DIR/${safe_name}.txt" "$img" || true
+    --output "$REPORT_DIR/${safe_name}.txt" "$img"
 done
 ```
 

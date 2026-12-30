@@ -1,0 +1,76 @@
+{
+  "id": "wazuh-fim-delivery",
+  "title": "Wazuh ile dosya değişikliğini merkezde doğrula",
+  "description": "web-01 ajanı yöneticiye kayıtlı. Staging ortamında /srv/fim-demo dizini için gerçek zamanlı dosya bütünlüğü takibi açılacak. Dosya içeriğini paylaşmadan bir değişikliğin merkezi kayda ulaştığını doğrula.",
+  "category": "Güvenlik",
+  "difficulty": "Orta",
+  "host": "web-01",
+  "directory": "/srv/review",
+  "relatedGuide": ["security/wazuh", "security"],
+  "steps": [
+    {
+      "question": "sudo grep ile Wazuh ajanının durum dosyasından yalnız status= ile başlayan satırı oku.",
+      "acceptedCommands": ["sudo grep '^status=' /var/ossec/var/run/wazuh-agentd.state"],
+      "expectedOutput": "status='connected'",
+      "hint": "Dosya /var/ossec/var/run/wazuh-agentd.state. Satır başını ^ ile belirt.",
+      "explanation": "Ajan yöneticiyle bağlı görünüyor. Tek bir dosya olayının teslim edildiğini henüz bilmiyoruz.",
+      "verification": "Ajanın yönetici bağlantısını kontrol ettin."
+    },
+    {
+      "type": "config",
+      "file": "/var/ossec/etc/ossec.conf",
+      "question": "Mevcut syscheck bölümünde test dizini için gerçek zamanlı takibi aç. Metin farklarının rapora eklenmesini kapat.",
+      "template": "<directories realtime=\"{{}}\" report_changes=\"{{}}\">/srv/fim-demo</directories>",
+      "fields": [
+        { "label": "Gerçek zamanlı izleme", "answers": ["yes"], "hint": "Linux dizininde değişiklikleri anında izlemek için yes yaz." },
+        { "label": "İçerik farklarını raporla", "answers": ["no"], "hint": "Dosyanın içeriğini alarmdan uzak tutmak için no yaz." }
+      ],
+      "hint": "Nitelik değerleri yes veya no alır. Dosya yerine dizin seçildi.",
+      "explanation": "realtime dizindeki değişikliklerin izlenmesini sağlar. report_changes kapalıyken bu tanım metin farkını rapora eklemez.",
+      "verification": "İçerik farkı göndermeyen bir izleme kapsamı tanımladın."
+    },
+    {
+      "question": "Ajan yeniden başlatılmadan önce sudo ile /var/ossec/bin/wazuh-syscheckd yapılandırma testini çalıştır. Yalnızca başarılıysa OK yazdır.",
+      "acceptedCommands": ["sudo /var/ossec/bin/wazuh-syscheckd -t && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "Yapılandırma denetimi için -t ve başarı için && echo OK kullan.",
+      "explanation": "Test geçti. Ekip ajanı yeniden başlattı ve ilk taramanın bitmesini bekledi.",
+      "verification": "FIM yapılandırmasını uygulama öncesinde sınadın."
+    },
+    {
+      "question": "Ekip 11:40 UTC’de probe.A7xP21 dosyasına bir satır ekledi. Merkezden alınan sadeleştirilmiş fim.tsv kaydında dosya adına göre sabit metin araması yap.",
+      "acceptedCommands": ["grep -F probe.A7xP21 fim.tsv", "grep -F 'probe.A7xP21' fim.tsv", "grep -F '/srv/fim-demo/probe.A7xP21' fim.tsv"],
+      "expectedOutput": "11:39:20Z\tweb-01\tcreated\t/srv/fim-demo/probe.A7xP21\n11:40:02Z\tweb-01\tmodified\t/srv/fim-demo/probe.A7xP21",
+      "hint": "grep -F ardından dosya adını ve fim.tsv dosyasını yaz.",
+      "explanation": "İki kayıt aynı ajana ve dosyaya ait. İlk satır dosya oluşturmayı, ikincisi değişikliği gösterir.",
+      "verification": "Dosya yolunu ve ajan adını merkezi kayıtla eşleştirdin."
+    },
+    {
+      "type": "answer",
+      "question": "11:40 UTC’de yazılan satıra karşılık gelen olayın üçüncü sütundaki adını yaz.",
+      "acceptedCommands": ["modified"],
+      "hint": "Dosyanın içeriği oluşturulduktan sonra değişti. İkinci kayda bak.",
+      "explanation": "modified olayı, kontrollü değişikliğin merkezde görüldüğünü doğruluyor."
+    },
+    {
+      "type": "decision",
+      "question": "Başka bir sunucunun uygulama ayarlarında plansız bir değişiklik bildirildi. İlk neyi yaparsın?",
+      "choices": [
+        { "text": "Test dizininde deneme yaptığımız için olayı kapatırım", "feedback": "Deneme yalnızca web-01 üzerindeki test dizinini kapsıyordu." },
+        { "text": "Ajanı, dosya yolunu ve zamanı onaylı değişikliklerle karşılaştırırım" },
+        { "text": "Merkezdeki alarmlara dosyanın tam içeriğini eklerim", "feedback": "Dosyada hassas veriler bulunabilir. İlk inceleme için olay bilgileri yeterlidir." }
+      ],
+      "correct": 1,
+      "hint": "Test ile üretim olayını ayırmak için hangi bilgileri kullanabilirsin?",
+      "explanation": "Onay kaydı bulunamazsa kanıtları koruyup şüpheli erişim prosedürünü başlat.",
+      "verification": "Beklenmeyen değişikliği ayrı bir olay olarak ele aldın."
+    }
+  ],
+  "verification": "sudo grep -E '6016|6012' /var/ossec/logs/ossec.log | tail -n 10 ile son başlangıçtaki dizin ve izleme kayıtlarını kontrol et. Merkezde aynı ajan, tam yol ve UTC zamanı için değişiklik olayını doğrula.",
+  "quiz": {
+    "question": "Ajan connected görünüyor fakat merkezde dosya olayı yok. Önce nereyi kontrol edersin?",
+    "choices": ["İzlenen dizini, tarama durumunu ve zaman filtresini", "Uygulama imajının önceki sürüm etiketini", "Web sunucusunun sıkıştırma ve önbellek ayarlarını"],
+    "correct": 0,
+    "explanation": "Ajan bağlantısı, FIM dizininin etkin olduğunu veya seçilen zaman aralığında olay bulunduğunu garanti etmez."
+  }
+}

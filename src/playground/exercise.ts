@@ -23,6 +23,14 @@ export function readProgress({ counts }: CatalogItem, raw: string | null): Progr
   return { index: 0, answers: [] };
 }
 
+export function lessonStatus(item: CatalogItem, raw: string | null) {
+  const solved = readProgress(item, raw).answers.length;
+  const total = item.counts.length;
+  // The final answer counts even if the learner hasn't opened the summary.
+  const status = solved === total ? 'completed' : solved ? 'started' : 'new';
+  return { item, solved, total, status };
+}
+
 // Only combine short options that take no argument and can be reordered for this tool.
 const unorderedFlags = new Map([
   ['df', 'hiT'], ['du', 'xsh'], ['ls', 'ladAt1'], ['ss', 'Hlntup'],
@@ -97,8 +105,12 @@ export function checkFields(step: ConfigStep, values: string[]) {
   return step.fields.map((field, i) => field.answers.includes(values[i]?.trim()));
 }
 
-export function solution(step: Step) {
-  if ('acceptedCommands' in step) return step.acceptedCommands[0];
+export function commandOutput(step: Exclude<TerminalStep, { type: 'answer' }>, command: string) {
+  return step.outputByCommand?.[command] ?? step.expectedOutput;
+}
+
+export function solution(step: Step, answerIndex = 0) {
+  if ('acceptedCommands' in step) return step.acceptedCommands[answerIndex];
   if (step.type === 'decision') return step.choices[step.correct].text;
   let i = 0;
   return step.template.replaceAll('{{}}', () => step.fields[i++].answers[0]);

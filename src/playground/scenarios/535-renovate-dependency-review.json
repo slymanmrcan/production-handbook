@@ -1,0 +1,82 @@
+{
+  "id": "renovate-dependency-review",
+  "title": "Renovate güncelleme önerilerini sınırla",
+  "description": "Renovate, pilot npm deposunda bağımlılık güncellemeleri öneriyor. Ekip geliştirme bağımlılıklarının küçük güncellemelerini gruplamak, ana sürümleri ayrı incelemek ve birleştirme kararını kendisi vermek istiyor.",
+  "category": "CI/CD",
+  "difficulty": "Orta",
+  "host": "ci-01",
+  "directory": "/srv/ci/store",
+  "relatedGuide": ["how-to/renovate", "security"],
+  "steps": [
+    {
+      "type": "fix",
+      "file": "renovate.json",
+      "question": "Otomatik birleştirmeyi kapat. Aynı anda açık normal güncelleme PR’larını üçle sınırla.",
+      "template": "{\n  \"extends\": [\"config:recommended\"],\n  \"automerge\": {{}},\n  \"prConcurrentLimit\": {{}}\n}",
+      "fields": [
+        { "label": "Otomatik birleştirme", "initial": "true", "answers": ["false"], "hint": "Tırnaksız JSON mantıksal değeri yaz." },
+        { "label": "Açık PR sınırı", "initial": "0", "answers": ["3"], "hint": "Üst sınırı tırnaksız sayı olarak ver." }
+      ],
+      "hint": "automerge bir anahtar, prConcurrentLimit sayısal bir sınırdır.",
+      "explanation": "PR sayısını sınırlamak değişikliklerin inceleme kuyruğunda birikmesini azaltır. Birleştirme için ekip onayı beklenir.",
+      "verification": "Otomatik birleştirmeyi kapatıp eşzamanlı PR sayısını sınırladın."
+    },
+    {
+      "type": "config",
+      "file": "renovate.json",
+      "question": "Aynı dosyadaki paket kuralında yalnız geliştirme bağımlılıklarını eşleştir. Güncelleme türlerini önce minor, sonra patch olarak yaz.",
+      "template": "{\n  \"$schema\": \"https://docs.renovatebot.com/renovate-schema.json\",\n  \"extends\": [\"config:recommended\"],\n  \"automerge\": false,\n  \"prConcurrentLimit\": 3,\n  \"packageRules\": [\n    {\n      \"matchManagers\": [\"npm\"],\n      \"matchDepTypes\": [\"{{}}\"],\n      \"matchUpdateTypes\": [\"{{}}\", \"{{}}\"],\n      \"groupName\": \"npm geliştirme bağımlılıkları\"\n    }\n  ]\n}",
+      "fields": [
+        { "label": "Bağımlılık grubu", "answers": ["devDependencies"], "hint": "package.json içinde geliştirme araçlarını taşıyan anahtarı yaz." },
+        { "label": "Küçük sürüm", "answers": ["minor"], "hint": "2.3.1 sürümünden 2.4.0 sürümüne geçiş." },
+        { "label": "Yama", "answers": ["patch"], "hint": "2.3.1 sürümünden 2.3.2 sürümüne geçiş." }
+      ],
+      "hint": "Tırnaklar hazır. package.json alanının büyük ve küçük harflerine dikkat et.",
+      "explanation": "Kural npm geliştirme bağımlılıklarının minor ve patch değişikliklerini birlikte ele alır. Ana sürümler bu gruba girmez.",
+      "verification": "Gruplama kuralının kapsamını belirledin."
+    },
+    {
+      "question": "Ekip dosyayı birleştirdi. Kurulu renovate-config-validator ile renovate.json dosyasını önce --strict, ardından repo düzeyi için --no-global seçenekleriyle doğrula. Başarılıysa OK yazdır.",
+      "acceptedCommands": ["renovate-config-validator --strict --no-global renovate.json && echo OK", "renovate-config-validator --no-global --strict renovate.json && echo OK"],
+      "expectedOutput": " INFO: Validating renovate.json\nOK",
+      "hint": "Doğrulayıcıya iki seçeneği ve dosya adını ver. && echo OK ekle.",
+      "explanation": "Yapılandırma doğrulaması geçti. Güncellemenin uygulamayla uyumu için PR farkını ve CI sonuçlarını ayrıca incele.",
+      "verification": "Dosyayı repo ayarı olarak doğruladın."
+    },
+    {
+      "question": "İlk güncelleme dalında origin/main ile HEAD arasındaki değişen dosyaların yalnız adlarını ortak atadan itibaren listele.",
+      "acceptedCommands": ["git diff --name-only origin/main...HEAD", "git diff --name-only origin/main...HEAD --"],
+      "expectedOutput": "package-lock.json\npackage.json",
+      "hint": "git diff --name-only ile iki referans arasında üç nokta kullan.",
+      "explanation": "Paket tanımı ve kilit dosyası birlikte değişmiş. Sürüm farkını ve bağımlılık kaynaklarını incele.",
+      "verification": "PR kapsamını dosya listesiyle kontrol ettin."
+    },
+    {
+      "type": "answer",
+      "question": "Bu değişiklikte çözümlenmiş npm bağımlılık ağacını hangi dosya kaydediyor?",
+      "acceptedCommands": ["package-lock.json"],
+      "hint": "Adında lock bulunan dosyayı yaz.",
+      "explanation": "Kilit dosyası doğrudan ve geçişli bağımlılıkların çözümlenen sürümlerini kaydeder."
+    },
+    {
+      "type": "decision",
+      "question": "Geliştirme aracının sürümü 2.3.1’den 3.0.0’a çıkıyor. Bu öneriyi nasıl ele alırsın?",
+      "choices": [
+        { "text": "Ana sürüm geçişini ayrı inceleyip test ve derlemeyi çalıştırırım" },
+        { "text": "Yama grubuna ekleyip otomatik olarak birleştiririm", "feedback": "İlk sayı değiştiği için bu bir major geçişidir." },
+        { "text": "Kilit dosyası değişikliğini çıkarıp yalnız paket tanımını alırım", "feedback": "Kilit dosyasıyla paket tanımı uyuşmazsa npm ci başarısız olabilir." }
+      ],
+      "correct": 0,
+      "hint": "Gruplama kuralında hangi iki güncelleme türü bulunuyordu?",
+      "explanation": "Ana sürüm geçişinde uyumsuzluk ihtimali vardır. Sürüm notlarını, kaynak değişikliklerini ve CI sonucunu kontrol et.",
+      "verification": "Ana sürüm güncellemesini gruptan ayrı değerlendirdin."
+    }
+  ],
+  "verification": "renovate-config-validator --strict --no-global renovate.json ve git diff origin/main...HEAD -- package.json package-lock.json ile ayarları ve değişiklikleri doğrula. İncelenen dalı izole CI ortamında test et.",
+  "quiz": {
+    "question": "Renovate yapılandırma doğrulayıcısının başarılı olması neyi gösterir?",
+    "choices": ["Paketlerin açık içermediğini", "Uygulama testlerinin geçtiğini", "Botun yapılandırmayı kabul ettiğini"],
+    "correct": 2,
+    "explanation": "Yapılandırma kontrolü uygulama testlerini veya imaj taramasını çalıştırmaz."
+  }
+}

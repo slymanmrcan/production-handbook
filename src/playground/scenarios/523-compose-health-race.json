@@ -34,10 +34,10 @@
     },
     {
       "type": "decision",
-      "question": "Planlı bakım için yığındaki konteynerleri ve ağları kaldıracaksın. Adlandırılmış pgdata hacmindeki veritabanı verilerini korumak için hangi komutu kullanırsın?",
+      "question": "Planlı bakımda yalnızca bu Compose projesinin konteynerlerini ve ağlarını kaldıracaksın. Projenin oluşturduğu pgdata hacmindeki verileri korumak için hangi komutu kullanırsın?",
       "choices": [
         { "text": "docker compose down -v", "feedback": "-v seçeneği Compose dosyasında tanımlanan adlandırılmış hacimleri de siler. Bu işlem kalıcı veritabanı verisini yok eder." },
-        { "text": "docker system prune -a --volumes", "feedback": "Bu komut host üzerindeki tüm kullanılmayan imajları ve hacimleri geri dönüşsüz temizler. Bakım durdurması için uygun değildir." },
+        { "text": "docker system prune -a --volumes", "feedback": "Bu komut çalışan yığını durdurmaz. Sunucu genelinde durdurulmuş konteynerleri, kullanılmayan imajları ve anonim hacimleri silebilir." },
         { "text": "docker compose down" }
       ],
       "correct": 2,
@@ -59,15 +59,15 @@
       "expectedOutput": "NAME          IMAGE                 STATUS\nledger-api-1  ledger-api:1.9.0      Up 24 seconds (healthy)\nledger-db-1   postgres:16.4-alpine  Up 38 seconds (healthy)",
       "table": true,
       "hint": "Compose v2 alt komutuyla çalışan yığın servislerini listele.",
-      "explanation": "Her iki konteyner de healthy durumda. Çalışma süreleri db’nin önce hazır hale geldiğini, api’nin bundan sonra başladığını gösteriyor.",
-      "verification": "Servislerin başlatma sırasını ve sağlık durumunu doğruladın."
+      "explanation": "İki konteyner de şu anda healthy. Up süresi konteynerin ne kadar zamandır çalıştığını gösterir. Sağlık kontrolünün ilk kez ne zaman geçtiğini bu tablodan öğrenemezsin.",
+      "verification": "İki servisin de şu anda sağlıklı olduğunu doğruladın."
     },
     {
       "type": "answer",
-      "question": "Tablodaki çalışma sürelerine göre önce ayağa kalkıp sağlıklı duruma geçen konteynerin tam adını yaz.",
+      "question": "Tabloya göre hangi konteyner daha uzun süredir çalışıyor? Tam adını yaz.",
       "acceptedCommands": ["ledger-db-1"],
       "hint": "STATUS sütununda daha uzun süredir ayakta görünen konteynerin NAME sütunundaki adını yaz.",
-      "explanation": "ledger-db-1 38 saniyedir, ledger-api-1 ise 24 saniyedir çalışıyor. api, db sağlıklı olduktan sonra başlatıldı."
+      "explanation": "ledger-db-1 38 saniyedir, ledger-api-1 ise 24 saniyedir çalışıyor. Başlatma sırasını doğrulamak için docker compose events akışında db için health_status: healthy olayını api için start olayıyla karşılaştır."
     }
   ],
   "verification": "docker compose up -d --wait ile yığının sağlıklı biçimde açıldığını, docker volume ls ile pgdata hacminin korunduğunu ve curl -fsS http://127.0.0.1:4100/readyz ile API hazır durumunu doğrula.",

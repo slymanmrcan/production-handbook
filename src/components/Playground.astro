@@ -19,11 +19,11 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
       </div>
       <progress id="overall" aria-labelledby="learning-title"></progress>
       <div id="totals"></div>
-      <details id="completed" hidden>
-        <summary>Tamamlanan senaryolar</summary>
-        <template><li><Icon name="approve-check-circle" size="1rem" /></li></template>
-        <ul></ul>
-      </details>
+      <div class="shortcuts">
+        <button value="" aria-haspopup="dialog" aria-controls="playground">Tüm senaryolar</button>
+        <button value="started" aria-haspopup="dialog" aria-controls="playground" hidden>Yarım kalanlar</button>
+        <button value="completed" aria-haspopup="dialog" aria-controls="playground" hidden>Tamamlananlar</button>
+      </div>
     </section>
   )}
   <button class:list={['practice', { home }]} aria-haspopup="dialog" aria-controls="playground">
@@ -82,6 +82,12 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
       <select id="level-filter" aria-label="Zorluk">
         <option value="">Tüm seviyeler</option>
         <option>Başlangıç</option><option>Orta</option><option>İleri</option>
+      </select>
+      <select id="status-filter" aria-label="İlerleme durumu">
+        <option value="">Tüm durumlar</option>
+        <option value="new">Başlanmamış</option>
+        <option value="started">Yarım kalanlar</option>
+        <option value="completed">Tamamlananlar</option>
       </select>
     </div>
     <div class="scope">
@@ -194,7 +200,10 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
         <div id="choices" role="group" aria-labelledby="quiz-question"></div>
         <div id="quiz-feedback" class="feedback" role="status"></div>
       </div>
-      <ul></ul>
+      <div id="review">
+        <strong>Adım adım çözüm</strong>
+        <div id="review-steps"></div>
+      </div>
       <strong>Doğrulama</strong>
       <p id="verification"></p>
     </div>
@@ -301,11 +310,14 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
   #overall::-webkit-progress-bar { background: var(--handbook-border); }
   #overall::-webkit-progress-value { background: var(--sl-color-accent); }
   #overall::-moz-progress-bar { background: var(--sl-color-accent); }
-  #completed { margin-top: 0.5rem; }
-  #completed summary { cursor: pointer; }
-  #completed ul { list-style: none; padding: 0; max-height: 10rem; overflow: auto; }
-  #completed li { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.35rem; }
-  #completed :global(svg) { flex: none; color: var(--sl-color-accent-high); }
+  .shortcuts { display: flex; flex-wrap: wrap; column-gap: 0.9rem; margin-top: 0.25rem; }
+  .shortcuts button {
+    color: var(--sl-color-accent-high);
+    padding: 0;
+    min-height: 1.65rem;
+    font-size: 0.8rem;
+  }
+  .shortcuts button:hover { background: transparent; text-decoration: underline; }
   .resume {
     grid-column: 1 / -1;
     flex-wrap: wrap;
@@ -745,9 +757,25 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
   #summary :global(svg) { color: var(--success); }
   h4 { font-size: 1.35rem; }
   h2:focus, h4:focus { outline: none; }
-  #summary ul { margin-block: 1rem 1.5rem; padding-left: 1.1rem; }
-  #summary :global(li) { margin-bottom: 0.55rem; }
-  #summary :global(li::marker) { color: var(--success); }
+  #review { margin-block: 1rem 1.5rem; }
+  #review-steps { margin-top: 0.5rem; }
+  #review-steps :global(details) { padding-block: 0.7rem; border-bottom: var(--line); }
+  #review-steps :global(summary) { cursor: pointer; font-weight: 540; }
+  #review-steps :global(summary::marker) { color: var(--sl-color-accent-high); }
+  #review-steps :global(p) { font-size: 0.9rem; color: var(--sl-color-gray-2); }
+  #review-steps :global(pre) {
+    padding: 0.8rem 1rem;
+    margin-block: 0.65rem;
+    font: 0.85rem/1.6 var(--__sl-font-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    border-radius: 0.5rem;
+    background: #101622;
+    color: #e6ecf8;
+  }
+  #review-steps :global(code) { color: #7fe2b9; }
+  #review-steps :global(samp) { display: block; overflow-x: auto; margin-top: 0.4rem; }
+  #review-steps :global(samp.table) { white-space: pre; }
   #summary p { margin-top: 0.4rem; }
   #quiz { margin-top: 1.25rem; padding-bottom: 1.25rem; border-bottom: var(--line); }
   #choices { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
@@ -805,10 +833,12 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
     #reset, #next, #check-config { font-size: 0.82rem; }
     #next, #check-config { padding-inline: 0.8rem; }
   }
-  @media (max-width: 32rem) {
-    .filters { flex-direction: column; gap: 0; }
+  @media (max-width: 38rem) {
+    .filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 0; }
+    #category-filter { grid-column: 1 / -1; }
   }
   @media (max-width: 23rem) {
+    .filters { grid-template-columns: minmax(0, 1fr); }
     dialog, dialog.expanded { --gutter: 0.7rem; }
     #category, .tools svg, .stages a :global(svg) { display: none; }
     .stages, #test-stage { gap: 0.15rem; }

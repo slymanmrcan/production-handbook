@@ -31,7 +31,7 @@
     {
       "type": "fix",
       "file": "compose.yaml",
-      "question": "report-worker servisinde ayrıcalıklı modu kapat, tüm Linux yeteneklerini düşür, yeni ayrıcalık kazanımını engelle ve 9105 metrik portunu yalnızca loopback adresine bağla.",
+      "question": "Ekip network_mode: host satırını kaldırdı. Servis artık Compose projesinin özel köprü ağında. Ayrıcalıklı modu kapat, tüm Linux yeteneklerini düşür, yeni ayrıcalık kazanımını engelle ve 9105 metrik portunu yalnızca loopback adresine bağla.",
       "template": "services:\n  worker:\n    privileged: {{}}\n    cap_drop:\n      - {{}}\n    security_opt:\n      - {{}}\n    ports:\n      - \"{{}}:9105:9105\"",
       "fields": [
         { "label": "Ayrıcalıklı mod", "initial": "true", "answers": ["false"], "hint": "Host cihazlarına tam erişim veren privileged ayarını kapat." },
@@ -40,7 +40,7 @@
         { "label": "Host dinleme adresi", "initial": "0.0.0.0", "answers": ["127.0.0.1"], "hint": "Metrik portunun dış ağa açılmaması ve UFW’yi atlamaması için IPv4 loopback adresini yaz." }
       ],
       "hint": "Önce tüm yetkileri ve dış maruziyeti kapat. Varsayılan seccomp profili kaldırılmadığında etkin kalır.",
-      "explanation": "Ayrıcalıklı mod kapatıldı, tüm yetenekler düşürüldü, no-new-privileges açıldı ve 9105 portu yalnızca 127.0.0.1 üzerinde sınırlandı.",
+      "explanation": "Host ağında port eşlemesi uygulanmaz. Köprü ağında 9105 portunu 127.0.0.1 ile sınırladın. Ayrıcalıklı modu kapattın, tüm yetenekleri düşürdün ve no-new-privileges seçeneğini açtın.",
       "verification": "Servisin yetki ve port maruziyeti kaçaklarını düzelttin."
     },
     {

@@ -23,13 +23,13 @@
       "type": "config",
       "file": "/etc/docker/daemon.json",
       "question": "Aynı dosyada varsayılan köprüde konteynerler arası iletişimi (icc) kapat ve daemon yeniden başlarken konteynerlerin çalışmaya devam etmesi için live-restore ayarını aç.",
-      "template": "{\n  \"icc\": {{}},\n  \"no-new-privileges\": true,\n  \"live-restore\": {{}}\n}",
+      "template": "{\n  \"log-driver\": \"json-file\",\n  \"log-opts\": { \"max-size\": \"10m\", \"max-file\": \"3\" },\n  \"icc\": {{}},\n  \"no-new-privileges\": true,\n  \"live-restore\": {{}}\n}",
       "fields": [
         { "label": "Varsayılan köprü iletişimi", "answers": ["false"], "hint": "Varsayılan köprüde konteynerlerin birbirine doğrudan erişmesini kapatmak için JSON mantıksal değerini yaz." },
         { "label": "Kesintisiz yeniden başlatma", "answers": ["true"], "hint": "Daemon yeniden başlarken konteynerlerin ayakta kalması için JSON mantıksal değerini yaz." }
       ],
       "hint": "Her iki alan da tırnaksız JSON mantıksal değeri (true veya false) bekler.",
-      "explanation": "icc: false varsayılan köprüdeki yatay trafiği sınırlar. live-restore: true daemon bakımında çalışan konteynerlerin kesilmesini önler.",
+      "explanation": "icc: false varsayılan köprüdeki trafiği sınırlar. live-restore etkinleştirildikten sonra uyumlu daemon yeniden başlatmalarında konteynerler çalışmaya devam edebilir. Köprü adresi gibi ayarlar değişirse kesinti yaşanabilir.",
       "verification": "Temel daemon sertleştirme bayraklarını yapılandırdın."
     },
     {
@@ -50,11 +50,11 @@
       "acceptedCommands": ["sudo jq . /etc/docker/daemon.json > /dev/null && echo OK", "jq . /etc/docker/daemon.json > /dev/null && echo OK"],
       "expectedOutput": "OK",
       "hint": "jq . ile dosyayı oku, çıktıyı /dev/null içine yönlendir ve && echo OK ekle.",
-      "explanation": "JSON sözdizimi geçerli. Yeniden başlatma sonrasında ayarların gerçekten yüklendiğini docker info ile doğrulamalısın.",
+      "explanation": "jq dosyayı ayrıştırdı. Docker’ın ayarları tanıdığını ayrıca sudo dockerd --validate --config-file=/etc/docker/daemon.json ile kontrol et. Hata alırsan servisi yeniden başlatma.",
       "verification": "daemon.json sözdizimini yeniden başlatma öncesi doğruladın."
     },
     {
-      "question": "Ekip değişikliği uygulayıp Docker servisini yeniden başlattı. docker info çıktısından yalnızca Logging Driver ve Live Restore Enabled satırlarını süz.",
+      "question": "Ekip dockerd --validate ile yapılandırmayı doğrulayıp bakım penceresinde Docker servisini yeniden başlattı. docker info çıktısından yalnızca Logging Driver ve Live Restore Enabled satırlarını süz.",
       "acceptedCommands": ["docker info | grep -E 'Logging Driver|Live Restore Enabled'", "sudo docker info | grep -E 'Logging Driver|Live Restore Enabled'"],
       "expectedOutput": " Logging Driver: json-file\n Live Restore Enabled: true",
       "hint": "docker info çıktısını boru ile grep -E 'Logging Driver|Live Restore Enabled' komutuna aktar.",
@@ -69,10 +69,10 @@
       "explanation": "Yeni oluşturulan tüm konteynerler aksi servis düzeyinde belirtilmedikçe json-file sürücüsünü ve 10m x 3 rotasyon sınırını kullanır."
     }
   ],
-  "verification": "sudo jq . /etc/docker/daemon.json > /dev/null && sudo systemctl restart docker sonrasında systemctl is-active docker ve docker info çıktısında Logging Driver, Live Restore Enabled ve Docker Root Dir değerlerini doğrula.",
+  "verification": "Bakım öncesinde sudo dockerd --validate --config-file=/etc/docker/daemon.json çıktısında configuration OK bekle. Değişiklik uygulandıktan sonra systemctl is-active docker ile servisi, docker info ile Logging Driver ve Live Restore Enabled değerlerini doğrula. Yeni bir konteynerde docker inspect -f '{{json .HostConfig.LogConfig}}' KONTEYNER_ADI ile rotasyon sınırlarını kontrol et.",
   "quiz": {
     "question": "/etc/docker/daemon.json içindeki log-opts değiştirilip Docker yeniden başlatıldığında daha önce oluşturulmuş konteynerlere ne olur?",
-    "choices": ["Yalnızca yeniden oluşturulan veya yeni başlayan konteynerler yeni log ayarını alır", "Çalışan tüm eski konteynerlerin mevcut log dosyaları anında silinip 10m sınırına iner", "Eski konteynerler yeni log ayarını alana kadar Docker servisi başlamaz"],
+    "choices": ["Mevcut konteynerler yeniden oluşturulana kadar eski log ayarlarını korur", "Çalışan tüm eski konteynerlerin mevcut log dosyaları anında silinip 10m sınırına iner", "Eski konteynerler yeni log ayarını alana kadar Docker servisi başlamaz"],
     "correct": 0,
     "explanation": "Daemon düzeyindeki günlük ayarları yeni oluşturulan konteynerlere uygulanır. Mevcut konteynerler yeni sınırı almak için yeniden oluşturulmalıdır."
   }

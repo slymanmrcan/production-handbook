@@ -11,9 +11,9 @@
       "type": "fix",
       "file": "Dockerfile",
       "question": "Üretim aşamasının taban imajını node:22.14.0-alpine sürümüne sabitle ve başlatma komutunu kabuk katmanı olmadan exec biçimine çevir.",
-      "template": "FROM {{}} AS production\nWORKDIR /app\nUSER node\nEXPOSE 3000\nCMD {{}}",
+      "template": "FROM {{}} AS production\nWORKDIR /app\nCOPY --from=build --chown=node:node /app/dist/ ./\nUSER node\nEXPOSE 3000\nCMD {{}}",
       "fields": [
-        { "label": "Sabit taban imaj", "initial": "node:latest", "answers": ["node:22.14.0-alpine"], "hint": "Değişken latest etiketi yerine belirtilen 22.14.0-alpine sürümünü yaz." },
+        { "label": "Sabit taban imaj", "initial": "node:alpine", "answers": ["node:22.14.0-alpine"], "hint": "Alpine etiketine belirtilen 22.14.0 sürümünü ekle." },
         { "label": "Exec biçimi CMD", "initial": "node server.js", "answers": ["[\"node\", \"server.js\"]", "[\"node\",\"server.js\"]"], "hint": "JSON dizisi biçiminde köşeli parantez ve çift tırnak kullanarak node ile server.js argümanlarını ayır." }
       ],
       "hint": "Sabit imaj etiketi tekrarlanabilir derleme sağlar. Exec biçimi, sinyallerin doğrudan uygulama sürecine ulaşmasını garanti eder.",

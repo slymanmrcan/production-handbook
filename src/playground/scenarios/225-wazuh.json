@@ -4,7 +4,7 @@
   "description": "Merkezde web-01 için son olay 14.03 UTC'de göründü. Wazuh ajanı güvenlik ağı üzerinden manager.lab.internal adresindeki yöneticiye bağlanmalı. Planlı DNS geçişinden sonra ajanın durumunu kontrol et.",
   "category": "Güvenlik",
   "difficulty": "Orta",
-  "relatedGuide": ["security/advanced-tools", "security/monitoring", "runbooks/dns-issues"],
+  "relatedGuide": ["security/wazuh", "security/advanced-tools", "security/monitoring", "runbooks/dns-issues"],
   "steps": [
     {
       "question": "wazuh-agent systemd biriminin aktif olup olmadığını öğren.",

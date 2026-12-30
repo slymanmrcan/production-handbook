@@ -1,0 +1,69 @@
+{
+  "id": "trivy-archive-policy",
+  "title": "Trivy ile imaj arşivinin yayın koşulunu belirle",
+  "description": "CI, orders:4.8.3 imajını orders.tar olarak aktardı. Bu sürüm için düzeltmesi henüz çıkmamış HIGH ve CRITICAL bulgular da yayını durdurmalı. Önce tarama ayarlarını düzelt, sonra aynı CI işinin raporunu incele.",
+  "category": "Docker",
+  "difficulty": "Orta",
+  "host": "ci-01",
+  "directory": "/srv/ci/orders",
+  "relatedGuide": ["security/trivy", "security"],
+  "steps": [
+    {
+      "type": "fix",
+      "file": "trivy.yaml",
+      "question": "İki önem seviyesini koru. Düzeltmesi olmayan paketleri de kapsa ve engelleyici bulgu varsa CI işinin 2 koduyla çıkmasını sağla.",
+      "template": "scan:\n  scanners: [vuln]\nseverity: [HIGH, CRITICAL]\nvulnerability:\n  ignore-unfixed: {{}}\nexit-code: {{}}",
+      "fields": [
+        { "label": "Düzeltmesi olmayanları atla", "initial": "true", "answers": ["false"], "hint": "Bu bulguları da görmek için atlama seçeneğini kapat." },
+        { "label": "Bulgu çıkış kodu", "initial": "0", "answers": ["2"], "hint": "İşin bulgu için ayırdığı sıfırdan farklı kodu yaz." }
+      ],
+      "hint": "ignore-unfixed seçeneğini kapat. exit-code için ekibin belirlediği sayıyı kullan.",
+      "explanation": "Bu ayarlar HIGH ve CRITICAL paket açıklarını düzeltme durumuna bakmadan değerlendirir. Seçilen 2 kodu bu işe özgüdür.",
+      "verification": "Bulgu kapsamını ve çıkış kodunu tanımladın."
+    },
+    {
+      "type": "decision",
+      "question": "İmajı üreten işten yalnız orders.tar geldi. Aynı imajı taramak için hangi kaynağı seçersin?",
+      "choices": [
+        { "text": "Kayıt defterindeki en yeni orders etiketini", "feedback": "Etiket daha yeni bir derlemeyi gösterebilir." },
+        { "text": "Trivy image komutunda --input orders.tar seçeneğini" },
+        { "text": "Tarayıcının kendi çalışma dizinini", "feedback": "Kaynak dizininde son imajın işletim sistemi katmanları bulunmayabilir." }
+      ],
+      "correct": 1,
+      "hint": "CI tarama işine hangi dosya aktarıldı?",
+      "explanation": "--input doğrudan alınan arşivi okur. Tarama işinin Docker soketine erişmesi gerekmez.",
+      "verification": "Tarama kaynağını derleme çıktısıyla eşleştirdin."
+    },
+    {
+      "question": "Tarama bitti. scan.log dosyasının son iki satırında çalıştırılan komutu ve çıkış kodunu göster.",
+      "acceptedCommands": ["tail -n 2 scan.log", "tail -2 scan.log", "tail -n2 scan.log"],
+      "expectedOutput": "trivy image --config trivy.yaml --input orders.tar --format json --output report.json\nscan_exit=2",
+      "hint": "tail ile son iki satırı al.",
+      "explanation": "CI doğru arşivi ve yapılandırmayı kullanmış. Çıkış kodunu rapordaki bulgularla karşılaştır.",
+      "verification": "Arşivi, politika dosyasını ve çıkış kodunu kontrol ettin."
+    },
+    {
+      "question": "report.json dosyasındaki tüm sonuçlardan bulguların Severity değerlerini jq ile tırnaksız yazdır. Bulgusu olmayan listeleri atla.",
+      "acceptedCommands": ["jq -r '.Results[].Vulnerabilities[]?.Severity' report.json", "jq -r '.Results[] | .Vulnerabilities[]? | .Severity' report.json", "jq --raw-output '.Results[].Vulnerabilities[]?.Severity' report.json"],
+      "expectedOutput": "HIGH\nCRITICAL\nHIGH",
+      "hint": "jq -r ile .Results[].Vulnerabilities[]?.Severity yolunu izle.",
+      "explanation": "Rapordaki her satır engelleyici bir bulguya karşılık geliyor.",
+      "verification": "Taramanın döndürdüğü önem seviyelerini okudun."
+    },
+    {
+      "type": "answer",
+      "question": "Bu raporda yayın koşuluna takılan toplam kaç bulgu var?",
+      "acceptedCommands": ["3", "üç", "uc"],
+      "ignoreCase": true,
+      "hint": "Her iki önem seviyesini de say.",
+      "explanation": "İki HIGH ve bir CRITICAL kaydı var. Düzeltme sonrasında yeni imajı aynı politikayla taratıp raporu yeniden kontrol et."
+    }
+  ],
+  "verification": "jq '[.Results[].Vulnerabilities[]?] | length' report.json ile sayıyı doğrula. Aynı CI işinin geçerli raporu ve başarılı çıkış kodu olmadan yayına geçme.",
+  "quiz": {
+    "question": "Tarama başarısız oldu ve rapor oluşmadı. Ne yaparsın?",
+    "choices": ["Önceki sürümün raporunu kabul ederim", "Eksik raporu sıfır bulgu olarak kaydederim", "Yayını bekletip tarama hatasını incelerim"],
+    "correct": 2,
+    "explanation": "Eksik rapor risk değerlendirmesini belirsiz bırakır. Aynı imaj için taramayı tekrarlamak gerekir."
+  }
+}

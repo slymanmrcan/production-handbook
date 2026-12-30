@@ -1,4 +1,7 @@
-import { checkFields, matchAnswer, readProgress, solution, type ConfigStep, type Progress, type Step, type TerminalStep } from './exercise';
+import {
+  checkFields, commandOutput, lessonStatus, matchAnswer, readProgress, solution,
+  type ConfigStep, type Progress, type Step, type TerminalStep,
+} from './exercise';
 import type { CatalogItem, Scenario } from './scenarios';
 
 const lessons = import.meta.glob<Scenario>('./scenarios/*.json', { import: 'default' });
@@ -16,6 +19,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
   const search = find<HTMLInputElement>('#search');
   const category = find<HTMLSelectElement>('#category-filter');
   const level = find<HTMLSelectElement>('#level-filter');
+  const statusFilter = find<HTMLSelectElement>('#status-filter');
   const related = dialog.querySelector<HTMLInputElement>('#related');
   const interactive = find<HTMLInputElement>('#interactive');
   const scenarios: CatalogItem[] = JSON.parse(dialog.dataset.catalog!);
@@ -81,40 +85,34 @@ export function setupPlayground(dialog: HTMLDialogElement) {
   }
 
   function save() {
-    write('last', scenario.id);
-    write('last-guide', home ? null : location.pathname);
+    // Revisiting a finished lesson or changing its quiz must not displace an active one.
+    if (progress.answers.length < scenario.steps.length) {
+      write('last', scenario.id);
+      write('last-guide', home ? null : location.pathname);
+    }
     write('scenario:' + scenario.id, progress.answers.length ? JSON.stringify(progress) : null);
     updateLearning();
   }
 
+  function savedStatus(item: CatalogItem) {
+    return lessonStatus(item, read('scenario:' + item.id));
+  }
+
   function updateLearning() {
     if (!resume) return;
-    const completed = launcher.querySelector<HTMLDetailsElement>('#completed')!;
-    const rows = completed.querySelector('ul')!;
-    const template = completed.querySelector('template')!;
-    rows.replaceChildren();
-    const results = scenarios.map((item) => {
-      const solved = readProgress(item, read('scenario:' + item.id)).answers.length;
-      const total = item.counts.length;
-      if (solved === total) {
-        const row = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
-        row.dataset.completed = item.id;
-        row.append(item.title);
-        rows.append(row);
-      }
-      return { item, solved, total };
-    });
-    const solved = results.reduce((sum, row) => sum + row.solved, 0);
-    const total = results.reduce((sum, row) => sum + row.total, 0);
-    const pending = results.filter((row) => row.solved < row.total);
+    const rows = scenarios.map(savedStatus);
+    const solved = rows.reduce((sum, row) => sum + row.solved, 0);
+    const total = rows.reduce((sum, row) => sum + row.total, 0);
+    const pending = rows.filter((row) => row.status !== 'completed');
     const bar = launcher.querySelector<HTMLProgressElement>('#overall')!;
     bar.max = total;
     bar.value = solved;
-    completed.hidden = results.length === pending.length;
+    launcher.querySelector<HTMLButtonElement>('.shortcuts [value="completed"]')!.hidden = rows.length === pending.length;
+    launcher.querySelector<HTMLButtonElement>('.shortcuts [value="started"]')!.hidden = !pending.some((row) => row.solved > 0);
     const percent = 100 * solved / total;
     launcher.querySelector('#percent')!.textContent = `%${percent.toLocaleString('tr', { maximumFractionDigits: 1 })}`;
     launcher.querySelector('#totals')!.textContent =
-      `${results.length - pending.length} / ${results.length} senaryo tamamlandı · ${solved} / ${total} adım`;
+      `${rows.length - pending.length} / ${rows.length} senaryo tamamlandı · ${solved} / ${total} adım`;
 
     const last = read('last');
     const recent = pending.find(({ item }) => item.id === last);
@@ -171,7 +169,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
       cursor = history.length;
       if (!correct) return;
       const output = document.createElement('pre');
-      output.textContent = task.outputByCommand?.[correct] ?? task.expectedOutput;
+      output.textContent = commandOutput(task, correct);
       if (task.table) output.className = 'table';
       log.append(output);
     }
@@ -295,7 +293,6 @@ export function setupPlayground(dialog: HTMLDialogElement) {
 
   function start(item: CatalogItem, reset = false) {
     progress = readProgress(item, reset ? null : read('scenario:' + scenario.id));
-    save();
     history.length = 0;
     transcript.replaceChildren();
     find('#category').textContent = scenario.category;
@@ -308,6 +305,11 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     segments.replaceChildren(...scenario.steps.map(() => document.createElement('span')));
     summary.hidden = true;
     find('#exercise').hidden = false;
+    if (progress.answers.length === scenario.steps.length) {
+      progress.index = scenario.steps.length;
+      return showStep();
+    }
+    save();
     // Rebuild the simulated session from known JSON entries, never from raw input.
     for (let i = 0; i < progress.index; i++) {
       const task = scenario.steps[i];
@@ -348,17 +350,40 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     showResult();
   }
 
+  function reviewStep(task: Step, index: number) {
+    const details = document.createElement('details');
+    const heading = document.createElement('summary');
+    heading.textContent = `${index + 1}. ${task.type === 'answer' ? task.question : task.verification}`;
+    details.append(heading);
+    if (task.type !== 'answer') {
+      const question = document.createElement('p');
+      question.textContent = task.question;
+      details.append(question);
+    }
+    const value = solution(task, progress.answers[index]);
+    const block = document.createElement('pre');
+    const code = document.createElement('code');
+    code.textContent = 'fields' in task ? `${task.file}\n\n${value}` : value;
+    block.append(code);
+    if ('acceptedCommands' in task && task.type !== 'answer') {
+      const output = document.createElement('samp');
+      output.textContent = commandOutput(task, value);
+      if (task.table) {
+        output.className = 'table';
+        output.tabIndex = 0;
+      }
+      block.append(output);
+    }
+    const explanation = document.createElement('p');
+    explanation.textContent = task.explanation;
+    details.append(block, explanation);
+    return details;
+  }
+
   function finish() {
     find('#exercise').hidden = true;
     summary.hidden = false;
-    const list = find('#summary ul');
-    list.replaceChildren();
-    for (const task of scenario.steps) {
-      if (task.type === 'answer') continue;
-      const item = document.createElement('li');
-      item.textContent = task.verification;
-      list.append(item);
-    }
+    find('#review-steps').replaceChildren(...scenario.steps.map(reviewStep));
     showQuiz();
     find('#verification').textContent = scenario.verification;
     next.disabled = false;
@@ -502,24 +527,23 @@ export function setupPlayground(dialog: HTMLDialogElement) {
   }
   function filter() {
     const terms = normalize(search.value.trim()).split(/\s+/);
-    const matches = (related?.checked ? guideItems : scenarios).filter((item) =>
+    const rows = (related?.checked ? guideItems : scenarios).filter((item) =>
       (!interactive.checked || item.interactive) &&
       (!category.value || item.group === category.value) &&
       (!level.value || item.difficulty === level.value) &&
       terms.every((term) => normalize(`${item.title} ${item.category} ${item.id}`).includes(term))
-    );
+    ).map(savedStatus).filter((row) => !statusFilter.value || row.status === statusFilter.value);
+    const matches = rows.map(({ item }) => item);
     find('#matches').textContent = matches.length ? `${matches.length} senaryo` : 'Eşleşme bulunamadı';
-    results.replaceChildren(...matches.map((item) => {
+    results.replaceChildren(...rows.map(({ item, solved, total, status }) => {
       const button = document.createElement('button');
       button.value = item.id;
       if (item.id === scenario?.id) button.setAttribute('aria-current', 'true');
       const title = document.createElement('strong');
       title.textContent = item.title;
       const meta = document.createElement('small');
-      const solved = readProgress(item, read('scenario:' + item.id)).answers.length;
-      const total = item.counts.length;
-      const status = solved === total ? '✓ Tamamlandı' : solved ? `${solved}/${total} adım` : `${total} adım`;
-      meta.textContent = `${item.category} · ${item.difficulty} · ${item.interactive ? 'Yapılandırma · ' : ''}${status}`;
+      const label = status === 'completed' ? '✓ Tamamlandı' : solved ? `${solved}/${total} adım` : `${total} adım`;
+      meta.textContent = `${item.category} · ${item.difficulty} · ${item.interactive ? 'Yapılandırma · ' : ''}${label}`;
       button.append(title, meta);
       button.addEventListener('click', () => load(item, matches));
       return button;
@@ -538,7 +562,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
   find('#back').addEventListener('click', showLesson);
   catalog.addEventListener('input', filter);
   find('#clear-filters').addEventListener('click', () => {
-    search.value = category.value = level.value = '';
+    search.value = category.value = level.value = statusFilter.value = '';
     interactive.checked = false;
     if (related) related.checked = false;
     filter();
@@ -565,16 +589,19 @@ export function setupPlayground(dialog: HTMLDialogElement) {
   });
   let refresh = false;
   dialog.addEventListener('close', () => { request++; });
-  function launch(target?: string, workshops = false) {
+  function openCatalog(status = '', workshops = false) {
     dialog.showModal();
-    if (workshops || (!target && guideItems.length > 1)) {
-      if (related) related.checked = true;
-      interactive.checked = workshops;
-      search.value = category.value = level.value = '';
-      if (refresh && scenario) start(sequence.find(({ id }) => id === scenario.id)!);
-      refresh = false;
-      return browse();
-    }
+    if (related) related.checked = true;
+    interactive.checked = workshops;
+    statusFilter.value = status;
+    search.value = category.value = level.value = '';
+    if (refresh && scenario) start(sequence.find(({ id }) => id === scenario.id)!);
+    refresh = false;
+    browse();
+  }
+  function launch(target?: string) {
+    if (!target && guideItems.length > 1) return openCatalog();
+    dialog.showModal();
     if (scenario && !refresh && (target ? target === scenario.id : home || guideIds.includes(scenario.id))) {
       return showLesson();
     }
@@ -584,7 +611,10 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     load(initial.find((item) => item.id === id) ?? initial[0], initial);
   }
   open.addEventListener('click', () => launch());
-  launcher.querySelector('#workshops')?.addEventListener('click', () => launch(undefined, true));
+  launcher.querySelector('#workshops')?.addEventListener('click', () => openCatalog('', true));
+  for (const button of launcher.querySelectorAll<HTMLButtonElement>('.shortcuts button')) {
+    button.addEventListener('click', () => openCatalog(button.value));
+  }
   resume?.addEventListener('click', () => launch(resume.value));
   window.addEventListener('storage', (event) => {
     if (event.key && !event.key.startsWith(namespace)) return;

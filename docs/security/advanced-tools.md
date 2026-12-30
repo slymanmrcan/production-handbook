@@ -19,7 +19,7 @@ Bu sayfa tekil bir host'u harden etmek için değil, güvenlik operasyonunu merk
 
 ### Wazuh
 
-Wazuh, agent tabanlı merkezi güvenlik katmanıdır. Log toplama, FIM, detection ve alarm korelasyonu için kullanılır.
+[Wazuh ajanı ve dosya bütünlüğü](wazuh.md) rehberinde bir değişikliğin merkezdeki alarm kaydına kadar nasıl izlendiğini deneyin. Wazuh, ajan günlüklerini toplar ve güvenlik olaylarını ilişkilendirir.
 
 - Güçlü olduğu alan: merkezi görünürlük
 - Zayıf olduğu alan: tek host üzerinde hızlı ve hafif kurulum
@@ -68,8 +68,8 @@ Bu araçlar dışarıdan veya ağ üzerinden zafiyet taraması yapar.
 ## Verification
 
 ```bash
-systemctl is-active wazuh-agent 2>/dev/null || true
-osqueryi --version 2>/dev/null || true
+systemctl is-active wazuh-agent
+osqueryi --version
 lynis audit system -Q
 ```
 

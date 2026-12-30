@@ -64,15 +64,15 @@ Klasik kernel modülü (`kmod`) her kernel güncellemesinde DKMS derlemesi ve `l
 
 ### 1. Temel Servis Ayarları (`/etc/falco/config.d/local.yaml`)
 
-Ana `/etc/falco/falco.yaml` dosyasını doğrudan düzenlemek yerine drop-in dosyası kullanın. JSON formatı merkezi loglama ve ayrıştırma için önerilir:
+Ana `/etc/falco/falco.yaml` dosyasının `config_files` listesinde `/etc/falco/config.d` dizinini kontrol edin. [Falco ayarlarında](https://github.com/falcosecurity/falco/blob/master/falco.yaml) `json_output` olayların biçimini, `priority` ise çalıştırılacak kuralların en düşük önem seviyesini belirler. Örnekte `warning` ve daha yüksek önemdeki kurallar etkin kalır.
 
 ```bash
 sudo install -d -m 755 /etc/falco/config.d
 
 cat <<'EOF' | sudo tee /etc/falco/config.d/local.yaml > /dev/null
 json_output: true
-json_include_output_property: true
 priority: warning
+json_include_output_property: true
 log_stderr: true
 log_syslog: true
 EOF
@@ -88,14 +88,14 @@ sudo chmod 644 /etc/falco/config.d/local.yaml
 # /etc/falco/falco_rules.local.yaml
 
 # Örnek 1: Production container içinde paket yöneticisi çalıştırılması
-- rule: Package Manager Launched in Container
+- rule: Handbook Package Manager in Container
   desc: Detect apt/apk/yum execution inside a running container
   condition: >
     spawned_process and container and
     proc.name in (apt, apt-get, dpkg, apk, yum, dnf, pip, pip3)
   output: >
     Package manager launched in container (user=%user.name container=%container.name
-    image=%container.image.repository cmd=%proc.cmdline)
+    image=%container.image.repository process=%proc.name)
   priority: WARNING
   tags: [container, software_mgmt]
 
@@ -144,25 +144,23 @@ Falco olaylarında öncelik sırası ve temel alanlar:
 falco --version
 grep -q 'signed-by=/usr/share/keyrings/falco-archive-keyring.gpg' /etc/apt/sources.list.d/falcosecurity.list && echo "OK: signed-by"
 
-# 2. Kural sözdizimi doğrulaması
-sudo falco --validate /etc/falco/falco_rules.local.yaml
+# 2. Yerel kuralları dayandıkları ana kurallarla birlikte doğrula
+sudo falco --validate /etc/falco/falco_rules.yaml --validate /etc/falco/falco_rules.local.yaml
 
-# 3. modern eBPF servisi aktif mi?
+# 3. modern eBPF birimini ve yerel çıktı ayarlarını kontrol et
 sudo systemctl is-active falco-modern-bpf
-
-# 4. Canlı tetikleme testi (pinlenmiş minimal imaj ile zararsız read testi)
-docker run --rm alpine:3.20 sh -c 'cat /etc/shadow > /dev/null 2>&1 || true'
-
-# 5. Olayın journald'a düştüğünü doğrula
-sudo journalctl -u falco-modern-bpf --since "2 minutes ago" --no-pager | grep -i -E 'shadow|shell|sensitive'
+sudo grep -E '^(json_output|priority):' /etc/falco/config.d/local.yaml
 ```
 
-Beklenen sonuç:
+[`--validate`](https://falco.org/docs/reference/daemon/cli-arguments/) kural dosyalarını denetler. Olay teslimini ayrıca sınayın. Staging ortamında `web-maint-1` adında çalışan, root dışı kullanıcılı ve `dpkg` kurulu bir bakım konteyneri varsa aşağıdaki sürüm sorgusu için değişiklik kaydı açın.
 
-- `falco --version` kurulu sürümü döner; depo `signed-by` ile tanımlıdır
-- `falco --validate` sıfır hata ile geçer
-- `systemctl is-active falco-modern-bpf` çıktısı `active` olur
-- Test container'ı çalıştırıldıktan sonra `journalctl` çıktısında `Read sensitive file untrusted` veya `Terminal shell in container` benzeri JSON alarm satırı görünür
+```bash
+docker exec web-maint-1 dpkg --version
+sudo journalctl -u falco-modern-bpf --since '2 minutes ago' -o cat --no-pager |
+  jq -Rr 'fromjson? | select(.rule == "Handbook Package Manager in Container") | [.time, .priority, .output_fields["container.name"], .output_fields["proc.name"]] | @tsv'
+```
+
+Servis `active` olmalı. Test penceresinde `web-maint-1` ve `dpkg` değerlerini hem yerel çıktıda hem merkezi alıcıda arayın. Olay görünmüyorsa yerel kuralların yüklenme sırasını, minimum önem seviyesini ve [çıktı kanalını](https://falco.org/docs/concepts/outputs/channels/) doğrulayın. Ham komut satırlarını bildirimlere taşımayın.
 
 ## Handbook İlişkisi
 

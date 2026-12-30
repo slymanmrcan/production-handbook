@@ -1,0 +1,76 @@
+{
+  "id": "falco-warning-output",
+  "title": "Falco alarmının neden görünmediğini bul",
+  "description": "Staging ortamında yerel bir kural, konteyner içinde paket yöneticisi başlatılınca WARNING üretiyor. Merkezi alıcı JSON bekliyor. Onaylı web-maint-1 denemesinin alarmını doğrula.",
+  "category": "Güvenlik",
+  "difficulty": "Orta",
+  "host": "web-01",
+  "directory": "/srv/review",
+  "relatedGuide": ["security/falco", "security"],
+  "steps": [
+    {
+      "question": "Yerel falco_rules.local.yaml dosyasında priority: içeren satırı sudo grep ile göster.",
+      "acceptedCommands": ["sudo grep 'priority:' /etc/falco/falco_rules.local.yaml", "sudo grep -F 'priority:' /etc/falco/falco_rules.local.yaml", "sudo grep -E '^[[:space:]]+priority:' /etc/falco/falco_rules.local.yaml"],
+      "expectedOutput": "  priority: WARNING",
+      "hint": "sudo grep sonrasında priority: ifadesini ve /etc/falco/falco_rules.local.yaml yolunu kullan.",
+      "explanation": "Kural WARNING düzeyinde. Daha yüksek bir alt sınır seçilirse bu kural çalışmaz.",
+      "verification": "Kuralın önem düzeyini belirledin."
+    },
+    {
+      "type": "fix",
+      "file": "/etc/falco/config.d/local.yaml",
+      "question": "JSON çıktısını aç. Minimum önem seviyesini WARNING ve daha önemli olayları kapsayacak şekilde küçük harfle düzelt.",
+      "template": "json_output: {{}}\npriority: {{}}",
+      "fields": [
+        { "label": "JSON çıktısı", "initial": "false", "answers": ["true"], "hint": "YAML mantıksal değerini tırnaksız yaz." },
+        { "label": "Minimum önem", "initial": "error", "answers": ["warning"], "hint": "Kuralın önem düzeyini küçük harflerle gir." }
+      ],
+      "hint": "error alt sınırı WARNING olaylarını dışarıda bırakır.",
+      "explanation": "warning eşiği bu kuralı çalıştırır. JSON çıktısı merkezi alıcının alanları ayrı okumasını sağlar.",
+      "verification": "Alarm biçimini ve önem eşiğini düzelttin."
+    },
+    {
+      "question": "Yerel kural ana dosyadaki makroları kullanıyor. sudo falco ile önce ana, sonra yerel kural dosyasını ayrı --validate seçenekleriyle denetle. Başarılıysa OK yazdır.",
+      "acceptedCommands": ["sudo falco --validate /etc/falco/falco_rules.yaml --validate /etc/falco/falco_rules.local.yaml && echo OK", "sudo falco -V /etc/falco/falco_rules.yaml -V /etc/falco/falco_rules.local.yaml && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "/etc/falco/ altında falco_rules.yaml ve falco_rules.local.yaml dosyalarını sırayla ver. Sona && echo OK ekle.",
+      "explanation": "Kural dosyalarının doğrulanması merkezi teslimi garanti etmez. Test olayının ulaştığını ayrıca kontrol et.",
+      "verification": "Kuralları bağımlılık sırasıyla doğruladın."
+    },
+    {
+      "question": "Ekip ayarları uyguladı ve test olayını merkezden event.json olarak aldı. jq ile output_fields altındaki container.name ve proc.name değerlerini ayrı satırlara tırnaksız yazdır.",
+      "acceptedCommands": ["jq -r '.output_fields[\"container.name\"], .output_fields[\"proc.name\"]' event.json", "jq -r '.output_fields | .[\"container.name\"], .[\"proc.name\"]' event.json", "jq -r '.output_fields | .\"container.name\", .\"proc.name\"' event.json"],
+      "expectedOutput": "web-maint-1\ndpkg",
+      "hint": "jq -r filtresinde .output_fields[\"container.name\"], .output_fields[\"proc.name\"] kullan.",
+      "explanation": "Konteyner adı onaylı hedefle eşleşiyor. Ham komut satırına ihtiyaç duymadan süreç adını okudun.",
+      "verification": "Merkezi alarmın hedefini ve sürecini doğruladın."
+    },
+    {
+      "type": "answer",
+      "question": "Paket yöneticisi kuralını hangi süreç tetikledi?",
+      "acceptedCommands": ["dpkg"],
+      "hint": "İkinci satırdaki süreç adını yaz.",
+      "explanation": "dpkg sürüm kontrolü de kuralı tetikleyebilir. Bu olaydan paketin kurulduğu sonucu çıkmaz."
+    },
+    {
+      "type": "decision",
+      "question": "Aynı kural üretim API’sinde de tetikleniyor. Onay yalnız staging için verilmiş. Ne yaparsın?",
+      "choices": [
+        { "text": "Üretim olayını ayrı inceleyip zaman ve aktör kaydını doğrularım" },
+        { "text": "İki alarmı aynı bakım numarasıyla kapatırım", "feedback": "Bakım onayı üretim API’sini kapsamıyor." },
+        { "text": "Minimum seviyeyi tekrar error yaparım", "feedback": "Bu değişiklik diğer WARNING kurallarını da kapsam dışına çıkarabilir." }
+      ],
+      "correct": 0,
+      "hint": "Bakım onayının hangi ortamı kapsadığını kontrol et.",
+      "explanation": "Şüpheli davranışı değerlendirirken ortam, iş yükü ve işlemi başlatan kişi önemlidir.",
+      "verification": "Onaylı denemeyi üretim olayından ayırdın."
+    }
+  ],
+  "verification": "sudo systemctl is-active falco-modern-bpf ile servisi kontrol et. jq -r '.time, .rule' event.json ile zaman ve kuralı yerel olay kaydıyla karşılaştır.",
+  "quiz": {
+    "question": "Falco alarmının gelmesi doğrudan neyi gösterir?",
+    "choices": ["İşlemin güvenlik duvarında engellendiğini", "İzlenen davranışın bir kuralla eşleştiğini", "İmajın tüm paketlerinin güncel olduğunu"],
+    "correct": 1,
+    "explanation": "Alarm bir tespit kaydıdır. Müdahale sonucunu ayrıca doğrula."
+  }
+}

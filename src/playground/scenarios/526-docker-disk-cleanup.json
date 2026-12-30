@@ -1,7 +1,7 @@
 {
   "id": "docker-disk-cleanup",
   "title": "Docker disk tüketimini yorumla ve güvenli temizlik planla",
-  "description": "Sunucuda Docker disk alanı %88 doluluğa ulaştı. Host üzerinde önceki sürümün geri dönüş imajı orders:2.4.1 ve durdurulmuş bakım işine ait pgdata_backup hacmi bulunuyor. Disk kullanımını incele, korunacak veriyi belirle ve temizlik politikasını güvenli hâle getir.",
+  "description": "Docker’ın kullandığı disk %88 dolu. Hiçbir konteynerin kullanmadığı orders:2.4.1 imajı geri dönüş için saklanıyor. Bakım işinden kalan pgdata_backup hacmi de şu an hiçbir konteynere bağlı değil. İkisini de koruyarak yer açmayı planla.",
   "category": "Docker",
   "difficulty": "Orta",
   "directory": "/srv/ops",
@@ -27,27 +27,27 @@
       "type": "decision",
       "question": "Geri dönüş imajı orders:2.4.1 ile pgdata_backup hacmini koruyarak en güvenli biçimde yer açmak için hangi işlemi seçersin?",
       "choices": [
-        { "text": "docker system prune -a --volumes çalıştırmak", "feedback": "-a kullanılmayan geri dönüş imajını, --volumes ise aktif konteynere bağlı olmayan pgdata_backup hacmini geri dönüşsüz siler." },
-        { "text": "docker volume prune ile aktif görünmeyen hacmi kaldırmak", "feedback": "Aktif konteyneri olmayan bir hacim hâlâ yedek veya durdurulmuş servis verisi taşıyabilir. Sahipliği doğrulanmadan silinmemelidir." },
+        { "text": "docker system prune -a --volumes çalıştırmak", "feedback": "-a seçeneği kullanılmayan orders:2.4.1 imajını da siler. Buradaki --volumes yalnızca kullanılmayan anonim hacimleri kapsar. pgdata_backup adlandırılmış bir hacimdir." },
+        { "text": "docker volume prune --all ile kullanılmayan hacimleri kaldırmak", "feedback": "--all seçeneği kullanılmayan adlandırılmış hacimleri de kapsar. Hiçbir konteynere bağlı olmayan pgdata_backup silinebilir." },
         { "text": "Yalnızca docker builder prune ile derleme önbelleğini temizlemek" }
       ],
       "correct": 2,
       "hint": "Kalıcı veri hacimlerine ve durdurulmuş sürüm imajlarına dokunmayan temizlik komutunu seç.",
-      "explanation": "docker builder prune yalnızca derleme önbelleğini temizleyerek 14.6GB alan açar; imajlara ve hacimlere dokunmaz.",
+      "explanation": "docker builder prune yalnızca derleme önbelleğini hedefler. Tablodaki 14.6GB bir tahmindir. Varsayılan temizlik tüm kullanılmayan önbelleği kapsamaz. Açılan alanı işlem sonrasında ölç.",
       "verification": "Veri ve geri dönüş imajını koruyan güvenli temizlik adımını seçtin."
     },
     {
       "type": "fix",
-      "file": "maintenance-policy.env",
-      "question": "Haftalık bakım politikasında hacim temizleme izni açık bırakılmış ve imaj temizleme yaş filtresi 0h ayarlanmış. Hacim temizliğini kapat (0) ve yaş filtresini 7 gün (168h) olarak düzelt.",
-      "template": "ALLOW_VOLUME_PRUNE={{}}\nPRUNE_UNTIL={{}}",
+      "file": "maintenance.sh için ortam değişkenleri",
+      "question": "El kitabındaki maintenance.sh betiği genel imaj temizliği de yapıyor. Hacim temizliğini kapat (0) ve hiçbir silme işlemi yapmadan planı görmek için deneme modunu aç (1).",
+      "template": "ALLOW_VOLUME_PRUNE={{}}\nDRY_RUN={{}}",
       "fields": [
         { "label": "Hacim temizleme izni", "initial": "1", "answers": ["0"], "hint": "Otomatik bakımda hacim silmeyi kapalı tutmak için 0 değerini yaz." },
-        { "label": "Temizlik yaş filtresi", "initial": "0h", "answers": ["168h"], "hint": "Yedi güne karşılık gelen saat değerini 168h biçiminde yaz." }
+        { "label": "Deneme modu", "initial": "0", "answers": ["1"], "hint": "Betik, DRY_RUN değeri 1 olduğunda temizlik komutlarını yalnızca yazdırır." }
       ],
-      "hint": "Otomatik bakımda hacimler korunmalı, eski katmanlar ise belirli bir yaş eşiğiyle temizlenmelidir.",
-      "explanation": "ALLOW_VOLUME_PRUNE=0 kalıcı veriyi korur. 168h eşiği son yedi gün içinde üretilmiş geri dönüş imajlarının silinmesini önler.",
-      "verification": "Bakım politikasında hacim korumasını ve 168h yaş eşiğini düzelttin."
+      "hint": "ALLOW_VOLUME_PRUNE hacim temizliğini, DRY_RUN komutların sadece yazdırılmasını kontrol eder.",
+      "explanation": "ALLOW_VOLUME_PRUNE=0 yalnızca docker volume prune adımını atlar. DRY_RUN=1 ile docker system prune -af dahil tüm temizlik komutlarını çalıştırmadan görürsün. Geri dönüş imajını korumak için bu planı uygulama.",
+      "verification": "Bakım betiğini silme yapmadan inceleyecek şekilde ayarladın."
     },
     {
       "question": "Ekip yalnızca derleme önbelleğini temizledi. Yerel hacim adlarını docker volume ls ile yalnız ad olarak listele ve korunduklarını doğrula.",

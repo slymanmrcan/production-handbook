@@ -398,5 +398,7 @@ Beklenen sonuç:
 - [Docker Gateway Mimarisi](../security/docker-gateway.md): Uygulamanın neden yalnızca `127.0.0.1` üzerinde dinlediği ve UFW bypass koruması.
 - [Secret Yönetimi ve Gitleaks](../security/secrets.md): Commit öncesi secret taraması ve CI secret hijyeni.
 - [Trivy (Image Taraması)](../security/trivy.md): Deploy öncesi CVE kapısı.
+- [SonarQube ile kod analizi](sonarqube.md) yayın adayının Quality Gate sonucunu doğrular.
+- [Renovate ile bağımlılık güncellemeleri](renovate.md) sürüm değişikliklerini inceleme ve CI sürecine taşır.
 - [Deploy Geri Alma Runbook](../runbooks/deploy-rollback.md): Otomatik rollback yetmediğinde veya DB migration kaynaklı sorunlarda manuel müdahale prosedürü.
 - [Docker Compose Rehberi](docker-compose.md): Compose v2 yaşam döngüsü ve üretim komutları.

@@ -1,0 +1,76 @@
+{
+  "id": "crowdsec-nginx-source",
+  "title": "CrowdSec için Nginx log kaynağını düzelt",
+  "description": "Host üzerindeki Nginx erişim günlüğüne yeni istekler geliyor. crowdsecurity/nginx koleksiyonu yüklü, ancak CrowdSec bu satırları ayrıştıramıyor. Kaynağı kontrol edip motorun hangi aşamaya kadar çalıştığını belirle.",
+  "category": "Güvenlik",
+  "difficulty": "Orta",
+  "host": "edge-01",
+  "directory": "~",
+  "relatedGuide": ["security/crowdsec", "security"],
+  "steps": [
+    {
+      "question": "sudo test ile /var/log/nginx/access.log dosyasının okunabildiğini kontrol et. Yalnız başarılıysa OK yazdır.",
+      "acceptedCommands": ["sudo test -r /var/log/nginx/access.log && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "Okuma izni için test -r, başarı koşulu için && echo OK kullan.",
+      "explanation": "Dosyaya yönetici erişimi var. CrowdSec hizmetinin doğru kaynağı işlediğini kendi sayaçlarından doğrulayacaksın.",
+      "verification": "Günlük dosyasının yolunu kontrol ettin."
+    },
+    {
+      "type": "fix",
+      "file": "/etc/crowdsec/acquis.d/nginx.yaml",
+      "question": "Tek kaynak doğru erişim günlüğünü okuyor ama ayrıştırıcı etiketi başka bir servise ait. Nginx için düzelt.",
+      "template": "filenames:\n  - /var/log/nginx/access.log\nlabels:\n  type: {{}}",
+      "fields": [
+        { "label": "Kaynak türü", "initial": "syslog", "answers": ["nginx"], "hint": "Web sunucusunun adını küçük harfle yaz." }
+      ],
+      "hint": "labels.type alanı kaynağın biçimini ayrıştırıcıya bildirir.",
+      "explanation": "Dosya yolu okunacak veriyi, nginx etiketi bu verinin nasıl ayrıştırılacağını belirtir. Aynı dosyayı ikinci bir tanımla tekrar okutma.",
+      "verification": "Erişim günlüğünü Nginx ayrıştırıcısına yönlendirdin."
+    },
+    {
+      "question": "Ana yapılandırmayı sudo crowdsec -c ile seçip -t ile sına. Yalnız başarılıysa OK yazdır.",
+      "acceptedCommands": ["sudo crowdsec -c /etc/crowdsec/config.yaml -t && echo OK", "sudo crowdsec -t -c /etc/crowdsec/config.yaml && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "Ana dosya /etc/crowdsec/config.yaml. Testten sonra && echo OK kullan.",
+      "explanation": "Yapılandırma testi geçti. Satırların gerçekten ayrıştırıldığını normal trafik altında denetlemek gerekir.",
+      "verification": "Yeniden yükleme öncesinde motor ayarlarını sınadın."
+    },
+    {
+      "question": "Ekip ayarı yükledi ve normal istekler geldi. sudo cscli metrics show ile yalnızca kaynak okuma (acquisition) metriklerini göster.",
+      "acceptedCommands": ["sudo cscli metrics show acquisition"],
+      "expectedOutput": "Acquisition Metrics:\nSource                          Lines read  Lines parsed  Lines unparsed\nfile:/var/log/nginx/access.log          24            23               1",
+      "table": true,
+      "hint": "metrics show sonuna acquisition ekle.",
+      "explanation": "Bir satır ayrıştırılamamış. Bu sayacın artıp artmadığını izleyerek log biçimlerini karşılaştır.",
+      "verification": "Okunan ve ayrıştırılan satırları ayırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Kaç istek satırı başarıyla ayrıştırılmış?",
+      "acceptedCommands": ["23"],
+      "hint": "Lines parsed sütunundaki sayıyı yaz.",
+      "explanation": "24 satırın 23’ü ayrıştırılmış. Bu sayı engellenen IP sayısını vermez."
+    },
+    {
+      "type": "decision",
+      "question": "Bir SSH adresi için etkin bir ban kararı da görüyorsun. Engelin uygulandığını nasıl doğrularsın?",
+      "choices": [
+        { "text": "Nginx ayrıştırma sayacını tekrar okuyarak", "feedback": "Sayaç yalnızca log işleme aşamasını gösterir." },
+        { "text": "Geçmiş alarmın zamanına bakarak", "feedback": "Alarm geçmişi güvenlik duvarının durumunu göstermez." },
+        { "text": "Bouncer’ın son sorgusunu ve firewall kuralını karşılaştırarak" }
+      ],
+      "correct": 2,
+      "hint": "Güvenlik duvarına kararı hangi bileşen taşır?",
+      "explanation": "Bouncer’ın güncel kararı alması ve ilgili trafik yolunda uygulaması gerekir.",
+      "verification": "Karar üretimi ile IP engelinin uygulanmasını ayırdın."
+    }
+  ],
+  "verification": "sudo cscli metrics show acquisition ile sayaçları, sudo cscli bouncers list ile son sorguyu kontrol et. sudo cscli decisions list içindeki etkin adresi kullanılan güvenlik duvarı kayıtlarıyla eşleştir.",
+  "quiz": {
+    "question": "Normal trafik varken Lines read sürekli sıfır. İlk neyi denetlersin?",
+    "choices": ["Dosya yolunu ve hizmetin okuma iznini", "Kararın kalan engelleme süresini", "Bouncer’ın kullandığı firewall zincirini"],
+    "correct": 0,
+    "explanation": "Ayrıştırmadan önce günlük kaynağına yeni satırların ulaştığını doğrulamak gerekir."
+  }
+}

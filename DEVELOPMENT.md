@@ -98,6 +98,10 @@ Alanlarda yalnızca baştaki ve sondaki boşluklar yok sayılır. Tırnaklar, ha
 
 Ana sayfadaki ilerleme yüzdesi doğru yanıtlanan adımların tüm senaryolardaki adımlara oranıdır. Son adım doğru yanıtlanınca senaryo tamamlanır. İsteğe bağlı mini test yüzdeyi etkilemez. **Kaldığın yerden devam et** yarım kalan bir senaryoyu, yoksa sıradaki senaryoyu açar.
 
+**Tüm senaryolar** kataloğu açar. İlk doğru yanıttan itibaren **Yarım kalanlar**, son doğru yanıttan itibaren **Tamamlananlar** kısayolu görünür. Katalogdaki ilerleme filtresi arama, kategori, seviye ve rehber filtreleriyle birlikte çalışır. **Sonraki senaryo** seçim anındaki liste sırasını izler.
+
+Özetteki **Adım adım çözüm** bölümü komut ve çıktı sorularında kaydedilen yanıt indeksini, yapılandırma ve karar adımlarında örnek çözümü kullanır. Disk senaryosunun ilk adımında `df -hT` kullanın. Senaryoyu tamamlayıp sayfayı yenileyin. **Tamamlananlar** üzerinden özeti açın ve ilk adımın tablosunda `Type` sütununu doğrulayın. İki senaryoyu yarım bırakıp bitmiş bir senaryonun mini testini yeniden yanıtlayın. **Kaldığın yerden devam et** en son çalıştığınız yarım senaryoyu açmalı.
+
 Simülasyon komutları çalıştırmaz ve girdileri sunucuya göndermez. `localStorage` içindeki `production-handbook:playground:v1:` anahtarları son senaryoyu, rehber yolunu, adımı ve yanıtların sayısal indekslerini tutar. Terminal geçmişi JSON’daki geçerli yanıtlardan yeniden oluşturulur. Adım veya yanıt sıralaması değişip eski kayıtlar geçersiz hale gelirse ilgili senaryoya yeni bir `id` verin.
 
 ---

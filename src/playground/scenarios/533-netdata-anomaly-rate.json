@@ -1,0 +1,77 @@
+{
+  "id": "netdata-anomaly-rate",
+  "title": "Netdata ile kaynak kullanımındaki sapmayı yorumla",
+  "description": "Sunucuda gece yedeklemesi başladı. Netdata panelini dış erişime açmadan incele. Bu makinenin ML modelleri daha önce eğitilmiş. Son beş dakikadaki anomali oranını uygulamanın gecikme kaydıyla karşılaştır.",
+  "category": "İzleme",
+  "difficulty": "Orta",
+  "host": "web-01",
+  "directory": "/srv/review",
+  "relatedGuide": ["how-to/netdata", "security"],
+  "steps": [
+    {
+      "type": "config",
+      "file": "/etc/netdata/netdata.conf",
+      "question": "Web sunucusunu yalnız IPv4 loopback üzerinde 19999 portuna bağla ve yerel makine öğrenmesini yes ile etkinleştir.",
+      "template": "[web]\n    bind to = {{}}\n\n[ml]\n    enabled = {{}}",
+      "fields": [
+        { "label": "Yerel adres ve port", "answers": ["127.0.0.1:19999"], "hint": "IPv4 loopback adresini ve portu iki nokta ile birleştir." },
+        { "label": "Model eğitimi", "answers": ["yes"], "hint": "Etkinleştirmek için İngilizce evet yaz." }
+      ],
+      "hint": "Web ve ML bölümleri farklı ayarları yönetir.",
+      "explanation": "Yerel panel SSH tüneliyle incelenebilir. Her metriğin geçmişi olağan davranışın öğrenilmesine katkı sağlar.",
+      "verification": "Paneli yerel erişimle sınırladın ve ML özelliğini açtın."
+    },
+    {
+      "question": "Ayarlar uygulandı. ss ile 19999 portundaki dinleyen TCP soketlerini başlıksız ve sayısal olarak göster.",
+      "acceptedCommands": ["ss -H -lnt 'sport = :19999'", "sudo ss -H -lnt 'sport = :19999'"],
+      "expectedOutput": "LISTEN 0      4096       127.0.0.1:19999      0.0.0.0:*",
+      "table": true,
+      "hint": "ss için -H -lnt ve 'sport = :19999' filtresini kullan.",
+      "explanation": "Yerel adres 127.0.0.1. Sağ sütunda görülen 0.0.0.0:* karşı uç için kullanılan gösterimdir.",
+      "verification": "Dinleyen yerel adresi doğruladın."
+    },
+    {
+      "question": "Netdata API’sinden alınan rate.json tek bir beş dakikalık ortalama içeriyor. jq ile data dizisinin ilk satırındaki ikinci değeri yazdır.",
+      "acceptedCommands": ["jq '.data[0][1]' rate.json", "jq -r '.data[0][1]' rate.json", "jq -e '.data[0][1] | numbers' rate.json"],
+      "expectedOutput": "8.5",
+      "hint": "İndeksler sıfırdan başlar. İlk satır [0], ölçüm sütunu [1].",
+      "explanation": "anomaly_detection.anomaly_rate grafiği olağandışı işaretlenen metrik boyutlarının yüzdesini verir.",
+      "verification": "Anomali grafiğindeki ortalama değeri okudun."
+    },
+    {
+      "type": "answer",
+      "question": "Bu zaman aralığında metrik boyutlarının ortalama yüzde kaçı olağandışı işaretlenmiş? Yalnız sayıyı yaz.",
+      "acceptedCommands": ["8.5", "8,5"],
+      "hint": "Son sayıyı yüzde işareti olmadan gir.",
+      "explanation": "Oran CPU kullanım yüzdesini veya hata veren isteklerin payını göstermez."
+    },
+    {
+      "question": "Aynı zaman aralığındaki gecikme ve hata kaydını service.log dosyasının son satırından oku.",
+      "acceptedCommands": ["tail -n 1 service.log", "tail -1 service.log", "tail -n1 service.log"],
+      "expectedOutput": "02:00–02:05 UTC  p95=115ms  errors=0  backup=running",
+      "hint": "tail ile tek satır iste.",
+      "explanation": "Serviste hata görünmüyor. p95, ekibin 250 ms sınırının altında. Yedeklemenin disk etkisini ayrıca incele.",
+      "verification": "Anomali sinyalini kullanıcı etkisiyle karşılaştırdın."
+    },
+    {
+      "type": "decision",
+      "question": "p95 hedefi 250 ms, hata sayısı sıfır ve yedekleme sürüyor. İlk adımın ne olur?",
+      "choices": [
+        { "text": "Tek bir anomali yüzdesiyle sunucuyu yeniden başlatırım", "feedback": "Bu işlem yedeklemeyi kesebilir ve neden hakkında bilgi vermez." },
+        { "text": "Sapan metrikleri yedekleme saatleri ve disk beklemeleriyle karşılaştırırım" },
+        { "text": "Tüm gelecek yedekleme saatlerinde alarm bildirimlerini kapatırım", "feedback": "Bakım sırasında da bağımsız bir arıza oluşabilir." }
+      ],
+      "correct": 1,
+      "hint": "Aynı saatlerde hangi kaynakların sıra dışı davrandığına bak.",
+      "explanation": "Anomali incelemeye başlamak için bir işarettir. Yedekleme sonrasında kaynakların normale dönüp dönmediğini izle.",
+      "verification": "Müdahaleden önce kaynak sapmasının nedenini araştırmayı seçtin."
+    }
+  ],
+  "verification": "ss -H -lnt 'sport = :19999' çıktısında yalnız 127.0.0.1:19999 bekle. jq '.data[0][1]' rate.json değerini aynı aralıktaki p95 ve hata oranıyla karşılaştır.",
+  "quiz": {
+    "question": "Yeni bir makinede henüz anomali verisi yok. Neyi kontrol edersin?",
+    "choices": ["Veri toplama ve model eğitim durumunu", "Günlüklerin otomatik silinme süresini", "Uygulama imajının yayın etiketini"],
+    "correct": 0,
+    "explanation": "Modellerin geçmiş ölçümlere ihtiyacı vardır. Eksik veriyi sıfır anomali olarak yorumlama."
+  }
+}

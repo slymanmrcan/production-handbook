@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { checkFields, commandKey, matchAnswer, readProgress, solution } from '../src/playground/exercise.ts';
+import { checkFields, commandKey, commandOutput, lessonStatus, matchAnswer, readProgress, solution } from '../src/playground/exercise.ts';
 
 const directory = new URL('../src/playground/scenarios/', import.meta.url);
 const lessons = readdirSync(directory).filter((name) => name.endsWith('.json'))
@@ -207,4 +207,74 @@ test('corrupt or out-of-range v1 progress is discarded', () => {
     '{"index":0,"answers":[2]}', '{"index":0,"answers":["1"]}', '{"index":1,"answers":[0,0]}']) {
     assert.deepEqual(readProgress({ counts: [2] }, raw), { index: 0, answers: [] });
   }
+});
+
+test('catalog status counts correct answers, including the last step before the summary', () => {
+  const item = { counts: [2, 1] };
+  for (const [record, status, solved] of [
+    [null, 'new', 0],
+    [{ index: 0, answers: [] }, 'new', 0],
+    [{ index: 1, answers: [3] }, 'new', 0],
+    [{ index: 0, answers: [1] }, 'started', 1],
+    [{ index: 1, answers: [1] }, 'started', 1],
+    [{ index: 1, answers: [1, 0] }, 'completed', 2],
+    [{ index: 2, answers: [1, 0], choice: 0 }, 'completed', 2],
+  ]) {
+    assert.deepEqual(lessonStatus(item, record && JSON.stringify(record)), { item, status, solved, total: 2 });
+  }
+});
+
+test('step review restores the selected alternative and its output, including tables', () => {
+  for (const { steps } of lessons) {
+    for (const task of steps) {
+      if (!task.acceptedCommands) {
+        assert.equal(solution(task, 0), solution(task));
+        continue;
+      }
+      for (const [index, answer] of task.acceptedCommands.entries()) {
+        assert.equal(solution(task, index), answer);
+        if (task.type !== 'answer') {
+          assert.equal(commandOutput(task, answer), task.outputByCommand?.[answer] ?? task.expectedOutput);
+        }
+      }
+    }
+  }
+  const disk = step('disk-full', 1);
+  assert.match(commandOutput(disk, solution(disk, 2)), /Type\s+Size/);
+  assert.doesNotMatch(commandOutput(disk, solution(disk)), /Type\s+Size/);
+});
+
+test('Docker exercises retain log limits, isolate password paths and preview maintenance', () => {
+  const daemon = JSON.parse(solution(step('docker-daemon-json', 2)));
+  assert.deepEqual(daemon['log-opts'], { 'max-size': '10m', 'max-file': '3' });
+  assert.equal(daemon['live-restore'], true);
+  const file = step('compose-file-secrets', 5);
+  for (const command of file.acceptedCommands) {
+    assert.ok(command.endsWith("grep '^POSTGRES_PASSWORD_FILE='"));
+    assert.equal(commandOutput(file, command), 'POSTGRES_PASSWORD_FILE=/run/secrets/db_password');
+  }
+  assert.equal(solution(step('docker-disk-cleanup', 4)), 'ALLOW_VOLUME_PRUNE=0\nDRY_RUN=1');
+});
+
+test('tool workshops link back to their guides and teach the documented configuration', () => {
+  for (const id of [
+    'trivy-archive-policy', 'crowdsec-nginx-source', 'falco-warning-output', 'netdata-anomaly-rate',
+    'sonarqube-quality-gate', 'renovate-dependency-review', 'wazuh-fim-delivery',
+  ]) {
+    const lesson = lessons.find((item) => item.id === id);
+    assert.ok(lesson.relatedGuide.includes('security'), id);
+    const guide = new URL('../docs/' + lesson.relatedGuide[0] + '.md', import.meta.url);
+    const settings = lesson.steps.findLast((task) => task.fields);
+    assert.ok(readFileSync(guide, 'utf8').includes(solution(settings)), id);
+  }
+});
+
+test('monitoring and CI exercises reject public access, content diffs and bypassed checks', () => {
+  assert.deepEqual(checkFields(step('netdata-anomaly-rate', 1), ['0.0.0.0:19999', 'yes']), [false, true]);
+  assert.deepEqual(checkFields(step('wazuh-fim-delivery', 2), ['yes', 'yes']), [true, false]);
+  assert.deepEqual(checkFields(step('sonarqube-quality-gate', 2), ['false', '300']), [false, true]);
+  assert.deepEqual(checkFields(step('trivy-archive-policy', 1), ['true', '0']), [false, false]);
+  const policy = JSON.parse(solution(step('renovate-dependency-review', 2)));
+  assert.equal(policy.automerge, false);
+  assert.deepEqual(policy.packageRules[0].matchUpdateTypes, ['minor', 'patch']);
 });

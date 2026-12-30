@@ -1,18 +1,14 @@
 # CrowdSec ile Modern Koruma 🛡️
 
-**CrowdSec**, kitlesel istihbarat (crowd-sourced intelligence) kullanan modern bir güvenlik aracıdır. Fail2Ban'in "yeni nesil" halefi olarak düşünülebilir.
+CrowdSec erişim günlüklerini ayrıştırır, şüpheli olayları ilişkilendirir ve gerektiğinde süreli bir karar üretir. IP engelini güvenlik duvarına **bouncer** uygular.
 
-> [!CAUTION] > **Önce Fail2ban'i Silin:** CrowdSec kurmadan önce sunucunuzda Fail2ban varsa mutlaka durdurun ve kaldırın. İkisi aynı anda **çalışmamalıdır** (Çakışma yaratır).
->
-> ```bash
-> sudo systemctl stop fail2ban && sudo apt remove fail2ban
-> ```
+:::caution[Mevcut erişimi koruyun]
+Geçişi önce staging ortamında deneyin. [Fail2ban](fail2ban.md) kullanıyorsanız yeni akışı doğrulamadan mevcut korumayı kaldırmayın. Aynı trafiğe iki ayrı aracın kural yazmasını önleyin. Geçiş sırasında ikinci SSH oturumunu ve sağlayıcı konsolunu hazır tutun.
+:::
 
 ---
 
-## 🔑 Terimler Sözlüğü (Sözlük)
-
-CrowdSec dünyasına girmeden önce bu dört terimi bilmek hayat kurtarır:
+## Terimler
 
 | Terim          | Anlamı         | Açıklama                                                                                  |
 | :------------- | :------------- | :---------------------------------------------------------------------------------------- |
@@ -24,46 +20,42 @@ CrowdSec dünyasına girmeden önce bu dört terimi bilmek hayat kurtarır:
 
 ---
 
-## 1. Neden CrowdSec? (Fail2Ban vs CrowdSec)
+## 1. Hangi bileşen gerekli?
 
-Fail2Ban sadece **sizin** loglarınızı okur. CrowdSec ise **herkesin** deneyiminden faydalanır.
+Günlükleri incelemek için CrowdSec motoru ve ilgili servisin koleksiyonu gerekir. Engelleme için bir bouncer seçin. Bir alarmın oluşması, etkin bir karar üretildiğini veya güvenlik duvarının trafiği engellediğini tek başına kanıtlamaz.
 
-Dünyanın bir ucundaki saldırgan başka bir CrowdSec kullanıcısına saldırdığında, IP adresi "kötü niyetli" olarak işaretlenir ve bu bilgi anında (veya kısa sürede) sizin sunucunuza da gelir. Böylece saldırgan daha kapınıza gelmeden engellenmiş olur.
+## 2. Kurulum (Debian/Ubuntu)
 
-| Özellik        | Fail2Ban                   | CrowdSec                          |
-| :------------- | :------------------------- | :-------------------------------- |
-| **Mantık**     | Log okur, Regex ile banlar | Log okur, Senaryo ile karar verir |
-| **İstihbarat** | Yok (Sadece yerel)         | **Var** (Küresel IP veritabanı)   |
-| **Hız**        | Hızlı                      | Çok Hızlı (Golang ile yazılmış)   |
-| **Yönetim**    | Dosya tabanlı (Basit)      | CLI + Web Konsol (Modern)         |
-| **IPv6**       | Zor                        | Tam Destek                        |
-
----
-
-## 2. Hızlı Kurulum (Debian/Ubuntu)
-
-Kurulum scripti gerekli repoları otomatik ekler.
+[Resmî Linux kurulumundaki](https://docs.crowdsec.net/u/getting_started/installation/linux/) APT yöntemini kullanın. Önce anahtarı geçici bir dizinde inceleyin. Parmak izini güvendiğiniz bağımsız bir kayıtla karşılaştırın.
 
 ```bash
-curl -s https://packagecloud.io/install/repositories/crowdsec/crowdsec/script.deb.sh | sudo bash
-sudo apt install -y crowdsec
+sudo apt-get update
+sudo apt-get install -y curl gnupg ca-certificates
+keydir=$(mktemp -d)
+curl -fsSL https://packagecloud.io/crowdsec/crowdsec/gpgkey -o "$keydir/crowdsec.asc" &&
+  gpg --show-keys --fingerprint "$keydir/crowdsec.asc"
 ```
 
-Kurulum sırasında CrowdSec, sunucunuzdaki servisleri (SSH, Nginx, Docker vb.) otomatik algılar ve uygun koleksiyonları kurar.
-
-### Firewall Bouncer Kurulumu (Zorunlu)
-
-CrowdSec tek başına sadece "tespit" yapar (Detect). Engelleme yapması (Remediate) için "Bouncer" şarttır.
+Eşleşme doğrulanırsa aynı oturumda yalnız bu depo için anahtarı tanımlayın. Mevcut depo tanımı varsa ikinci bir kayıt oluşturmayın.
 
 ```bash
-sudo apt install -y crowdsec-firewall-bouncer-iptables
+(
+  set -Eeuo pipefail
+  gpg --batch --yes --dearmor -o "$keydir/crowdsec.gpg" "$keydir/crowdsec.asc"
+  sudo install -d -m 0755 /etc/apt/keyrings
+  sudo install -m 0644 "$keydir/crowdsec.gpg" /etc/apt/keyrings/crowdsec.gpg
+  echo 'deb [signed-by=/etc/apt/keyrings/crowdsec.gpg] https://packagecloud.io/crowdsec/crowdsec/any any main' |
+    sudo tee /etc/apt/sources.list.d/crowdsec.list >/dev/null
+  sudo apt-get update
+  apt-cache policy crowdsec
+)
 ```
 
----
+Aday paketin kaynağı doğruysa `sudo apt-get install -y crowdsec` ile motoru kurun. `sudo cscli collections list` ile algılanan servisleri kontrol edin. Önce log akışını ve yönetim erişimini doğrulayın. Engelleme bileşenini son adımda ekleyin.
 
 ## 3. Kritik Ayar: Whitelist (Beyaz Liste) 🏳️
 
-**Kendimizi banlamayalım!** Kurulumdan hemen sonra kendi statik IP'nizi veya VPN IP'nizi beyaz listeye ekleyin.
+İstisna gerekiyorsa yalnızca doğruladığınız sabit yönetim adresini kullanın. Aşağıdaki örnek adresleri doğrudan uygulamayın. Paylaşımlı NAT arkasındaki tüm istemcileri kapsam dışı bırakmamaya dikkat edin.
 
 1.  Whitelist dosyasını oluşturun/düzenleyin:
 
@@ -85,33 +77,15 @@ sudo apt install -y crowdsec-firewall-bouncer-iptables
       #   - "192.168.0.0/24"
     ```
 
-3.  Servisi yeniden yükleyin:
+3.  Yapılandırmayı doğrulayıp servisi yeniden yükleyin.
+
     ```bash
-    sudo systemctl reload crowdsec
+    sudo crowdsec -c /etc/crowdsec/config.yaml -t && sudo systemctl reload crowdsec
     ```
 
----
+## 4. Kararları uygulamadan önce gözlemleyin
 
-## 4. Kurulum Sonrası Test (Simülasyon Modu) 🧪
-
-CrowdSec'i "Simülasyon" moduna alarak kararların gerçekten uygulanmamasını (sadece loglanmasını) sağlayabilirsiniz. İlk kurulumda önerilir.
-
-```bash
-# Simülasyonu aç
-sudo cscli simulation enable --global
-
-# Logları izle (Başka bir terminalden saldırı denemesi yapabilirsiniz)
-tail -f /var/log/crowdsec.log
-```
-
-Her şeyin düzgün çalıştığına emin olduktan sonra kapatmayı unutmayın:
-
-```bash
-sudo cscli simulation disable --global
-sudo systemctl reload crowdsec
-```
-
----
+Yeni motoru staging ortamında henüz bouncer bağlamadan çalıştırın. Normal trafik sırasında `sudo cscli metrics show acquisition` ile okunan ve ayrıştırılan satırları izleyin. `sudo cscli alerts list` ile alarm kayıtlarını inceleyin. Üretimdeki engelleme politikasını test için devre dışı bırakmayın.
 
 ## 5. Temel Komutlar (`cscli`)
 
@@ -133,11 +107,8 @@ sudo cscli bouncers list
 # Şu an kimler banlı?
 sudo cscli decisions list
 
-# Masum birini yanlışlıkla banladıysanız:
-sudo cscli decisions delete --ip 1.2.3.4
-
-# Manuel banlama (4 saatliğine)
-sudo cscli decisions add --ip 1.2.3.4 --duration 4h --reason "Canim istedi"
+# Örnek olayda yalnızca ilgili adresi sorgula
+sudo cscli decisions list --ip 198.51.100.24
 ```
 
 ### Uyarılar (Alerts)
@@ -149,77 +120,51 @@ sudo cscli alerts list
 
 ---
 
-## 6. Koleksiyonlar ve Senaryolar 📦
+## 6. Nginx günlüklerini bağlayın
 
-CrowdSec "Hub" mantığıyla çalışır. İhtiyacınız olan koruma paketlerini indirirsiniz.
+Önce `sudo cscli collections list` çıktısında `crowdsecurity/nginx` koleksiyonunu arayın. Eksikse `sudo cscli collections install crowdsecurity/nginx` ile ekleyin. [Koleksiyonun kullandığı log kaynağını](https://docs.crowdsec.net/u/troubleshooting/issue_mismatch_collections/) ayrıca tanımlayın.
 
 ```bash
-# Nginx koruması ekle (HTTP saldırıları için)
-sudo cscli collections install crowdsecurity/nginx
-sudo systemctl reload crowdsec
+sudo test -r /var/log/nginx/access.log && echo OK
+sudo grep -Rn 'nginx' /etc/crowdsec/acquis.yaml /etc/crowdsec/acquis.d/
 ```
 
-Varsayılan olarak `crowdsecurity/linux` (SSH, Sudo vb.) zaten kuruludur.
-
----
-
-## 7. Docker Entegrasyonu 🐳
-
-Docker kullanıyorsanız, container loglarını CrowdSec'e okutmalısınız.
-
-### Yöntem 1: Host Üzerinden (Önerilen)
-
-CrowdSec host makinede kuruluysa, Docker'ın log dizinini okuması yeterlidir: `acquis.yaml` dosyasına ekleyin.
+Aynı dosya bir joker desenle zaten okunuyorsa ikinci kez eklemeyin. Gerçek erişim günlüğünün yolu aşağıdaki örnekle uyuşuyorsa `/etc/crowdsec/acquis.d/nginx.yaml` içinde kullanın.
 
 ```yaml
-# /etc/crowdsec/acquis.yaml
 filenames:
-  - /var/lib/docker/containers/*/*.log
+  - /var/log/nginx/access.log
 labels:
-  type: docker
+  type: nginx
 ```
 
-### Yöntem 2: Tam Docker Stack (Compose Örneği)
-
-Eğer her şeyi Docker içinde çalıştırmak isterseniz örnek `docker-compose.yml`:
-
-```yaml
-version: "3"
-services:
-  crowdsec:
-    image: crowdsecurity/crowdsec
-    environment:
-      GID: "1000"
-      COLLECTIONS: "crowdsecurity/linux crowdsecurity/traefik" # İhtiyaç duyulanlar
-    volumes:
-      - ./crowdsec-db:/var/lib/crowdsec/data
-      - ./crowdsec-config:/etc/crowdsec
-      - /var/log/auth.log:/var/log/auth.log:ro
-    security_opt:
-      - no-new-privileges:true
-
-  bouncer-iptables:
-    image: crowdsecurity/crowdsec-firewall-bouncer-iptables
-    environment:
-      API_KEY: "${API_KEY}" # CrowdSec'ten alacağınız anahtar
-    cap_add:
-      - NET_ADMIN
-      - NET_RAW
-    network_mode: host # Firewall yönetimi için şart
+```bash
+sudo crowdsec -c /etc/crowdsec/config.yaml -t && sudo systemctl reload crowdsec
+sudo cscli metrics show acquisition
 ```
 
----
+Normal bir istekten sonra [kaynak metriklerini](https://docs.crowdsec.net/u/getting_started/post_installation/metrics/) tekrar okuyun. `Lines read` artmıyorsa dosya yolu ve okuma iznini kontrol edin. Okuma artarken `Lines parsed` sıfırda kalıyorsa etiket, koleksiyon ve Nginx log biçimini karşılaştırın.
 
-## 8. Web Konsol (Vizibilite) 🌍
+## 7. Engelleme ve Docker trafiği
 
-Sunucunuz ne yapıyor görmek için [app.crowdsec.net](https://app.crowdsec.net) adresine kayıt olun.
+[Firewall bouncer](https://docs.crowdsec.net/u/bouncers/firewall/) paketini host’un etkin güvenlik duvarına göre seçin. Örneğin nftables için `sudo apt-get install crowdsec-firewall-bouncer-nftables`, iptables için `sudo apt-get install crowdsec-firewall-bouncer-iptables` kullanılır. Yalnızca seçilen paketi bakım penceresinde kurun.
 
-1.  Hesap açın.
-2.  Sunucunuzdan kayıt komutunu girin:
-    ```bash
-    sudo cscli console enroll <SIZE_VERILEN_KOD>
-    ```
-3.  Artık saldırıları harita üzerinde canlı izleyebilirsiniz!
+Host üzerinde çalışan Nginx ve Docker’ın yönlendirdiği paketler farklı zincirlerden geçebilir. Docker’ın iptables arka ucunda yayımlanan edge portları için `DOCKER-USER` zincirini de inceleyin. [Docker Gateway](docker-gateway.md) kurallarını koruyun. Uygulama servislerine firewall yetkisi veya Docker soketi vermeyin.
+
+### Doğrulama
+
+```bash
+systemctl is-active crowdsec
+systemctl is-active crowdsec-firewall-bouncer
+sudo cscli bouncers list
+sudo cscli decisions list
+```
+
+Bouncer’ın son API sorgusu güncel olmalı. Etkin bir karar varsa hedef adresi ve kalan süreyi kullanılan arka uçtaki kuralla karşılaştırın. nftables için `sudo nft list ruleset`, iptables için `sudo iptables -S` ve ilgili `ipset` üyeliğini kontrol edin. İkinci yönetim oturumunun hâlâ bağlanabildiğini doğrulayın.
+
+## 8. Web konsolu
+
+[CrowdSec konsolu](https://app.crowdsec.net) isteğe bağlıdır. Kayıt öncesinde hangi olay verilerinin paylaşılacağını kontrol edin. Kayıt kodunu günlüklerde, destek taleplerinde veya repoda paylaşmayın.
 
 ---
 
