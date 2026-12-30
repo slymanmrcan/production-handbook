@@ -1,31 +1,57 @@
-# .NET Recipe
+# .NET API'yi kabuksuz imajda çalıştırın
 
-Bu recipe, production'da calisan bir .NET API veya web uygulamasini konteynerde minimal yuzeyle calistirmak icin kullanilir. Tercih edilen model chiseled imaj, non-root runtime ve host'tan bagimsiz state tasarimidir.
+Örnek [desteklenen .NET 10 LTS](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core) ve `net10.0` Web SDK projesi içindir. [Dockerfile şablonundan](../file-templates/dotnet-backend.md) tek projeli sürümü seçin. API ağ içinde `api:8080` üzerinden erişilebilir. Dışarıdan TLS bağlantısını yalnız proxy kabul eder.
 
-## Ne Zaman Secilir
+## Kestrel ayarlarını sınayın
 
-- ASP.NET Core API, worker veya minimal web app varsa
-- Runtime shell ihtiyaci yoksa
-- Uygulama reverse proxy arkasinda calisiyorsa
+Dene'de `lab-api-1` çalışıyor. İmajın varsayılan HTTP portu 8080. Bu uygulama ortam adını `ASPNETCORE_ENVIRONMENT` üzerinden okuyor. Gerçekte `DOTNET_ENVIRONMENT`, açık Kestrel uç noktaları ve `ASPNETCORE_URLS` gibi diğer ayarların etkisini kontrol edin.
 
-## Varsayimlar
+```bash
+docker inspect -f '{{if .State.Running}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' lab-api-1
+docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' lab-api-1 | grep '^ASPNETCORE_ENVIRONMENT='
+cp -n compose.override.yaml api.before
+nano compose.override.yaml
+```
 
-- Build CI'da veya ayrik bir build stage'de yapilir
-- Runtime container sadece publish cikisini tasir
-- Uygulama ic state'e degil dis servis ve volume'lere baglanir
-- Public port uygulamada degil proxy katmaninda sonlanabilir
+Sanal dosyanın tamamını değiştirin.
 
-## Hardening Kararlari
+```yaml
+services:
+  api:
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS: "8080"
+```
 
-- `jammy-chiseled` veya esdeger minimal imaj tercih edilir
-- `read_only` root filesystem kullanilir
-- Uygulama 8080 portunda çalışır ve ek ağ yeteneği istemez
-- `tmpfs` ile gecici dizinler yazilabilir tutulur
-- `no-new-privileges:true` varsayilan olur
+```bash
+docker compose config --quiet
+docker compose config --format json | jq -er '.services.api.environment.ASPNETCORE_ENVIRONMENT'
+docker compose up -d --no-deps --wait api
+docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' lab-api-1 | grep '^ASPNETCORE_ENVIRONMENT='
+docker compose exec -T api dotnet MyApp.dll --healthcheck
+echo $?
+```
 
-## Uygulama içinden sağlık kontrolü
+Ortam adı `Staging` değerinden `Production` değerine geçmeli. Başarılı sağlık kontrolü sessizdir. Yalnız Dene'de API'yi durdurun. `exited` durumunda Docker denetim sürecini başlatamaz. Çalışan bir konteynerde ise denetim başlayıp HTTP hatası alabilir. Sonra önceki ayarı geri yükleyin.
 
-[Ubuntu Chiseled imajlarında kabuk bulunmaz](https://github.com/dotnet/dotnet-docker/blob/main/documentation/ubuntu-chiseled.md). Aşağıdaki örnekte `dotnet MyApp.dll --healthcheck` ayrı bir süreçte çalışır. Yeni bir HTTP sunucusu açmadan yerel uç noktayı sınar. Kontrol dalını mevcut `Program.cs` dosyasında `using` satırlarından sonra, uygulamayı oluşturmadan önce ekleyin. Uygulamada zaten bir sağlık uç noktası varsa tekrar kaydetmeyin.
+```bash
+docker compose stop api
+docker inspect -f '{{if .State.Running}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' lab-api-1
+docker compose exec -T api dotnet MyApp.dll --healthcheck
+echo $?
+```
+
+```bash
+cp api.before compose.override.yaml
+docker compose config --quiet
+docker compose up -d --no-deps --wait api
+docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' lab-api-1 | grep '^ASPNETCORE_ENVIRONMENT='
+docker compose exec -T api dotnet MyApp.dll --healthcheck
+```
+
+## Sağlık denetimini uygulamaya ekleyin
+
+[Ubuntu Chiseled imajlarında](https://github.com/dotnet/dotnet-docker/blob/main/documentation/ubuntu-chiseled.md) kabuk bulunmaz. `Program.cs` dosyasında kontrol dalı sunucudan önce çalışır. Ayrı süreç yerel adrese gider. Yönlendirme, zaman aşımı ve bağlantı hatası başarısız sayılır.
 
 ```csharp
 if (args is ["--healthcheck"])
@@ -51,57 +77,30 @@ app.MapHealthChecks("/healthz");
 app.Run();
 ```
 
-Örnek, standart Web SDK örtük ad alanlarını kullanır. Yerel kontrolün HTTPS yönlendirmesine takılmadığını doğrulayın. Dış istemciler TLS üzerinden proxy'ye bağlanır.
+Örnek örtük ad alanlarını kullanır. `/healthz` bu uygulamada yalnız HTTP sürecini sınar. Bağımlılıkları [ayrı bir hazır olma denetimiyle](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/health-checks) izleyin. Proxy arkasında yalnız [güvenilen adreslerden](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer) gelen başlıkları işleyin. HTTPS yönlendirmesini yerel denetimi bozmayacak şekilde kurun.
 
-## Build Stage
-
-```dockerfile
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
-WORKDIR /src
-
-COPY ["MyApp.csproj", "./"]
-RUN dotnet restore "MyApp.csproj"
-
-COPY . .
-RUN dotnet publish "MyApp.csproj" -c Release -o /app/publish /p:UseAppHost=false
-```
-
-## Runtime Stage
-
-```dockerfile
-FROM mcr.microsoft.com/dotnet/aspnet:8.0-jammy-chiseled AS runtime
-WORKDIR /app
-
-COPY --from=build /app/publish .
-USER $APP_UID
-
-EXPOSE 8080
-ENV ASPNETCORE_HTTP_PORTS=8080
-
-ENTRYPOINT ["dotnet", "MyApp.dll"]
-```
-
-## Compose Baseline
+## Gerçek proje için compose.yaml
 
 ```yaml
 services:
   api:
     build: .
+    user: "1654:1654"
     restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS: "8080"
     expose: ["8080"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     cpus: 1.0
     mem_limit: 512m
     pids_limit: 128
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
-    read_only: true
-    tmpfs:
-      - /tmp
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
     healthcheck:
       test: ["CMD", "dotnet", "MyApp.dll", "--healthcheck"]
       start_period: 20s
@@ -110,47 +109,14 @@ services:
       retries: 3
 ```
 
-Eger uygulama 80/443 dinlemek zorundaysa bunu container icinde degil, edge proxy ile cozmeye calis.
+`1654` değerini seçtiğiniz imajın `APP_UID` değeriyle karşılaştırın. `/tmp` dışında yazma gerektiren dizinleri açıkça ayırın. Örneğin çerez kullanan bir uygulamada Data Protection anahtarlarının yeniden dağıtımda korunması gerekir.
 
-## Alpine Alternatifi
-
-Debug icin shell gerekiyorsa Alpine kullanabilirsin. Bu durumda yine non-root user tanimla ve build/runtime ayrimini koru.
-
-```dockerfile
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
-WORKDIR /src
-
-COPY ["MyApp.csproj", "./"]
-RUN dotnet restore "MyApp.csproj"
-
-COPY . .
-RUN dotnet publish "MyApp.csproj" -c Release -o /app/publish /p:UseAppHost=false
-
-FROM mcr.microsoft.com/dotnet/aspnet:8.0-alpine AS runtime
-WORKDIR /app
-COPY --from=build /app/publish .
-
-USER $APP_UID
-
-EXPOSE 8080
-ENV ASPNETCORE_HTTP_PORTS=8080
-ENTRYPOINT ["dotnet", "MyApp.dll"]
-```
-
-## Doğrulama
-
-```bash
+```bash title="Uygulama deposunda derleme ve çalışma zamanı kontrolü" frame="code"
+set -Eeuo pipefail
 docker compose config --quiet
-docker compose up -d --build --wait
+docker compose up -d --build --wait api
 docker compose exec -T api dotnet MyApp.dll --healthcheck
 docker inspect -f '{{.Config.User}} {{.State.Health.Status}} {{json .HostConfig.PortBindings}}' "$(docker compose ps -q api)"
 ```
 
-Proxy aynı özel ağda `api:8080` hedefine gider. Proxy tanımlandıktan sonra `curl -fsS https://api.example.com/healthz` ile dış yolu ayrıca sınayın.
-
-Beklenen durum:
-
-- Publish cikisi build stage'den runtime'a tasinmali
-- Container non-root calismali
-- Health endpoint cevap vermeli
-- Root filesystem'e yazma ihtiyaci olmamali
+Kullanıcı root olmamalı, durum `healthy` olmalı ve host portu bulunmamalı. Proxy'yi aynı ön ağa bağladıktan sonra alan adınız üzerinden de denetleyin. Başarısız sürümde önceki imajı ve ayarları birlikte yükleyin.

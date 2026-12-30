@@ -1,54 +1,53 @@
-# Recipes Portal
+# Uygulama reçeteleri
 
-Bu sayfa, hazir uygulama ve gateway recipe'lerini secmek icin giris noktasi olarak kullanilir. Recipe'ler, `how-to` sayfalarindan farkli olarak tek bir deployment pattern'e odaklanir; `file-templates` ise bu pattern'in ham konfigurasyon parcalarini verir.
+Önce trafiğin hangi servise geleceğini, hangi verinin kalıcı olduğunu ve sürüm geri alındığında ne olacağını belirleyin. Her reçetedeki **Dene** bağımsız bir alıştırmadır. Gerçek kurulum dosyaları için [Compose şablonuyla](../file-templates/docker-compose.md) başlayın.
 
-## Ne Nedir
+| İhtiyaç | Reçete | Yayın öncesi kontrol |
+| --- | --- | --- |
+| HTTP API | [.NET](dotnet.md) | Kabuksuz imajda sağlık denetimi ve süreç kullanıcısı |
+| Tarayıcı uygulaması | [React](react.md) | Derin bağlantı açılıyor, kayıp JS dosyası 404 veriyor |
+| İlişkisel veri | [PostgreSQL](postgres.md) | Bellek bütçesi, kilit bekleyenler ve kısıtlı rol |
+| Mevcut MySQL uygulaması | [MySQL / MariaDB](mysql.md) | Motor uyumu ve yavaş sorgu eşiği |
+| Geçici önbellek | [Redis](redis.md) | Bellek sınırına ulaşıldığında hangi anahtarlar silinebilir? |
+| Tek giriş noktası | [Nginx](nginx.md) veya [Traefik](traefik.md) | TLS, güvenilen proxy ve doğru hedef port |
 
-- `recipes`: belirli bir stack icin opinionated production baseline
-- `how-to`: sistem yonetimi ve operasyonel adimlar
-- `file-templates`: tekrar kullanilabilir config iskeletleri
+## Sürümü önce dosyada, sonra çalışan serviste doğrulayın
 
-## Nasıl Secilir
+Dene'de tek servisli `lab` projesinin ana dosyası ve iki yerel imajı hazır. `compose.override.yaml` dosyası başlangıçta `2.4.1` sürümünü seçer. Yedeği bir kez alın.
 
-1. Once uygulama turunu belirle.
-2. Sonra edge katmani gerekip gerekmedigine bak.
-3. Uygulama stateful ise recipe ile birlikte backup ve storage how-to'larini oku.
-4. Public trafik varsa gateway recipe'sini, yalnizca runtime ise app recipe'sini sec.
+```bash
+docker compose config --images
+docker inspect -f '{{.Config.Image}} {{.HostConfig.RestartPolicy.Name}}' lab-web-1
+cp -n compose.override.yaml release.before
+nano compose.override.yaml
+```
 
-## Secim Rehberi
+Dosyanın tamamını değiştirin. Başka bir proje kullanıyorsanız imaj adresini, servis ve konteyner adlarını kendi dağıtımınıza uyarlayın.
 
-### Frontend / SPA
+```yaml
+services:
+  web:
+    image: registry.example.com/web:2.4.2
+    restart: unless-stopped
+```
 
-React, Vue veya Angular gibi build cikisi veren frontend'ler icin [React + Nginx](react.md) kullan.
+[Compose modeli](https://docs.docker.com/reference/cli/docker/compose/config/) yeni sürümü gösterirken ilk `inspect` hâlâ önceki sürümü göstermeli. [`up --wait`](https://docs.docker.com/reference/cli/docker/compose/up/) sağlık denetimi olan bu servisin sağlıklı duruma gelmesini bekler. Dene imaj indirmez ve trafik göndermez.
 
-### .NET Uygulamalari
+```bash
+docker compose config --quiet
+docker compose config --images
+docker inspect -f '{{.Config.Image}} {{.HostConfig.RestartPolicy.Name}}' lab-web-1
+docker compose up -d --no-deps --wait web
+docker inspect -f '{{.Config.Image}} {{.HostConfig.RestartPolicy.Name}}' lab-web-1
+```
 
-ASP.NET Core API veya worker uygulamalari icin [.NET Recipe](dotnet.md) kullan.
+## Geri dönüşü deneyin
 
-### Reverse Proxy / Edge
+```bash
+cp release.before compose.override.yaml
+docker compose config --quiet
+docker compose up -d --no-deps --wait web
+docker inspect -f '{{.Config.Image}} {{.HostConfig.RestartPolicy.Name}}' lab-web-1
+```
 
-TLS termination, routing ve rate limit icin [Nginx Recipe](nginx.md) kullan.
-
-## Recipe ile How-To Iliskisi
-
-- Recipe, deploy pattern'i soyler.
-- How-to, host uzerinde yapilacak operasyonlari tarif eder.
-- Template, recipe icinde kullanilan config parcasini standartlastirir.
-
-Ornek akış:
-
-1. [Temel OS](../how-to/base-os.md) ile host'u hazirla.
-2. Gerekirse [Cloud-Init](../how-to/cloud-init.md) ile otomasyonu standardize et.
-3. Uygun recipe'yi sec.
-4. Gerekli template'leri ilgili sayfalardan al.
-5. Runbook ve verification adimlariyla devreye al.
-
-## Operasyonel Not
-
-Recipe'ler son karar defteri degildir. Production'da degisen gereksinimler varsa, recipe'yi ayarlamadan once ilgili `how-to` veya `runbook` sayfasini da guncelle.
-
-## Hızlı Erişim
-
-- [React + Nginx](react.md)
-- [.NET Recipe](dotnet.md)
-- [Nginx Recipe](nginx.md)
+Gerçekte imajın özetini ve önceki yapılandırmayı birlikte saklayın. Eski sürüm yeni veritabanı şemasını okuyamıyorsa dağıtımı durdurun. [Geri dönüş planını](../runbooks/deploy-rollback.md) ve gerçek kullanıcı isteğinin sonucunu doğrulayın. İmajı değiştirmek kalıcı veriyi geri almaz.

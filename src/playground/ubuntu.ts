@@ -14,6 +14,7 @@ import { cowrieSession, wazuhSession } from './ubuntu-events.ts';
 import { createLab } from './lab.ts';
 import { fail, guard, type Output } from './labs/common.ts';
 import { netplanSession, portChecks } from './ubuntu-network.ts';
+import { recipeSession } from './ubuntu-recipes.ts';
 import { recoverySession } from './ubuntu-recovery.ts';
 import { observabilitySession } from './ubuntu-observability.ts';
 import { deliverySession } from './ubuntu-delivery.ts';
@@ -114,8 +115,9 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   if (guide === 'how-to/cloud-init') running.add('cloud-final');
   const recovery = recoverySession(guide,lab.files,fs,packages,running);
   const observation = observabilitySession(guide,lab.files,fs,packages,running);
+  const recipe = recipeSession(guide,lab.files,fs,packages,running);
   // These guides own the complete inline state, including unavailable services.
-  if (recovery || observation) examples = {};
+  if (recovery || observation || recipe) examples = {};
   const units = new Set([...running, 'app', 'cups', 'bluetooth', 'avahi-daemon']);
   const enabled = new Set(running);
   const masked = new Set<string>(), failed = new Set<string>(), holds = new Set<string>();
@@ -541,7 +543,8 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
         ...(running.has('prometheus-node-exporter') && guide === 'how-to/monitoring' ? [['127.0.0.1',9100,'prometheus-node',1532]] : []),
         ...(running.has('netdata') && guide === 'how-to/netdata' ? [['127.0.0.1',19999,'netdata',1532]] : []),
         ...(running.has('alloy') ? [['127.0.0.1',12345,'alloy',1532]] : []),
-        ...(running.has('nginx') ? [['0.0.0.0', 80, 'nginx', 1138], ['0.0.0.0', 443, 'nginx', 1138]] : []),
+        ...(running.has('nginx') ? guide === 'recipes/react' ? [['127.0.0.1',8080,'nginx',1138]] :
+          [['0.0.0.0', 80, 'nginx', 1138], ['0.0.0.0', 443, 'nginx', 1138]] : []),
         ...(gateway && docker.serving('proxy') ? [['0.0.0.0', 80, 'docker-proxy', 1471], ['0.0.0.0', 443, 'docker-proxy', 1472]] : []),
         ...(cowrie && docker.serving('cowrie') ? [['127.0.0.1', 2223, 'docker-proxy', 1473]] : []),
         ...(appOnline() ? [['127.0.0.1', serviceGuide ? 8080 : proxy ? 3001 : 4000, serviceGuide ? 'app' : 'portal', serviceGuide ? 1532 : 3342]] : [])].map(([addr, port, name, pid]) =>
@@ -586,6 +589,8 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
         const result = lab.run('sudo nginx -t');
         if (result.error) return result;
       }
+      const error = recipe?.checkNginx(raw);
+      if (error) return error;
       nginxChecked = nginxDefault;
       return nginxTest;
     };
@@ -736,7 +741,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       sshPort = Number(sshChecked.match(/^\s*Port\s+(\d+)/im)?.[1] ?? 22);
       fs.loadSsh(sshChecked);
     }
-    const problem = observation?.apply(unit,op);
+    const problem = observation?.apply(unit,op) ?? recipe?.apply(unit,op);
     if (problem) return problem;
     if (unit === 'myapp' && limits) {
       const error = limits.apply();
@@ -982,8 +987,10 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
         return () => fs.write('/etc/sysctl.d/99-hardening.conf','root',body) ?? body;
       return;
     }
-    const local = observation?.action(raw,cmd) ?? recovery?.(raw,cmd);
+    const local = recipe?.action(raw,cmd) ?? observation?.action(raw,cmd) ?? recovery?.(raw,cmd);
     if (local) return local;
+    if (recipe && /^(docker |curl |psql |mysql |mariadb |redis-cli |my_print_defaults |mysqld )/.test(cmd) &&
+        !['docker --version','docker version','docker compose version'].includes(cmd)) return;
     if (recovery && /^(?:gzip |restic (?!version$)|update-grub$|docker )/.test(cmd)) return;
     if ((guide === 'how-to/monitoring-stack' || guide === 'how-to/centralized-logging') &&
         cmd.startsWith('docker ') && !['docker --version','docker compose version'].includes(cmd)) return;
@@ -1013,7 +1020,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     if (/^(apt(?:-get)? |systemctl |journalctl )/.test(cmd) &&
         !lab.commands.includes(raw) && !Object.hasOwn(readings,cmd)) return;
     // Workshop setup, grading and completion rules belong to the separate exercise.
-    if (!recovery && !observation && !storage && !netplan && !delivery && !serviceGuide && !proxy && !site && lab.commands.includes(raw) && (!workshop || workshop.verify.some(([name]) => name === raw) ||
+    if (!recipe && !recovery && !observation && !storage && !netplan && !delivery && !serviceGuide && !proxy && !site && lab.commands.includes(raw) && (!workshop || workshop.verify.some(([name]) => name === raw) ||
         /^(sudo )?(cat|nano) /.test(raw))) return () => lab.run(raw);
     if (Object.hasOwn(examples, raw)) return () => examples[raw];
     if (Object.hasOwn(readings, raw)) return () => readings[raw];

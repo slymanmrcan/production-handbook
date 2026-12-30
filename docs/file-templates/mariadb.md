@@ -1,25 +1,12 @@
-# MariaDB (Production Ready) 🐬
+# MariaDB için özel ağ, karakter kümesi ve yedekleme
 
-MariaDB, MySQL'in açık kaynak fork'u olup, Oracle kontrolünden bağımsız, topluluk odaklı bir veritabanıdır. Performans ve güvenlik açısından optimize edilmiştir.
-
----
-
-## ⚖️ MariaDB vs MySQL vs PostgreSQL
-
-| Özellik            | MariaDB                          | MySQL                 | PostgreSQL                    |
-| :----------------- | :------------------------------- | :-------------------- | :---------------------------- |
-| **Lisans**         | GPL (Özgür)                      | GPL (Oracle kontrolü) | PostgreSQL License            |
-| **Performans**     | Hızlı (özellikle küçük işlemler) | Hızlı                 | Çok güçlü (karmaşık sorgular) |
-| **Storage Engine** | Aria, InnoDB, ColumnStore        | InnoDB                | Native (MVCC)                 |
-| **Kullanım**       | Web uygulamaları, WordPress      | Genel amaçlı          | Analitik, büyük veri          |
-
----
+Yeni bir MariaDB 11.4 kurulumu için `/opt/mariadb` altında çalışın. MySQL veri dizinini bu imaja taşımayın. [Motor ve sorgu kontrollerini](../recipes/mysql.md) ayrıca uygulayın.
 
 ## 🏗️ Klasör Yapısı
 
 ```text
 mariadb/
-├── docker-compose.yml
+├── compose.yaml
 ├── secrets/
 │   ├── db_root_password.txt
 │   ├── db_app_password.txt
@@ -33,14 +20,13 @@ mariadb/
 
 ## 🐳 Docker Compose Dosyası
 
-`docker-compose.yml`:
+`compose.yaml`:
 
 ```yaml
 services:
   mariadb:
-    image: mariadb:11.4
+    image: mariadb:11.4.14
     user: mysql
-    container_name: production_mariadb
     restart: unless-stopped
 
     # Güvenlik - Docker Secrets kullanımı
@@ -88,7 +74,7 @@ services:
       start_period: 30s
 
     networks:
-      - backend_net
+      - backend
 
 secrets:
   db_root_password:
@@ -99,7 +85,7 @@ secrets:
     file: ./secrets/dump.cnf
 
 networks:
-  backend_net:
+  backend:
     driver: bridge
     internal: true
 ```
@@ -110,14 +96,14 @@ networks:
 
 Boş bir dizinde, standart Docker kullanıcı eşlemesiyle çalışın. Üretimde önceden yönetilen parolaları güvenli kasadan teslim edin. Aşağıdaki Bash örneği yeni bir kurulumda iki bağımsız parola üretir. Dosyaları ve yedekleri Git dışında tutun. Mevcut veriye veya kullanıcı eşlemesi farklı bir sisteme bu hazırlığı uygulamayın.
 
-```bash
+```bash title="İlk kurulum · gerçek ortam" frame="code"
 set -Eeuo pipefail
 umask 077
-mkdir -p configs
+install -d -m 755 configs
 install -d -m 700 secrets
-docker pull mariadb:11.4
-db_uid=$(docker run --rm --network none --entrypoint id mariadb:11.4 -u mysql)
-db_gid=$(docker run --rm --network none --entrypoint id mariadb:11.4 -g mysql)
+docker pull mariadb:11.4.14
+db_uid=$(docker run --rm --network none --user mysql --entrypoint id mariadb:11.4.14 -u mysql)
+db_gid=$(docker run --rm --network none --user mysql --entrypoint id mariadb:11.4.14 -g mysql)
 test ! -e data
 sudo install -d -m 700 -o "$db_uid" -g "$db_gid" data
 (
@@ -145,16 +131,13 @@ wait_timeout = 600
 max_allowed_packet = 64M
 
 # --- BELLEK YÖNETİMİ ---
-# Toplam RAM'in %50-70'i
+# 2 GiB konteynerde yük testi için başlangıç değeri
 innodb_buffer_pool_size = 1G
 innodb_log_file_size = 256M
 innodb_log_buffer_size = 16M
 
-
-
 # --- PERFORMANS ---
 innodb_flush_log_at_trx_commit = 1
-innodb_flush_method = O_DIRECT
 innodb_file_per_table = 1
 
 # --- KARAKTER SETİ ---
@@ -163,14 +146,14 @@ collation-server = utf8mb4_unicode_ci
 
 # --- LOGLAMA ---
 # Hata günlüğü stderr üzerinden Docker log sürücüsüne gider.
-slow_query_log = 1
+slow_query_log = 0
 slow_query_log_file = /var/lib/mysql/slow.log
 long_query_time = 2
 
 # --- GÜVENLİK ---
 # Bu adres konteynerin kendi ağ ad alanındadır.
-bind-address = 0.0.0.0  # Docker network içinde erişim için
-skip-name-resolve = 1   # DNS lookup'ı atla (performans)
+bind-address = 0.0.0.0
+skip-name-resolve = 1
 
 # --- ARIA STORAGE ENGINE (MariaDB'ye özgü) ---
 aria_pagecache_buffer_size = 128M
@@ -178,25 +161,59 @@ aria_pagecache_buffer_size = 128M
 
 ---
 
-## 🚀 Başlatma ve doğrulama
+## Gerçek bağlantıyı doğrulayın
 
-`configs/my.cnf` dosyasını `mysql` kullanıcısı okuyabilmeli. Bu dosyada parola bulunmaz. Yavaş sorgu günlüğü için ayrıca saklama süresi ve disk alarmı tanımlayın.
+`MARIADB_USER` ilk açılışta `app_db` üzerinde geniş yetkiler alır. Uygulama devreye girmeden önce `SHOW GRANTS` ile inceleyin, gereksiz DDL haklarını kaldırın. Migration için ayrı hesap kullanın. Dosya bağlarında `configs/my.cnf` servis için okunabilir, parola dosyaları yalnız servis UID'si için okunabilir olmalı.
 
-```bash
+```bash title="Proje dizininde gerçek bağlantı" frame="code"
+set -Eeuo pipefail
 chmod 644 configs/my.cnf
 docker compose config --quiet
-docker compose up -d --wait
-docker port production_mariadb
-docker compose exec -T mariadb mariadb --defaults-extra-file=/run/secrets/dump_config app_db -e 'SELECT CURRENT_USER(), DATABASE();'
+docker compose up -d --wait mariadb
+docker compose exec -T mariadb healthcheck.sh --connect --innodb_initialized
+docker compose exec -T mariadb mariadb --defaults-extra-file=/run/secrets/dump_config -D app_db -NBe 'SELECT CURRENT_USER(), DATABASE(), 1;'
 ```
 
-Port listesi boş olmalı. Sorgu `app_user` hesabıyla `app_db` veritabanında çalışmalı. Bu kullanıcı başlangıçta kendi veritabanında geniş yetkilere sahiptir. Uygulama için gereken izinleri daraltın. Ayrı bir yedekleme hesabı kullanıyorsanız istemci dosyasını ve izinlerini bu hesaba göre hazırlayın.
+[Sağlık betiği](https://mariadb.com/docs/server/server-management/automated-mariadb-deployment-and-administration/docker-and-mariadb/using-healthcheck-sh) ve istemci sorgusu farklı kontrollerdir. Uygulama ağından da aynı hesabı sınayın. Yavaş sorgu kaydını açarsanız hassas içerik ve dosya dönüşümü için ayrıca önlem alın.
+
+## Dene ile karakter kümesini kontrol edin
+
+Bu alıştırmada paketle kurulmuş MariaDB ve yetkili yerel socket oturumu var. Başlangıç ayarı `utf8mb3`. Mevcut tabloları dönüştürmeden yeni veritabanlarının varsayılanını değiştirin.
+
+```bash
+sudo mariadb -NBe 'SELECT @@character_set_server, @@collation_server;'
+sudo cp -n /etc/mysql/mariadb.conf.d/90-charset.cnf /etc/mysql/charset.before
+sudo nano /etc/mysql/mariadb.conf.d/90-charset.cnf
+```
+
+```ini
+[mysqld]
+character-set-server=utf8mb4
+collation-server=utf8mb4_unicode_ci
+```
+
+`my_print_defaults` yalnız belirtilen dosyadan okunan seçenekleri gösterir. Bu kontrol motorun açılacağını garanti etmez. Gerçek sunucuda yeniden başlatma için bakım penceresi ayırın.
+
+```bash
+sudo my_print_defaults --defaults-file=/etc/mysql/mariadb.conf.d/90-charset.cnf mysqld
+sudo systemctl restart mariadb
+sudo mariadb -NBe 'SELECT @@character_set_server, @@collation_server;'
+```
+
+Dene'de ayarı geri alın. Daha önce oluşturulmuş veritabanlarının ve sütunların karakter kümeleri bu adımla değişmez.
+
+```bash
+sudo cp /etc/mysql/charset.before /etc/mysql/mariadb.conf.d/90-charset.cnf
+sudo my_print_defaults --defaults-file=/etc/mysql/mariadb.conf.d/90-charset.cnf mysqld
+sudo systemctl restart mariadb
+sudo mariadb -NBe 'SELECT @@character_set_server, @@collation_server;'
+```
 
 ## 💾 Yedekleme
 
 Bu örnek InnoDB tabloları için mantıksal bir `app_db` yedeğidir. Kullanıcı hesaplarını, diğer veritabanlarını ve saklı yordamları kapsamaz. Yedek sırasında şema değişikliği yapmayın.
 
-```bash
+```bash title="InnoDB yedeği · gerçek ortam" frame="code"
 #!/usr/bin/env bash
 set -Eeuo pipefail
 umask 077
@@ -223,53 +240,4 @@ SELECT
     ROUND(SUM(data_length + index_length) / 1024 / 1024, 2) AS 'Size (MB)'
 FROM information_schema.tables
 GROUP BY table_schema;
-```
-
-### Tablo Optimizasyonu
-
-```sql
--- Bakım aralığında seçilen tabloyu optimize et
-OPTIMIZE TABLE table_name;
-
--- Seçilen tabloyu analiz et
-ANALYZE TABLE table_name;
-```
-
-### Yavaş Sorguları Görüntüleme
-
-```bash
-docker exec production_mariadb tail -f /var/lib/mysql/slow.log
-```
-
----
-
-## 🔒 Güvenlik İpuçları
-
-- API yalnızca `backend_net` üzerinden `mariadb:3306` adresine bağlanır. Proxy veri ağına katılmaz.
-- Uygulama parolasını API kullanıcısına ayrı bir dosya olarak teslim edin. Root parolasını uygulamaya vermeyin.
-- `innodb_buffer_pool_size` için konteynerin bellek sınırından bağlantı, sorgu ve diğer önbellek maliyetlerini çıkarın.
-
-## 🐛 Sorun Giderme
-
-**Container başlamıyor:**
-
-```bash
-docker logs production_mariadb --tail 50
-```
-
-**Bağlantı hatası:**
-
-```bash
-# Port dinliyor mu?
-docker exec production_mariadb healthcheck.sh --connect --innodb_initialized
-
-# Kullanıcı var mı?
-docker exec -it production_mariadb mariadb -u root -p -e "SELECT User, Host FROM mysql.user;"
-```
-
-**Yavaş sorgular:**
-
-```sql
-SHOW FULL PROCESSLIST;
-SHOW ENGINE INNODB STATUS\G
 ```

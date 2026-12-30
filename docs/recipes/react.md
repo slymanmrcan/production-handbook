@@ -1,107 +1,121 @@
-# React + Nginx Recipe
+# React uygulamasını Nginx ile sunun
 
-Bu recipe, SPA frontend'i statik olarak paketleyip Nginx ile servis etmek icin kullanilir. Hedef; runtime shell'i azaltmak, root yuzeyini daraltmak ve app katmanini reverse proxy arkasinda tutmaktir.
+Bu örnekte Vite, `dist/` altında bir SPA üretir. Tarayıcının doğrudan açtığı `/orders/42` istemciye ait bir rotadır. Eksik bir JavaScript dosyasına HTML döndürmek ise dağıtım hatasını gizler.
 
-## Ne Zaman Secilir
+## İki isteği karşılaştırın
 
-- React/Vue/Angular gibi statik build cikisi olan frontend'lerde
-- Frontend'in backend API'den ayrildigi senaryolarda
-- CDN yoksa ama yine de basit ve guvenli bir edge katmani gerekiyorsa
+Dene'de yerel Nginx `127.0.0.1:8080` üzerinde bir `index.html` sunuyor. İlk durumda istemci rotası da eksik dosya da 404 verir. Durum kodunu yazdırmak için `curl` komutunda `-f` kullanmıyoruz.
 
-## Varsayimlar
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/orders/42
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/assets/missing.js
+sudo cp -n /etc/nginx/snippets/spa.conf /etc/nginx/spa.before
+sudo nano /etc/nginx/snippets/spa.conf
+```
 
-- Build islemi CI veya localde tamamlanir
-- Uygulama static asset uretir
-- Public trafik sadece proxy katmanindan gelir
-- Frontend dogrudan database veya secret store'a ulasmaz
+`server` içinde okunan sanal kesitin tamamını değiştirin.
 
-## Hardening Kararlari
+```nginx
+location /assets/ {
+  try_files $uri =404;
+}
+location / {
+  try_files $uri $uri/ /index.html;
+}
+```
 
-- `nginxinc/nginx-unprivileged` kullanilir
-- Container `read_only` calisir
-- `tmpfs` ile gecici write alanlari sinirlanir
-- `cap_drop: [ALL]` ile capability yuzeyi kapatilir
-- `no-new-privileges:true` ile privilege escalation engellenir
+```bash
+sudo nginx -t
+sudo systemctl reload nginx
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/orders/42
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/assets/missing.js
+```
 
-## Nginx Konfigürasyonu
+İlk kod 200 olmalı, ikincisi 404 kalmalı. Dene yalnız bu iki yapılandırmayı karşılaştırır. Gerçek [`try_files`](https://nginx.org/en/docs/http/ngx_http_core_module.html#try_files) davranışı dosya ağacına bağlıdır.
+
+```bash
+sudo cp /etc/nginx/spa.before /etc/nginx/snippets/spa.conf
+sudo nginx -t && sudo systemctl reload nginx
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/orders/42
+```
+
+## Statik sunucu için default.conf
+
+Aşağıdaki dosya ayrı bir konteynerde çalışır. `/api/` isteklerini edge katmanında API'ye yönlendirin. `/assets/` altında yalnız içerik özetiyle adlandırılan dosyalar varsa uzun önbellek süresi kullanın. Sabit adlı dosyaları bu dizinin dışında tutun. [`add_header`](https://nginx.org/en/docs/http/ngx_http_headers_module.html#add_header) alt blokta tanımlandığında üst bloktaki başlıkların devralınmasına güvenmeyin.
 
 ```nginx
 server {
     listen 8080;
     server_name _;
-
     root /usr/share/nginx/html;
     index index.html;
     server_tokens off;
+    add_header X-Content-Type-Options nosniff always;
 
-    add_header X-Frame-Options "DENY" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-
-    location / {
-        try_files $uri $uri/ /index.html;
+    location = /index.html {
+        try_files $uri =404;
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options nosniff always;
     }
-
-    location ~* \.(js|css|png|jpg|jpeg|gif|svg|ico)$ {
-        expires 30d;
-        add_header Cache-Control "public, max-age=2592000, immutable" always;
+    location /assets/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header X-Content-Type-Options nosniff always;
     }
+    location = /api { return 404; }
+    location /api/ { return 404; }
+    location / { try_files $uri $uri/ /index.html; }
 }
 ```
 
-## Multi-Stage Dockerfile
+## Derleme ve çalıştırma
+
+[Node LTS](https://nodejs.org/en/about/previous-releases) ve [root olmayan Nginx](https://github.com/nginx/docker-nginx-unprivileged) kullanın. Kilit dosyası gerekir. `.dockerignore` ile `node_modules`, `dist`, `.git`, `.env*` ve `secrets` dizinini dışarıda bırakın. [`VITE_*` değerleri](https://vite.dev/guide/env-and-mode.html) tarayıcıya gider.
 
 ```dockerfile
-FROM node:20-alpine AS build
+FROM node:24.24.0-alpine AS build
 WORKDIR /app
-
-COPY package*.json ./
+COPY package.json package-lock.json ./
 RUN npm ci
-
 COPY . .
-RUN npm run build
+RUN npm run build && test -s dist/index.html
 
-FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /app/dist /usr/share/nginx/html
-
+FROM nginxinc/nginx-unprivileged:1.30.6-alpine AS runtime
+COPY default.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist/ /usr/share/nginx/html/
+USER 101:101
 EXPOSE 8080
-CMD ["nginx", "-g", "daemon off;"]
+HEALTHCHECK CMD ["wget", "-qO", "/dev/null", "http://127.0.0.1:8080/index.html"]
 ```
-
-## Compose Baseline
 
 ```yaml
 services:
   frontend:
     build: .
+    user: "101:101"
+    restart: unless-stopped
+    expose: ["8080"]
     read_only: true
-    tmpfs:
-      - /tmp
-      - /var/cache/nginx
-      - /var/run
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 0.5
+    mem_limit: 128m
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/index.html"]
 ```
 
-## Doğrulama
-
-```bash
-docker build -t my-react-app .
-docker run --rm -p 8080:8080 my-react-app
-curl -fsS http://127.0.0.1:8080/
+```bash title="Gerçek Vite projesinde" frame="code"
+set -Eeuo pipefail
+docker compose config --quiet
+docker compose build frontend
+docker compose run --rm --no-deps frontend nginx -t
+docker compose up -d --wait frontend
+docker compose exec -T frontend wget -S -O /dev/null http://127.0.0.1:8080/orders/42
 ```
 
-Beklenen durum:
-
-- Build basarili olmali
-- Container root filesystem'e yazmaya calismamali
-- SPA route'lar `index.html` ile geri donmeli
-- HTTP response header'lari beklenen security baselines ile gelmeli
+Proxy aynı ağda `frontend:8080` hedefine gitmeli. Tarayıcıda eski sekme açıkken yeni sürümü deneyin. Önceki derlemenin dosyalarını geçiş süresince erişilebilir tutun. Hata varsa HTML ve ilgili dosyaları aynı sürüme döndürüp iki isteği tekrarlayın.

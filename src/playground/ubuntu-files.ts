@@ -52,6 +52,7 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
   }
   account('root', 0, [], '/bin/bash', '/root');
   account('ops', 1000, guide === 'how-to/cloud-init' ? ['sudo'] : ['adm', 'sudo', 'releases']);
+  if (guide === 'recipes/postgres' || guide === 'file-templates/postgres') account('postgres', 996, [], '/usr/sbin/nologin', '/var/lib/postgresql');
   account('www-data', 33, [], '/usr/sbin/nologin', '/var/www');
   account('app', 997, [], '/usr/sbin/nologin', '/opt/app');
   const deployerKey = guide === 'security/wireguard' || guide === 'security/auditd';
@@ -581,7 +582,7 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
     return can(base,who,2) && (!(base.mode & 0o1000) || who === 'root' || base.owner === who || entries.get(path)?.owner === who);
   }
   return {
-    accounts, fileAction, actor, member, keyAllowed, write, report, users, groups, entries, fixture,
+    accounts, fileAction, actor, member, can, keyAllowed, write, report, users, groups, entries, fixture,
     loadSsh(config: string) { loadedSsh = config; },
     user: () => user, cwd: () => cwd, home,
     prompt(host: string) {

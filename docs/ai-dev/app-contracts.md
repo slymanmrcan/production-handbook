@@ -34,12 +34,14 @@ Referans reçete: [.NET Core Hardening](../recipes/dotnet.md) · [Şablon](../fi
 - Reverse proxy arkasında IP ve HTTPS bilgileri için `UseForwardedHeaders()` yapılandırın. [Güvenilir proxy adreslerini](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer) sınırlandırın.
 - `builder.Services.AddHealthChecks()` ile denetimleri kaydedin. [Sağlık yolunu](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/health-checks) `app.MapHealthChecks("/healthz")` ile tanımlayın. Veritabanı gibi bağımlılıklar için ayrıca hazır olma denetimi ekleyin.
 - Veritabanı migration'ları uygulama startup'ında körlemesine çalışmak yerine kontrollü deploy adımı (veya idempotent init job) olarak tasarlanmalı.
+- Chiseled imajda kabuk veya `curl` varsaymayın. Uygulamanın `--healthcheck` dalını çalışan ve kapalı sunucuda sınayın.
 - Kestrel sadece container içi porta (örn. `8080`) bind etmeli; container non-root kullanıcıda çalıştığı için `80` yerine `8080` kullanılmalı.
 
 ### ⚛️ React / SPA Frontend
 Referans reçete: [React + Nginx](../recipes/react.md) · [Nginx Şablon](../file-templates/nginx.md)
 
 - Build aşaması Node imajında, runtime aşaması sürümü sabitlenmiş, root olmayan bir Nginx imajında olmalı.
+- Eksik `/assets/` dosyalarına 404 döndürün. API isteklerini HTML ile yanıtlamayın.
 - SPA routing için `try_files $uri $uri/ /index.html;` tanımlı olmalı.
 - Yalnızca içeriği değiştiğinde adı da değişen dosyalarda `Cache-Control: public, max-age=31536000, immutable` kullanın. `index.html` için `no-cache` ile yeniden doğrulama isteyin.
 - Build zamanı ortam değişkenleri (`VITE_*`, `NEXT_PUBLIC_*`) içine **asla** gizli API anahtarı konmamalı (tarayıcıya açık gider).
@@ -58,7 +60,7 @@ Referans reçete: [PostgreSQL Tuning](../recipes/postgres.md) · [MySQL/MariaDB]
 Referans reçete: [Redis Cache](../recipes/redis.md) · [Şablon](../file-templates/redis.md)
 
 - Public erişim yasak; sadece internal backend ağı.
-- `requirepass` (veya ACL) aktif, `maxmemory` ve eviction policy (`allkeys-lru` veya iş kuralına uygun) tanımlı olmalı.
+- Redis için ayrı uygulama ve sağlık ACL hesapları kullanın. Sağlık hesabına yalnız `PING` izni verin. `maxmemory` sınırını belirleyin. `allkeys-lru` yalnız yeniden üretilebilen önbellek için uygundur. Kuyrukta `noeviction` kullanıyorsanız uygulamanın reddedilen yazma isteklerini nasıl yönettiğini sınayın.
 - Uygulama, Redis geçici olarak düştüğünde tamamen çökmek yerine kontrollü hata veya degrade davranışı göstermeli.
 
 ---

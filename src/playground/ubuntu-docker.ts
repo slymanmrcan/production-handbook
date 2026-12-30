@@ -22,7 +22,7 @@ const workerLogs = { 'max-size': '10m', 'max-file': '3' };
 
 // Local training images include a health probe.
 const shopImages = { proxy:'shop-proxy:1.2', api:'shop-api:1.4', postgres:'shop-db:16.4' };
-function trainingService(image: string, user = '1001:1001') {
+export function trainingService(image: string, user = '1001:1001') {
   return {
     image, user, cap_drop:['ALL'], security_opt:['no-new-privileges:true'], cpus:'0.5', mem_limit:'512m', pids_limit:100,
     healthcheck:{test:['CMD','/app/healthcheck']}, logging:{driver:'json-file',options:{...workerLogs}},

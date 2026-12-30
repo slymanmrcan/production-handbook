@@ -1,114 +1,98 @@
-# Production Nginx Config
+# Nginx için TLS ve ters proxy şablonu
 
-Bu config, TLS termination ve reverse proxy icin baslangic seviyesinde production baseline'dir. Hedef, minimum hareketli parca ile guvenli bir edge katmani kurmaktir.
+Ubuntu veya Debian'da host üzerindeki Nginx için `/etc/nginx/conf.d/catalog.conf` oluşturun. Bu dosya `http` içinde okunmalı. Örnekte uygulama yalnız `127.0.0.1:4200` üzerinde dinliyor. Konteyner ağı kullanıyorsanız proxy'yi aynı ön ağa bağlayıp hedefi `api:8080` yapın.
 
-## Safe Defaults
+## catalog.conf
 
-- HTTP isteklerini HTTPS'e yonlendir
-- upstream'i sadece internal servis adina bagla
-- TLS sertifika path'lerini container volume ile ver
-- security header'lari acik birak
-- gereksiz modulleri veya karmasik rewrite kurallarini ekleme
-
-## Template
+Alan adını, tam sertifika zincirini ve özel anahtar yolunu değiştirin. Bu örnek tek siteyi varsayar. Aynı `default_server` dinleyicisini iki kez oluşturmayın. TLS ayarlarını diğer sitelerle ortak kullanıyorsanız [protokolleri](https://nginx.org/en/docs/http/ngx_http_ssl_module.html#ssl_protocols) ana `http` bloğunda tek kez tanımlayın.
 
 ```nginx
-user nginx;
-worker_processes auto;
-
-error_log /var/log/nginx/error.log notice;
-pid /var/run/nginx.pid;
-
-events {
-    worker_connections 1024;
+upstream catalog {
+    server 127.0.0.1:4200;
+    keepalive 16;
 }
 
-http {
-    include /etc/nginx/mime.types;
-    default_type application/octet-stream;
+server {
+    listen 80 default_server;
+    server_name _;
+    return 404;
+}
 
-    sendfile on;
-    tcp_nopush on;
-    keepalive_timeout 65;
+server {
+    listen 80;
+    server_name reports.example.com;
+    return 308 https://reports.example.com$request_uri;
+}
+
+server {
+    listen 443 ssl default_server;
+    server_name _;
+    ssl_reject_handshake on;
+    return 404;
+}
+
+server {
+    listen 443 ssl;
+    server_name reports.example.com;
+    ssl_certificate /etc/nginx/certs/fullchain.pem;
+    ssl_certificate_key /etc/nginx/certs/privkey.pem;
     server_tokens off;
-    gzip on;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options SAMEORIGIN always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
 
-    add_header X-Frame-Options "SAMEORIGIN" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-    add_header X-XSS-Protection "1; mode=block" always;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Forwarded "";
+    proxy_set_header X-Forwarded-Host "";
+    proxy_connect_timeout 3s;
+    proxy_read_timeout 15s;
 
-    server {
-        listen 80;
-        server_name example.com;
-
-        location / {
-            return 301 https://$host$request_uri;
-        }
+    location = /annual {
+        include /etc/nginx/snippets/reports.conf;
+        proxy_pass http://catalog;
     }
-
-    server {
-        listen 443 ssl http2;
-        server_name example.com;
-
-        ssl_certificate /etc/nginx/certs/fullchain.pem;
-        ssl_certificate_key /etc/nginx/certs/privkey.pem;
-        ssl_protocols TLSv1.2 TLSv1.3;
-        ssl_prefer_server_ciphers on;
-
-        location /healthz {
-            access_log off;
-            return 200 "ok\n";
-            add_header Content-Type text/plain;
-        }
-
-        location / {
-            proxy_pass http://app:3000;
-            proxy_http_version 1.1;
-            proxy_set_header Host $host;
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-            proxy_set_header X-Forwarded-Proto $scheme;
-            proxy_set_header Upgrade $http_upgrade;
-            proxy_set_header Connection "upgrade";
-            proxy_read_timeout 60s;
-            proxy_connect_timeout 5s;
-            proxy_send_timeout 60s;
-        }
+    location / {
+        proxy_pass http://catalog;
     }
 }
 ```
 
-## Deployment Notes
+`ssl_reject_handshake` [Nginx 1.19.4 ve sonrasında](https://nginx.org/en/docs/http/ngx_http_ssl_module.html#ssl_reject_handshake) bulunur. Daha eski paketlerde bu şablonu doğrudan yüklemeyin. Önce `nginx -v` ile sürümü ve varsayılan sanal sunucu politikasını kontrol edin. `/healthz` uygulamaya geçer. [İstek sınırları ve WAF](../recipes/nginx.md) için ayrı test yapın.
 
-- TLS terminate ediyorsa sertifikalari rotate edilebilir volume ile bagla
-- upstream timeout'lari uygulamanin gercek cevabina gore ayarla
-- websocket varsa `Upgrade` ve `Connection` header'larini koru
-- `server_tokens off` acik kalsin
+## Rapor kesitini deneyin
 
-## Validation
+Dene'de `/annual` ilk baytı 20 saniyede veren bir test uygulamasına gider. Sanal süre kullanılır. İlk [okuma sınırı](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_read_timeout) 10 saniyedir. Bu süre iki okuma arasındaki beklemeyi sınırlar. Bağlantı kurma süresi ayrı ölçülür.
 
 ```bash
-nginx -t
-nginx -T | sed -n '1,220p'
+curl -sS -o /dev/null -w '%{http_code}\n' https://reports.example.com/annual
+sudo cp -n /etc/nginx/snippets/reports.conf /etc/nginx/reports.before
+sudo nano /etc/nginx/snippets/reports.conf
 ```
 
-Kontrol listesi:
+Yalnız rapor konumunun okuduğu `/etc/nginx/snippets/reports.conf` dosyasını değiştirin.
 
-- config syntax geciyor mu
-- server_name dogru domain ile eslesiyor mu
-- TLS dosyalari okunabiliyor mu
-- upstream adresi container network icinden resolve oluyor mu
-
-## Deployment Verification
+```nginx
+proxy_connect_timeout 3s;
+proxy_read_timeout 45s;
+```
 
 ```bash
-curl -I http://example.com
-curl -Ik https://example.com
-curl -fsS https://example.com/healthz
+sudo nginx -t
+sudo systemctl reload nginx
+curl -sS -o /dev/null -w '%{http_code}\n' https://reports.example.com/annual
 ```
 
-Beklenen sonuc:
+Dene'de ilk isteğin 504, yenisinin 200 olmasının nedeni sabit test gecikmesidir. Gerçekte önce upstream süresini ve dar boğazı araştırın. Yüklemeden sonra TLS zincirini, HTTP yönlendirmesini ve yanıt içeriğini doğrulayın.
 
-- HTTP 301 ile HTTPS'e gider
-- HTTPS sertifika hatasiz acilir
-- health endpoint 200 doner
+```bash
+sudo cp /etc/nginx/reports.before /etc/nginx/snippets/reports.conf
+sudo nginx -t && sudo systemctl reload nginx
+curl -sS -o /dev/null -w '%{http_code}\n' https://reports.example.com/annual
+```
+
+Üretimde son çalışan iki dosyayı birlikte geri alın. `nginx -t` sertifikayı ve include dosyalarını okuyabilmeli. API kapalıyken bile bu test geçebilir.

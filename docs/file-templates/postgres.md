@@ -1,204 +1,132 @@
-# PostgreSQL (Production Ready) 🐘
+# PostgreSQL için kalıcı veri ve ayrı uygulama rolü
 
-Bu şablon, veritabanınızı **Docker Secrets** kullanarak ve **Capability Dropping** yaparak en güvenli şekilde ayağa kaldırmanızı sağlar. Ayrıca başlangıç senaryolarını (seed data) destekler.
+Bu `postgres.yaml` yeni bir PostgreSQL 17 kümesi içindir. [Resmî imajın](https://hub.docker.com/_/postgres) `POSTGRES_USER` hesabı yönetici olur. Uygulama için ayrı bir rol oluşturun. Mevcut kümeyi başka ana sürümle doğrudan açmayın. Özellikle 18 ve sonraki sürümlerde veri dizini düzenini kontrol edin.
 
----
+## Dosyaları hazırlayın
 
-## 🏗️ Klasör Yapısı
+Yeni Linux sunucusunda standart UID eşlemesi ve boş, yalnız operatörün yazabildiği proje dizini varsayılır. `data` ve `secrets` dizinlerini hem Git hem derleme bağlamından uzak tutun. Host üzerinde sayısal UID'nin başka bir hesaba erişim vermediğini kontrol edin.
 
-Sunucuda `/opt/postgres` veya benzeri bir dizinde şu yapıyı kurmalısınız:
-
-```text
-postgres/
-├── docker-compose.yml
-├── .env                  # Sadece versiyon vb. değişkenler (ŞİFRE YOK!)
-├── secrets/              # Şifrelerin tutulduğu klasör
-│   └── db_password.txt
-├── configs/              # Özel konfigürasyonlar
-│   └── postgresql.conf
-├── init-scripts/         # [YENİ] Başlangıçta çalışacak SQL'ler
-│   └── 01-init.sql
-└── README.md              # Veri dizini bu ağacın dışında, /mnt/blockvolume/postgres-data
-```
-
----
-
-## 🔐 1. Secrets (Şifreler)
-
-Şifreleri environment variable yerine dosyadan okutmak, `docker inspect` yapıldığında şifrelerin görünmesini engeller.
-
-Veri diskinin `/mnt/blockvolume` altında bağlı olduğunu doğrulayın. Standart Docker kullanıcı eşlemesinde, yalnızca yeni kurulum için aşağıdaki Bash adımlarını uygulayın. Mevcut veri dizininin üzerine yazmayın. Başka bir ana sürümden geçiyorsanız ayrı bir [yedek ve geri dönüş planı](../how-to/disaster-recovery-drill.md) hazırlayın.
-
-```bash
+```bash title="Boş dizinde ilk kurulum · gerçek ortam" frame="code"
 set -Eeuo pipefail
-mkdir -p configs init-scripts
+umask 077
+set -C
+test ! -e data
+docker pull postgres:17.12-alpine
+docker run --rm --network none --user postgres --entrypoint id postgres:17.12-alpine
+```
+
+Bu etikette `postgres` kullanıcısı için `70:70` doğrulandı. Farklıysa aşağıdaki sahipliği uyarlayın. Parola dosyasını kasaya güvenle alın. Mevcut dosyaları ezmeyin.
+
+```bash title="Yalnız UID ve GID doğrulandıktan sonra" frame="code"
+set -Eeuo pipefail
+umask 077
+set -C
+test ! -e data
 install -d -m 700 secrets
-docker pull postgres:15-alpine
-pg_uid=$(docker run --rm --network none --entrypoint id postgres:15-alpine -u postgres)
-pg_gid=$(docker run --rm --network none --entrypoint id postgres:15-alpine -g postgres)
-mountpoint -q /mnt/blockvolume
-test ! -e /mnt/blockvolume/postgres-data
-sudo install -d -m 700 -o "$pg_uid" -g "$pg_gid" /mnt/blockvolume/postgres-data
-(umask 077; set -C; openssl rand -hex 32 > secrets/db_password.txt)
-sudo chown "$pg_uid:$pg_gid" secrets/db_password.txt
-sudo stat -c '%u:%g %a' secrets/db_password.txt
+sudo install -d -m 700 -o 70 -g 70 data
+openssl rand -hex 32 > secrets/pg_admin
+sudo chown 70:70 secrets/pg_admin
+sudo stat -c '%u:%g %a %n' data secrets/pg_admin
 ```
 
-İzin `600`, dosya sahibi imajdaki `postgres` kullanıcısının sayısal UID değeri olmalı. `POSTGRES_USER` ile oluşturulan ilk rol yönetici yetkilidir. Örnekteki `app_user` yalnızca kurulum ve doğrulama içindir. API için [ayrı bir kısıtlı rol](../recipes/postgres.md) oluşturun. Parola dosyasını ve veri dizinini repoya eklemeyin.
-
-Kimlik eşlemesi kullanılan kurulumlarda host UID/GID dönüşümünü de kontrol edin. Çalışan serviste `docker exec -u postgres production_db test -r /run/secrets/db_password && echo OK` ile erişimi sınayın. Hata varsa önce bağlama kaynağını ve sayısal kimlikleri düzeltin. İzinleri genişletmeyin. Mevcut veri dizininde [ilk kurulum değişkenleri](https://github.com/docker-library/docs/blob/master/postgres/README.md) parolayı otomatik yenilemez. Sızıntıda veritabanı rolünü ve tüketicileri koordineli olarak güncelleyin.
-
-## 📜 2. Başlangıç Scriptleri (Init Scripts)
-
-Veritabanı **ilk kez** oluşturulurken (veri klasörü boşken) çalışmasını istediğiniz SQL veya Shell scriptlerini `init-scripts/` klasörüne koyabilirsiniz. İsim sırasına göre çalışırlar (`01-...`, `02-...`).
-
-**Örnek `init-scripts/01-init.sql`:**
-
-```sql
--- Ekstra veritabanı oluştur
-CREATE DATABASE analytics;
-
--- Bir tablo oluştur
-\connect analytics;
-CREATE TABLE visits (
-    id SERIAL PRIMARY KEY,
-    ip VARCHAR(50),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-```
-
----
-
-## 🐳 3. Docker Compose Dosyası
-
-`docker-compose.yml` içeriği:
+## postgres.yaml
 
 ```yaml
 services:
   db:
-    image: postgres:15-alpine
-    container_name: production_db
-    restart: unless-stopped
+    image: postgres:17.12-alpine
     user: postgres
-    init: true
-    stop_grace_period: 30s
-    # Özel config dosyasını kullanması için komut:
-    command: postgres -c "config_file=/etc/postgresql/postgresql.conf"
-    expose: ["5432"]
-
+    restart: unless-stopped
     environment:
+      POSTGRES_USER: bootstrap
       POSTGRES_DB: app_production
-      POSTGRES_USER: app_user
-      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_admin
+    secrets: [pg_admin]
+    expose: ["5432"]
+    networks: [backend]
     volumes:
-      # Veri Kalıcılığı
-      - /mnt/blockvolume/postgres-data:/var/lib/postgresql/data
-      # Özel Config
-      - ./configs/postgresql.conf:/etc/postgresql/postgresql.conf:ro
-      # [YENİ] Başlangıç Scriptleri
-      - ./init-scripts:/docker-entrypoint-initdb.d:ro
-    secrets:
-      - db_password
-
-    # --- GÜVENLİK (HARDENING) ---
-    # Container'ın gereksiz tüm Linux yetkilerini alıyoruz
-    cap_drop:
-      - ALL
-
-
-    security_opt:
-      - no-new-privileges:true
-    tmpfs:
-      - /tmp
+      - ./data:/var/lib/postgresql/data
+    command: ["postgres", "-c", "log_lock_waits=on", "-c", "work_mem=4MB"]
+    shm_size: 256m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 2
+    mem_limit: 2g
     pids_limit: 256
-
-    # --- KAYNAKLAR ---
-    mem_limit: 4g
-    cpus: 2.0
     logging:
       driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-
+      options: { max-size: "10m", max-file: "3" }
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app_user -d app_production"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "bootstrap", "-d", "app_production"]
       interval: 10s
       timeout: 5s
       retries: 5
-    networks:
-      - db_net
-
-secrets:
-  db_password:
-    file: ./secrets/db_password.txt
-
+      start_period: 30s
 networks:
-  db_net:
-    driver: bridge
+  backend:
     internal: true
+secrets:
+  pg_admin:
+    file: ./secrets/pg_admin
 ```
 
-## Hardening Notları
+```bash title="Gerçek PostgreSQL projesinde" frame="code"
+set -Eeuo pipefail
+docker compose -f postgres.yaml config --quiet
+docker compose -f postgres.yaml up -d --wait db
+docker compose -f postgres.yaml exec -T db test -r /run/secrets/pg_admin
+docker compose -f postgres.yaml exec db psql -X -U bootstrap -d app_production
+```
 
-- Veritabanına aynı özel ağa bağlı API erişir. Host portu yayımlanmaz. Mevcut bir kurulumda veri dizini yolunu değiştirmeyin. SQL ve ayar dosyalarını konteyner kullanıcısının okuyabildiğini doğrulayın.
+## İlk kurulum ve izinler
 
-- `security_opt: no-new-privileges:true` privilege escalation riskini daraltır.
-- `pids_limit` ve log rotation, runaway query veya kötü niyetli süreçlerde host'u korur.
-- `init-scripts/` sadece ilk init sırasında çalışır; mevcut data volume ile tekrar beklemeyin.
-- Config ve secret dosyaları repo dışı host dizininde, dar izinlerle tutulmalı.
+Boş kümede etkileşimli `psql` oturumunda çalışın. `app_owner` şema sahibi, `app_user` çalışma zamanı rolüdür. Migration işlemlerini yetkili ayrı oturumda `SET ROLE app_owner` ile yürütün. Aşağıdaki [varsayılan haklar](https://www.postgresql.org/docs/17/sql-alterdefaultprivileges.html) yalnız bu sahibin bundan sonra oluşturduğu nesneleri etkiler. Uygulamanın kullanmadığı hakları kaldırın.
 
----
+```sql
+CREATE ROLE app_owner NOLOGIN;
+CREATE ROLE app_user LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+REVOKE CONNECT ON DATABASE app_production FROM PUBLIC;
+GRANT CONNECT ON DATABASE app_production TO app_user, app_owner;
+CREATE SCHEMA app AUTHORIZATION app_owner;
+GRANT USAGE ON SCHEMA app TO app_user;
+ALTER ROLE app_user IN DATABASE app_production SET search_path = app;
+ALTER DEFAULT PRIVILEGES FOR ROLE app_owner IN SCHEMA app
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_user;
+ALTER DEFAULT PRIVILEGES FOR ROLE app_owner IN SCHEMA app
+  GRANT USAGE ON SEQUENCES TO app_user;
+```
 
-## ⚙️ 4. Konfigürasyon (`postgresql.conf`)
+`\password app_user` ile kasadaki ayrı uygulama parolasını girin. [API'ye](docker-compose.md) yalnız bu parolanın servis UID'sine ait `0600` kopyasını bağlayın. `/docker-entrypoint-initdb.d` altındaki başlangıç betikleri yalnız ilk boş kümede çalışır. Mevcut veriyi düzeltmek için veri dizinini silmeyin.
 
-`configs/postgresql.conf` dosyası:
+`pg_isready` erişim yetkisini sınamaz. Uygulama ağındaki gerçek istemciden `psql -h db -U app_user -d app_production -W -XAtc "SELECT current_user, current_database(), current_setting('is_superuser'), 1;"` çalıştırın. Hesap `app_user`, veritabanı `app_production`, yönetici bayrağı `off` olmalı. Beklenen tablo erişimini ayrıca sınayın.
+
+## Dene ile kayıt eşiğini değiştirin
+
+Bu bağımsız PostgreSQL 16 alıştırmasında dosya host üzerinde ve `conf.d` etkin. Gerçek günlüklerde hassas sorgu içeriği bulunabilir. Erişim ve saklama süresini önceden sınırlayın.
+
+```bash
+sudo -u postgres psql -XAtc 'SHOW log_min_duration_statement;'
+sudo cp -n /etc/postgresql/16/main/conf.d/90-duration.conf /etc/postgresql/16/main/duration.before
+sudo nano /etc/postgresql/16/main/conf.d/90-duration.conf
+```
 
 ```ini
-# --- BAĞLANTI ---
-listen_addresses = '*'
-max_connections = 100
-
-# --- BELLEK (4GB RAM için Tuning) ---
-shared_buffers = 1GB
-effective_cache_size = 3GB
-maintenance_work_mem = 256MB
-checkpoint_completion_target = 0.9
-wal_buffers = 16MB
-default_statistics_target = 100
-random_page_cost = 1.1
-effective_io_concurrency = 200
-work_mem = 10MB
-
-# --- LOGLAMA ---
-log_destination = 'stderr'
-logging_collector = off
+log_min_duration_statement = 750
 ```
 
----
-
-## 🚀 5. Başlatma
+Hata sorgusu satır döndürürse yüklemeyin. Yeni bağlantıda `750ms` bekleyin.
 
 ```bash
-docker compose config --quiet
-docker compose up -d --wait
+sudo -u postgres psql -XAtc 'SELECT error FROM pg_file_settings WHERE error IS NOT NULL;'
+sudo -u postgres psql -XAtc 'SELECT pg_reload_conf();'
+sudo -u postgres psql -XAtc 'SHOW log_min_duration_statement;'
 ```
-
-## Deployment Verification
 
 ```bash
-docker compose ps
-docker inspect production_db --format '{{json .HostConfig.PortBindings}}'
-docker inspect production_db --format '{{json .HostConfig.CapDrop}} {{json .HostConfig.SecurityOpt}} {{.HostConfig.PidsLimit}}'
-docker exec production_db pg_isready -h 127.0.0.1 -U app_user -d app_production
-docker exec production_db psql -U app_user -d app_production -c 'SHOW config_file;'
-docker port production_db
+sudo cp /etc/postgresql/16/main/duration.before /etc/postgresql/16/main/conf.d/90-duration.conf
+sudo -u postgres psql -XAtc 'SELECT error FROM pg_file_settings WHERE error IS NOT NULL;'
+sudo -u postgres psql -XAtc 'SELECT pg_reload_conf();'
+sudo -u postgres psql -XAtc 'SHOW log_min_duration_statement;'
 ```
 
-Beklenen sonuç:
-
-- Container `healthy` görünmeli.
-- `docker port production_db` çıktı üretmemeli.
-- `CapDrop` içinde `ALL`, `SecurityOpt` içinde `no-new-privileges` görünmeli.
-- `pg_isready -h 127.0.0.1` TCP bağlantısı kabul edildiğini göstermeli. Gerçek API ağında mevcut kısıtlı bağlantıyla `psql -XAtc "SELECT current_user, current_database(), current_setting('is_superuser'), 1;"` çalıştırın. Uygulama rolü, hedef veritabanı, `off` ve `1` beklenir.
-- `SHOW config_file;` çıktısı bind ettiğiniz özel config dosyasını göstermeli.
+İlk değer `-1` geri gelmeli. Konteynerde komut satırından verilen ayarlar için önceki Compose dosyasını yükleyip servisi yeniden oluşturun. [Bellek ve kilit denetimlerini](../recipes/postgres.md) ve [geri yükleme provasını](../how-to/disaster-recovery-drill.md) tamamlayın.

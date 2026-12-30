@@ -51,16 +51,16 @@ Kendi standart stack'iniz için doğrudan kullanılabilir genişletilmiş şablo
 - **Backend (.NET):**
   - Listen on container port `8080` as non-root user.
   - Configure `UseForwardedHeaders()` with an explicit list of trusted proxies.
-  - Expose `/healthz` via `AddHealthChecks()`.
+  - Register `AddHealthChecks()` and map `/healthz` with `MapHealthChecks`. Use the application health probe on shell-free images.
   - Keep DB migrations explicit and repeatable; avoid destructive changes in a single release.
 - **Frontend (React / SPA):**
   - Build with a pinned Node LTS image and serve static files using a version-pinned non-root Nginx image.
-  - Use `try_files $uri $uri/ /index.html;` for SPA routing.
+  - Use `try_files $uri $uri/ /index.html;` for client routes. Return 404 for missing assets. Keep API paths out of the SPA fallback. Cache only content-hashed files as immutable.
   - Never put secrets in client-side env variables (`VITE_*`).
 - **Data Layer (PostgreSQL & Redis):**
   - Attached only to `backend` Docker network (`internal: true`); never exposed publicly.
-  - PostgreSQL uses named volume + `POSTGRES_PASSWORD_FILE`.
-  - Redis requires password + `maxmemory` policy; app must handle temporary cache unavailability gracefully.
+  - Use persistent storage and `POSTGRES_PASSWORD_FILE` for PostgreSQL bootstrap. Give the application its own restricted role and secret file.
+  - Separate Redis application and probe ACLs. Grant the probe only `PING`. Set `maxmemory`. Allow eviction only for disposable data and handle cache outages.
 - **Verification Before Done:**
   - `docker compose config --quiet` must pass.
   - `gitleaks git --staged --redact` and `gitleaks git --redact` must pass with zero leaks.

@@ -59,6 +59,12 @@ AI uygulama kodunu yazarken şu 5 özelliği en baştan eklemelidir:
 - **Config & Secrets Ayrımı:** Konfigürasyon ortam değişkenleriyle (`.env` / env vars), hassas şifreler ise dosya mount (`/run/secrets/...`) veya sunucu tarafı secret yönetimiyle gelir. Kod içinde default prod şifresi bulunmaz.
 - **Proxy Farkındalığı:** Uygulama reverse proxy arkasında çalıştığı için `ForwardedHeaders` (.NET) veya `trust proxy` (Node/Express) yapılandırmasını doğru ayarlar; client IP ve HTTPS şemasını bozmaz.
 
+### Reçeteleri uygularken
+
+- [Kabuksuz .NET imajında](../recipes/dotnet.md) sağlık denetimini uygulamanın `--healthcheck` seçeneğiyle çalıştırın. [React](../recipes/react.md) için istemci rotasını, eksik statik dosyayı ve API isteğini ayrı sınayın. Son ikisine SPA giriş sayfasını döndürmeyin.
+- [Veritabanı kurulum hesabını](../file-templates/postgres.md) uygulamaya vermeyin. Çalışma zamanı rolünü sınırlayın. Parola dosyasının `0600` iznini ve servis kullanıcısının okuyabildiğini doğrulayın.
+- [Redis](../file-templates/redis.md) için uygulama ve sağlık hesaplarını ayırın. Sağlık hesabına yalnız `PING` izni verin. Bellek sınırını belirleyin ve yalnız yeniden üretilebilen veriler için anahtar silmeye izin verin.
+
 [İzleme](../how-to/monitoring-stack.md) için JSON sağlık yanıtı ile Prometheus metriklerini ayrı tutun. Toplama hedefini, test alarmının teslimini ve merkezi günlükteki işaret kaydını ayrı doğrulayın. [Kurtarma tatbikatında](../how-to/disaster-recovery-drill.md) bağımsız kopyayı boş ve yalıtılmış hedefe yükleyin. Son tutarlı kayıt ve ilk başarılı uygulama işlemiyle RPO ve RTO’yu değerlendirin.
 
 ---
