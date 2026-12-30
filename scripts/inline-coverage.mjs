@@ -29,7 +29,7 @@ for (const file of readdirSync('dist', { recursive: true })) {
   const available = new Set(JSON.parse(attr(template, 'data-commands')));
   const guide = attr(template, 'data-guide');
   if (process.argv.includes('--security') && guide !== 'security' && !guide.startsWith('security/')) continue;
-  const machine = process.argv.includes('--check') ? ubuntu(guide, JSON.parse(attr(template, 'data-examples')), available) : null;
+  const machine = process.argv.includes('--check') ? ubuntu(guide, JSON.parse(attr(template, 'data-examples')), available, attr(template, 'data-audit-script')) : null;
   for (const figure of nodes(doc, 'figure')) {
     if (!attr(figure, 'class')?.split(' ').includes('is-terminal')) continue;
     const pre = [...nodes(figure, 'pre')].find(p => ['bash','sh','shell'].includes(attr(p, 'data-language')));

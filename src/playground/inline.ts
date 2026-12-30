@@ -112,6 +112,15 @@ export function setupInline(template: HTMLTemplateElement) {
       }
     });
     form.addEventListener('submit', submit);
+    input.addEventListener('paste', event => {
+      const text = event.clipboardData?.getData('text/plain').trim();
+      if (!text || input.value || !/(?:&&|\\)[ \t]*\r?\n/.test(text)) return;
+      // Preserve a single documented continuation. Never submit pasted text or run a batch.
+      const { lines, actions } = runnableLines(text.split('\n'),available);
+      if (lines.length !== 1 || actions.length !== 1 || actions[0].text.length > input.maxLength) return;
+      event.preventDefault();
+      input.value = actions[0].text;
+    });
     input.addEventListener('focus', () => { cursor = history.length; });
     input.addEventListener('keydown', event => {
       if (event.isComposing || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
@@ -124,7 +133,7 @@ export function setupInline(template: HTMLTemplateElement) {
     // Focus during the tap so touch keyboards can open while the simulator loads.
     frame.after(panel);
     panels.set(frame, panel);
-    session ??= import('./ubuntu').then(({ ubuntu }) => ubuntu(guide, examples, available));
+    session ??= import('./ubuntu').then(({ ubuntu }) => ubuntu(guide, examples, available, template.dataset.auditScript));
     const loading = session;
     const ready = loading.then(value => {
       machine = value;

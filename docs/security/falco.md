@@ -73,21 +73,22 @@ Ana `/etc/falco/falco.yaml` dosyasının `config_files` listesinde `/etc/falco/c
 ```bash
 sudo install -d -m 755 /etc/falco/config.d
 
-cat <<'EOF' | sudo tee /etc/falco/config.d/local.yaml > /dev/null
-json_output: true
-priority: warning
-json_include_output_property: true
-log_stderr: true
-log_syslog: true
-EOF
+printf '%s\n' 'json_output: true' 'priority: warning' \
+  'json_include_output_property: true' 'log_stderr: true' 'log_syslog: true' \
+  | sudo tee /etc/falco/config.d/local.yaml > /dev/null
 
 sudo chmod 644 /etc/falco/config.d/local.yaml
 ```
 
-**Dene** terminalinde dosyayı aşağıdaki komutla açın. `json_output: false` satırını `json_output: true` yapın. `priority: warning` değerini koruyup kaydedin. Aşağıdaki doğrulama ve yeniden başlatma adımlarını tamamlayın.
+**Dene** terminalinde `printf` ile başlayan komutu son satırıyla birlikte tek seferde yapıştırın. Editörde aşağıdaki iki satırı kontrol edin. Ardından doğrulama ve yeniden başlatma adımlarını tamamlayın.
 
 ```bash
 sudo nano /etc/falco/config.d/local.yaml
+```
+
+```yaml
+json_output: true
+priority: warning
 ```
 
 ### 2. Özel Kural ve Gürültü Filtreleme (`/etc/falco/falco_rules.local.yaml`)

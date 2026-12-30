@@ -110,17 +110,14 @@ ssh -o BatchMode=yes ops@web-01 whoami
 ## Uygulama
 
 ```bash
-sudo cp /etc/pam.d/sshd /etc/pam.d/sshd.bak
+sudo cp -n /etc/pam.d/sshd /etc/pam.d/sshd.bak
 sudo install -d -m 0755 /etc/ssh/sshd_config.d
-sudo tee /etc/ssh/sshd_config.d/50-2fa.conf >/dev/null <<'EOF'
-UsePAM yes
-KbdInteractiveAuthentication yes
-PasswordAuthentication no
-PubkeyAuthentication yes
-AuthenticationMethods publickey,keyboard-interactive
-EOF
-sudo sshd -t && sudo sshd -T -C user=ops,host=bastion.internal,addr=10.0.0.2 |
-  grep -E '^(usepam|kbdinteractiveauthentication|passwordauthentication|authenticationmethods) '
+printf '%s\n' 'UsePAM yes' 'KbdInteractiveAuthentication yes' \
+  'PasswordAuthentication no' 'PubkeyAuthentication yes' \
+  'AuthenticationMethods publickey,keyboard-interactive' \
+  | sudo tee /etc/ssh/sshd_config.d/50-2fa.conf > /dev/null
+sudo sshd -t && sudo sshd -T -C user=ops,host=bastion.internal,addr=10.0.0.2 \
+  | grep -E '^(usepam|kbdinteractiveauthentication|passwordauthentication|authenticationmethods) '
 ```
 
 [Bağlantı bağlamını](https://man.openbsd.org/sshd.8) gerçek istemciye göre değiştirin. `usepam yes`, `kbdinteractiveauthentication yes`, `passwordauthentication no` ve `authenticationmethods publickey,keyboard-interactive` beklenir. Değerler farklıysa önce include sırasını ve Match bloklarını inceleyin. Konsolu açık tutun. Yalnız doğru ayarlarla `sudo sshd -t && sudo systemctl reload ssh` çalıştırın. İkinci oturumda anahtar ve TOTP ile girişin başarılı, tek başına anahtarın yetersiz olduğunu doğrulayın.

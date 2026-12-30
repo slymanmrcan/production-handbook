@@ -26,7 +26,7 @@ WireGuard, Linux çekirdeğine gömülü, küçük kod tabanlı ve yüksek perfo
 ## Kurulum (Ubuntu / Debian)
 
 :::tip[Tarayıcıda dene]
-**Dene** ile aşağıdaki paketleri kurun. Sanal sunucuda SSH portu `2222` ve mevcut yönetim IP’si `203.0.113.10`. İstemci profili ve anahtar yer tutucuları hazır. Gerçek anahtar üretme bölümünü atlayıp [sunucu yapılandırmasına](#1-sunucu-konfigurasyonu) geçin. Terminale gerçek anahtar, parola veya doğrulama kodu girmeyin.
+**Dene** ile aşağıdaki paketleri kurun. Sanal sunucuda SSH portu `2222` ve mevcut yönetim IP’si `203.0.113.10`. İstemci profili ve sunucu anahtarının yer tutucusu hazır. Anahtar dosyalarının izinlerini denedikten sonra [sunucu yapılandırmasına](#1-sunucu-konfigurasyonu) geçin. Terminale gerçek anahtar, parola veya doğrulama kodu girmeyin.
 :::
 
 Ubuntu 22.04/24.04 LTS ve Debian 12 çekirdeklerinde WireGuard modülü yerleşik gelir. Yalnızca kullanıcı alanı araçlarını kurmanız yeterlidir:
@@ -45,17 +45,12 @@ lsmod | grep wireguard
 
 ## Anahtar Üretimi (İzin 600)
 
-Anahtarlar asla gevşek izinlerle oluşturulmamalıdır. `umask 077` ile dosyaların ilk anda `600` izinle yazılmasını garanti edin:
+Bu adımları yalnız ilk kurulumda, aynı isimli dosyalar bulunmayan dizinlerde çalıştırın. Mevcut anahtarların üzerine yazmak bağlantıyı kesebilir. **Dene** yalnızca örnek işaretçiler oluşturur. Gerçek anahtar girmeyin. `umask 077` ile dosyaların ilk anda `600` izinle yazılmasını garanti edin:
 
 ```bash
 sudo install -d -m 700 /etc/wireguard
 
-sudo bash -c '
-set -Eeuo pipefail
-umask 077
-wg genkey | tee /etc/wireguard/server.key | wg pubkey > /etc/wireguard/server.pub
-chmod 600 /etc/wireguard/server.key /etc/wireguard/server.pub
-'
+sudo bash -c 'set -Eeuo pipefail; umask 077; wg genkey | tee /etc/wireguard/server.key | wg pubkey > /etc/wireguard/server.pub; chmod 600 /etc/wireguard/server.key /etc/wireguard/server.pub'
 ```
 
 İstemci (admin bilgisayarı) anahtar çiftini **kendi yerel makinenizde** üretin; istemcinin `private.key` dosyası sunucuya taşınmaz:
@@ -68,7 +63,7 @@ chmod 600 client.key client.pub
 ```
 
 :::caution[Private Key Güvenliği]
-`server.key`, `client.key` ve `wg0.conf` dosyalarının izni her zaman `600` (`root:root`) olmalıdır. Bu dosyaları asla Git reposuna, sohbet kanallarına veya yedek şablonlarına koymayın.
+Sunucuda `server.key` ve `wg0.conf` dosyaları `root:root` sahipliğinde, istemcide `client.key` yerel kullanıcının sahipliğinde olmalıdır. Her üç dosyanın iznini `600` tutun. Bu dosyaları asla Git reposuna, sohbet kanallarına veya yedek şablonlarına koymayın.
 :::
 
 ## Yapılandırma (`wg0.conf`)

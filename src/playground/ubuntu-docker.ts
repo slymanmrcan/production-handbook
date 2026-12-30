@@ -1,5 +1,5 @@
 import { parseDocument, stringify } from 'yaml';
-import { fail, type Output } from './labs/common.ts';
+import { fail, guard, noMatch, type Output } from './labs/common.ts';
 import { sameConfig } from './labs/workshop.ts';
 import { readings } from './ubuntu-outputs.ts';
 import type { linuxFiles } from './ubuntu-files.ts';
@@ -63,7 +63,12 @@ services:
 }
 
 export function dockerSession(guide: string, files: Map<string,string>, fs: ReturnType<typeof linuxFiles>,
-  packages: Set<string>, running: Set<string>, variables: Map<string,string>) {
+  packages: Set<string>, running: Set<string>, variables: Map<string,string>, auditScript?: string) {
+  const security = guide === 'security/docker';
+  const bench = '/opt/security-tools/docker-bench-security/docker-bench-security.sh';
+  const marker = '# Simülasyon · Docker Bench v1.6.1\n';
+  if (guide === 'security/apparmor') fs.fixture(bench,marker,0o755);
+  if (security) fs.fixture(daemon,'{}\n');
   // Only a newly created container takes a snapshot of the validated Compose settings.
   let worker = ['security/docker','security/resource-limits'].includes(guide) ?
     { pids: guide === 'security/docker' ? 200 : 100, published: false } : undefined;
@@ -92,7 +97,7 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
   let nextId = 1, root = '/var/lib/docker', live = false, options: Record<string,string> = {};
   const stores = new Map([[root,storage()]]);
   let { containers, images, networks, volumes } = stores.get(root)!;
-  let indexed = '';
+  let indexed = '', remap = false;
   const nameOf = (service: string) => cowrie ? 'cowrie-cowrie-1' : worker ? 'report-worker' : maintenance && service === 'web' ? 'web-maint-1' :
     (shop ? 'shop-' : 'orders-') + service + '-1';
   const imageOf = (service: string) => cowrie ? 'cowrie-lab:1.0' : shop ? shopImages[service as keyof typeof shopImages] :
@@ -125,7 +130,11 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
     try {
       const value = JSON.parse(files.get(daemon) ?? '{}');
       if (!value || typeof value !== 'object' || Array.isArray(value)) return;
-      if (Object.keys(value).some(key => !['data-root', 'log-driver', 'log-opts', 'live-restore', 'no-new-privileges', 'icc'].includes(key))) return;
+      const keys = ['data-root', 'log-driver', 'log-opts', 'live-restore', 'no-new-privileges', 'icc'];
+      if (security) keys.push('userns-remap','userland-proxy');
+      if (Object.keys(value).some(key => !keys.includes(key))) return;
+      if ('userns-remap' in value && value['userns-remap'] !== 'default') return;
+      if ('userland-proxy' in value && typeof value['userland-proxy'] !== 'boolean') return;
       if (['live-restore', 'no-new-privileges', 'icc'].some(key => key in value && typeof value[key] !== 'boolean')) return;
       if ('data-root' in value && (typeof value['data-root'] !== 'string' || !value['data-root'].startsWith('/'))) return;
       if ('log-driver' in value && value['log-driver'] !== 'json-file') return;
@@ -139,7 +148,15 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
   function load() {
     const value = config();
     if (!value) return false;
+    const mapped = value['userns-remap'] === 'default';
+    if (mapped) {
+      const paths = ['/etc/subuid','/etc/subgid'], range = 'dockremap:100000:65536';
+      if (paths.some(path => fs.entries.has(path) && files.get(path)?.trim() !== range)) return false;
+      for (const path of paths) fs.fixture(path,range + '\n');
+    }
+    remap = mapped;
     root = value['data-root'] ?? '/var/lib/docker';
+    if (remap) root += '/100000.100000';
     if (!stores.has(root)) stores.set(root,storage());
     ({ containers, images, networks, volumes } = stores.get(root)!);
     options = value['log-opts'] ?? {};
@@ -166,6 +183,27 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
     return '\nHit:4 https://download.docker.com/linux/ubuntu noble InRelease';
   }
   function setup(raw: string, cmd: string): Action | undefined {
+    if (security && cmd === 'jq . /etc/docker/daemon.json > /dev/null') return () => {
+      const body = fs.fileAction(raw,'cat ' + daemon)!();
+      if (typeof body !== 'string') return body;
+      try { JSON.parse(body); return ''; } catch { return fail('jq: invalid JSON'); }
+    };
+    if (security && cmd === 'grep dockremap /etc/subuid /etc/subgid') return () => {
+      const rows = [];
+      for (const path of ['/etc/subuid','/etc/subgid']) {
+        const data = fs.fileAction(raw,'cat ' + path)!();
+        if (typeof data !== 'string') return data;
+        for (const row of data.split('\n')) if (row.includes('dockremap')) rows.push(path + ':' + row);
+      }
+      return rows.join('\n') || noMatch;
+    };
+    if (security && cmd === "ps -eo user,uid,pid,comm | grep -E 'report-worker|dockerd'") return () => {
+      const rows = running.has('docker') ? ['root        0   912 dockerd'] : [];
+      const uid = remap ? 101001 : 1001;
+      if (containers.get('worker')?.running && (live || running.has('docker')))
+        rows.push(uid + '   ' + uid + '  2481 report-worker');
+      return rows.join('\n') || noMatch;
+    };
     const asc = 'curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o ' + keyDir + 'docker.asc';
     const gpg = 'curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o ' + keyDir + 'docker.gpg';
     if (cmd === asc || cmd === gpg) return () => {
@@ -360,6 +398,13 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
   }
 
   function engine(cmd: string): Action | undefined {
+    if (security && cmd === 'docker_security_check.sh') return () => {
+      if (!containers.get('worker')?.running) return '[docker-audit] Çalışan container yok.';
+      return ['Root olarak çalışan container\'lar','report-worker: user=1001:1001','Privileged container kontrolü',
+        'Docker socket mount kontrolü','Limit ve host network kontrolü','Kontrol tamamlandı'].map(l => '[docker-audit] ' + l).join('\n');
+    };
+    if (security && (cmd === 'docker pull randomuser/nginx-super' || cmd === 'docker pull bitnami/nginx'))
+      return () => guard('Bu alıştırmada etiketsiz imaj çekilmez. Yayıncıyı doğrula ve sürümü sabitle.');
     if (maintenance && cmd === 'docker exec web-maint-1 dpkg --version') return () => {
       const c = containers.get('web');
       if (!c) return fail('Error response from daemon: No such container: web-maint-1');
@@ -376,7 +421,7 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
     if (cmd === "docker version --format '{{.Server.Version}}'") return () => '28.1.1';
     if (cmd === "docker info --format '{{.DockerRootDir}}'") return () => root;
     if (worker && cmd === "docker info --format '{{.SecurityOptions}}'")
-      return () => '[name=apparmor name=seccomp,profile=builtin name=cgroupns]';
+      return () => '[name=apparmor name=seccomp,profile=builtin name=cgroupns' + (remap ? ' name=userns' : '') + ']';
     if (worker && cmd === "docker exec report-worker grep -E '^(Uid|NoNewPrivs|Seccomp):' /proc/1/status") return () => {
       const c = containers.get('worker');
       if (!c) return fail('Error response from daemon: No such container: report-worker');
@@ -452,7 +497,7 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
     };
     if (['docker images','docker image ls'].includes(cmd)) return () => ['REPOSITORY        TAG',
       ...[...images].map(image => image.split(':')[0].padEnd(18) + image.split(':')[1])].join('\n');
-    const pull = cmd.match(/^docker pull (postgres:(?:15|16)-alpine|mariadb:11\.4|nginx:alpine)$/);
+    const pull = cmd.match(/^docker pull (postgres:(?:15|16)-alpine|mariadb:11\.4|nginx:(?:1\.28\.0-)?alpine)$/);
     if (pull) return () => {
       const known = images.has(pull[1]);
       images.add(pull[1]);
@@ -493,9 +538,30 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
     };
   }
   function action(raw: string, cmd: string): Action | undefined {
+    if (guide === 'security/apparmor' && raw === 'test -x ' + bench +
+        ' && (cd /opt/security-tools/docker-bench-security && sudo ./docker-bench-security.sh -c check_5_1)') return () => {
+      const check = fs.fileAction(raw,'test -x ' + bench)!();
+      if (typeof check !== 'string') return check;
+      if (files.get(bench) !== marker || fs.entries.get(bench)?.owner !== 'root') return guard('Docker Bench örneği değişmiş.');
+      if (fs.user() !== 'root' && !fs.member(fs.user(),'sudo')) return fail('Permission denied');
+      if (!running.has('docker') || !packages.has('docker-ce-cli')) return fail('Cannot connect to the Docker daemon');
+      return [...containers].filter(([,c]) => c.running).map(([s]) => '[PASS] 5.1 · ' + nameOf(s) + ' · docker-default').join('\n') ||
+        '[INFO] 5.1 · Çalışan container yok.';
+    };
     const step = engine(cmd);
     if (!step) return setup(raw,cmd);
     return () => {
+      if (cmd === 'docker_security_check.sh') {
+        const path = '/usr/local/bin/' + cmd;
+        const check = fs.fileAction(raw,'test -x ' + path)!();
+        if (typeof check !== 'string') return check;
+        const content = fs.fileAction(raw,'cat ' + path)!();
+        if (typeof content !== 'string') return content;
+        // Expressive Code can insert another newline for an empty display row.
+        const normalize = (s: string) => s.trim().replace(/\r/g,'').replace(/\n+/g,'\n');
+        if (!auditScript || normalize(content) !== normalize(auditScript))
+          return guard('Yalnız rehberdeki docker_security_check.sh içeriği desteklenir.');
+      }
       if (!packages.has('docker-ce-cli')) return fail('docker: command not found');
       const compose = cmd.startsWith('docker compose ');
       if (cmd === 'docker compose version' && !packages.has('docker-compose-plugin')) return fail("docker: 'compose' is not a docker command.");

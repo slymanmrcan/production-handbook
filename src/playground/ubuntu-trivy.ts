@@ -19,11 +19,33 @@ const findings = [
 ];
 const original = 'SIMULATED ARCHIVE orders:4.8.3';
 const fixed = 'SIMULATED ARCHIVE orders:4.8.4';
+const repository = 'registry.internal/orders@sha256:';
+const initialRef = repository + 'a'.repeat(64), fixedRef = repository + 'b'.repeat(64);
+const scanConfig = { image:{source:['remote'],platform:'linux/amd64'}, scan:{scanners:['vuln']}, format:'json', output:'cart.json' };
+const gateFilter = `length == 1 and (.[0] |
+  .ArtifactName == $ref and
+  ($ref | test("^registry[.]internal/orders@sha256:[0-9a-f]{64}$")) and
+  (.Results | type == "array" and any(.[]; .Type == "node-pkg") and
+    all(.[]; type == "object" and (.Type | type == "string") and
+      ((has("Vulnerabilities") | not) or .Vulnerabilities == []))))`;
+const project = (version: string) => ({dependencies:{'cart-codec':version}});
+const manifest = (version: string) => JSON.stringify(project(version));
+const lock = (version: string) => JSON.stringify({lockfileVersion:3,packages:{'':project(version),'node_modules/cart-codec':{version}}});
+const identity = `jq -e --arg ref "$ref" '.ArtifactName == $ref' cart.json`;
+const metadata = "jq -r '.ArtifactName, .Metadata.RepoDigests[]?, .Results[].Type' cart.json";
+const packagesTsv = "jq -r '.Results[].Vulnerabilities[]? | [.PkgName, .InstalledVersion, .FixedVersion, .Severity] | @tsv' cart.json";
+const gate = 'jq -se --arg ref "$ref" -f gate.jq new.json';
 const componentFilter = '.components[] | select(.name == "cart-codec") | select((.purl // "") | startswith("pkg:npm/")) | .version';
 
 export function trivySession(files: Map<string,string>, fs: ReturnType<typeof linuxFiles>, packages: Set<string>) {
   fs.fixture('/home/ops/ci/orders.tar',original,0o600,'ops');
   fs.fixture('/home/ops/ci/orders-fixed.tar',fixed,0o600,'ops');
+  for (const [name,content] of Object.entries({
+    'image.ref':initialRef, 'fixed.ref':fixedRef, 'gate.jq':gateFilter,
+    'scan.yaml':'image:\n  source: [remote]\n  platform: linux/amd64\nscan:\n  scanners: [vuln]\nformat: json\noutput: cart.json',
+    'package.json':manifest('2.4.3'), 'package-lock.json':lock('2.4.1'),
+  })) fs.fixture('/home/ops/' + name,content + '\n',0o600,'ops');
+  let ref = '', strict = false, passed = '';
   let indexed = false;
   const signed = () => files.get(key) === marker && !!((fs.entries.get(key)?.mode ?? 0) & 4);
   function updateIndex() {
@@ -69,11 +91,46 @@ export function trivySession(files: Map<string,string>, fs: ReturnType<typeof li
     return { text:text + '\nexit=' + code, exitCode:code, error:code !== 0 };
   }
 
+  function registry(raw: string, release: boolean) {
+    passed = '';
+    if (!packages.has('trivy')) return { ...fail('trivy: command not found'), exitCode:127 };
+    if (![initialRef,fixedRef].includes(ref)) return guard('image.ref için yalnız iki örnek derleme desteklenir.');
+    if (!release) {
+      const config = read(raw,'scan.yaml');
+      if (typeof config !== 'string') return config;
+      try {
+        const doc = parseDocument(config);
+        if (doc.errors.length || doc.warnings.length || !sameConfig(doc.toJS({maxAliasCount:0}),scanConfig))
+          return guard('scan.yaml için rehberdeki linux/amd64 tarama ayarlarını kullan.');
+      } catch { return fail('FATAL: invalid scan.yaml'); }
+    }
+    const rows = ref === fixedRef ? [] : findings.filter(f => !release || (f.FixedVersion && f.Severity !== 'MEDIUM'));
+    const name = release ? 'new.json' : 'cart.json';
+    const error = write(raw,name,{ArtifactName:ref,ArtifactType:'container_image',Metadata:{RepoDigests:[ref]},
+      Results:[{Target:'app/package-lock.json',Type:'node-pkg',Vulnerabilities:rows}]});
+    if (error) return error;
+    if (release && !rows.length) passed = ref;
+    return result('Simülasyon · ' + name + ' · ' + rows.length + ' bulgu',release && rows.length ? 1 : 0);
+  }
+
   function query(raw: string, cmd: string, name: string) {
     const body = read(raw,name);
     if (typeof body !== 'string') return fail(body.text.replace(/^cat:/,'jq:'));
     try {
       const data = JSON.parse(body);
+      if (cmd === identity) return ref && data.ArtifactName === ref ? 'true' : fail('false');
+      if (cmd === metadata) return [data.ArtifactName,...(data.Metadata?.RepoDigests ?? []),
+        ...data.Results.map((r: {Type:string}) => r.Type)].join('\n');
+      if (cmd === packagesTsv) return data.Results.flatMap((r: {Vulnerabilities?: typeof findings}) =>
+        (r.Vulnerabilities ?? []).map(f => [f.PkgName,f.InstalledVersion,f.FixedVersion,f.Severity].join('\t'))).join('\n');
+      if (cmd === gate) {
+        if (read(raw,'gate.jq') !== gateFilter) return guard('gate.jq için rehberdeki filtreyi koru.');
+        return passed === ref && !!ref && data.ArtifactName === ref && Array.isArray(data.Results) &&
+          data.Results.some((r: {Type?:string}) => r?.Type === 'node-pkg') &&
+          data.Results.every((r: {Type?:string; Vulnerabilities?:unknown}) => typeof r?.Type === 'string' &&
+            (!Object.hasOwn(r,'Vulnerabilities') || (Array.isArray(r.Vulnerabilities) && !r.Vulnerabilities.length))) ?
+          'true' : fail('false');
+      }
       if (cmd.startsWith("jq -r '.ArtifactName'")) return String(data.ArtifactName ?? 'null');
       if (cmd.startsWith("jq '[.Results")) {
         let count = 0;
@@ -102,6 +159,37 @@ export function trivySession(files: Map<string,string>, fs: ReturnType<typeof li
   }
 
   function action(raw: string, cmd: string): (() => string | Output) | undefined {
+    if (raw === 'set -Eeuo pipefail') return () => {
+      strict = true;
+      ref = passed = '';
+      return 'Simülasyon · Yeni CI adımı. Hata durumunda adım durur.';
+    };
+    if (raw === 'ref=$(cat image.ref)') return () => {
+      const value = read(raw,'image.ref');
+      ref = typeof value === 'string' ? value : '';
+      passed = '';
+      return typeof value === 'string' ? '' : value;
+    };
+    if (raw === 'echo "$ref"') return () => ref;
+    if (raw === '[[ "$ref" =~ ^registry\\.internal/orders@sha256:[0-9a-f]{64}$ ]]')
+      return () => /^registry\.internal\/orders@sha256:[0-9a-f]{64}$/.test(ref) ? '' : fail('Geçersiz imaj referansı.');
+    const release = cmd === 'trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --format json -o new.json "$ref"';
+    if (release || cmd === 'trivy image --config scan.yaml "$ref"') return () => registry(raw,release);
+    if ([identity,metadata,packagesTsv,gate].includes(cmd)) return () => query(raw,cmd,cmd === gate ? 'new.json' : 'cart.json');
+    if (raw === 'npm install --package-lock-only --ignore-scripts' || raw === 'git diff -- package.json package-lock.json') return () => {
+      const pkg = read(raw,'package.json'), current = read(raw,'package-lock.json');
+      if (typeof pkg !== 'string') return pkg;
+      if (typeof current !== 'string') return current;
+      if (raw.startsWith('npm ')) {
+        if (pkg !== manifest('2.4.3') || ![lock('2.4.1'),lock('2.4.3')].includes(current))
+          return guard('Yalnız örnek cart-codec güncellemesi desteklenir.');
+        return fs.write(fs.cwd() + '/package-lock.json',fs.user(),lock('2.4.3') + '\n') ?? 'Simülasyon · package-lock.json güncel.';
+      }
+      if (!packages.has('git')) return fail('git: command not found');
+      return [['package.json',manifest('2.4.1'),pkg],['package-lock.json',lock('2.4.1'),current]]
+        .filter(([,before,after]) => before !== after).map(([file,before,after]) =>
+          '--- a/' + file + '\n+++ b/' + file + '\n-' + before + '\n+' + after).join('\n');
+    };
     if (cmd === 'wget -qO - ' + repo + '/public.key | gpg --dearmor | sudo tee ' + key + ' > /dev/null') return () => {
       if (!packages.has('wget')) return fail('wget: command not found');
       if (!packages.has('gnupg')) return fail('gpg: command not found');
@@ -141,5 +229,10 @@ export function trivySession(files: Map<string,string>, fs: ReturnType<typeof li
         [f.PkgName,f.Severity,f.InstalledVersion,f.FixedVersion || '-'].join('  '))].join('\n'),rows.length ? Number(code ?? 0) : 0);
     };
   }
-  return { action, updateIndex, available: () => indexed && signed() && files.get(source)?.trim() === line };
+  function abort() {
+    if (!strict) return;
+    strict = false;
+    ref = passed = '';
+  }
+  return { action, abort, updateIndex, available: () => indexed && signed() && files.get(source)?.trim() === line };
 }

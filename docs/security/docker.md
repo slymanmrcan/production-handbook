@@ -306,6 +306,8 @@ log "Kontrol tamamlandı"
 
 ### Scripti Çalıştırma
 
+**Dene** içinde yukarıdaki betiği sanal editöre yapıştırıp kaydedin. Çalıştırma izni verdikten sonra `report-worker: user=1001:1001` satırını arayın. Terminal yalnız bu örneğin kontrollerini simüle eder. Bash kodu çalıştırmaz.
+
 ```bash
 # Scripti kaydet ve çalıştırılabilir yap
 sudo nano /usr/local/bin/docker_security_check.sh
@@ -403,13 +405,15 @@ Container'ların temeli olan image'lar güvenli değilse, üstüne ne yaparsanı
 ### Güvenilir Image Kullan
 
 ```bash
-# ❌ YANLIŞ: Random kullanıcı image'ı (İçinde ne olduğu belirsiz)
+# Dene bu iki örneği reddeder. Yayıncıyı doğrulayın ve sürümü sabitleyin.
 docker pull randomuser/nginx-super
-
-# ✅ DOĞRU: Official veya Verified Publisher
-docker pull nginx:alpine
 docker pull bitnami/nginx
+
+# Resmî imajın sabit bir sürümü (eğitim örneği)
+docker pull nginx:1.28.0-alpine
 ```
+
+Gerçek kurulumda etiketsiz [pull](https://docs.docker.com/reference/cli/docker/image/pull/) komutları varsayılan etiketi kullanır. Üretimde onaylı güncel sürümü ve digest’i doğrulayın.
 
 ### Minimal Base Image (Alpine Tercih Et)
 
@@ -457,10 +461,11 @@ Docker servisini (Daemon) güvenli hale getirmek için `/etc/docker/daemon.json`
 }
 ```
 
-**Uygula:**
+**Dene** içinde yukarıdaki JSON'u sanal dosyaya kaydedin. Önce [daemon ayarlarını doğrulayın](https://docs.docker.com/reference/cli/dockerd/). Yeniden başlatma öncesinde aşağıdaki kullanıcı eşleme uyarısını okuyun.
 
 ```bash
-sudo systemctl restart docker
+sudo nano /etc/docker/daemon.json
+sudo dockerd --validate --config-file=/etc/docker/daemon.json
 ```
 
 | Ayar                | Açıklama                                                                    |
@@ -485,22 +490,24 @@ Container içindeki non-root `USER`, `read_only` ve `cap_drop: [ALL]` kuralları
 
 ### User Namespace Remapping (`userns-remap`)
 
-`/etc/docker/daemon.json` içine `"userns-remap": "default"` eklendiğinde Docker `dockremap` kullanıcısını oluşturur ve container UID'lerini `/etc/subuid` ile `/etc/subgid` aralıklarına haritalar:
+`/etc/docker/daemon.json` içine `"userns-remap": "default"` eklendiğinde Docker `dockremap` kullanıcısını oluşturur ve container UID'lerini `/etc/subuid` ile `/etc/subgid` aralıklarına haritalar.
+
+:::caution[Mevcut volume ve imajlar]
+[Kullanıcı eşlemesi](https://docs.docker.com/engine/security/userns-remap/) etkinleşince Docker ayrı bir alt dizin kullanır. Önceki imajlar ve konteynerler otomatik taşınmaz. Bu ayarı ilk kurulumda etkinleştirin ve bind mount izinlerini eşlenen UID'ye göre düzenleyin.
+:::
 
 ```bash
 # 1. daemon.json sözdizimini kontrol et (restart öncesi zorunlu)
 sudo jq . /etc/docker/daemon.json > /dev/null
 
-# 2. Servisi yeniden başlat
-sudo systemctl restart docker
+# 2. Yalnız doğrulama başarılıysa yeniden başlat
+sudo dockerd --validate --config-file=/etc/docker/daemon.json && sudo systemctl restart docker
 
 # 3. Haritalanan UID/GID aralıklarını doğrula
 grep dockremap /etc/subuid /etc/subgid
 ```
 
-:::caution[Mevcut Volume ve İmaj Etkisi]
-`userns-remap` açıldığında Docker verileri `/var/lib/docker/<uid>.<gid>/` alt dizinine taşınır; önceki imajlar ve bind-mount dosya izinleri yeni UID aralığıyla eşleşmez. Bu ayarı **Day 0 kurulumunda** etkinleştirin ve bind mount klasörlerinin sahipliğini eşlenen UID'ye göre ayarlayın.
-:::
+**Dene** içinde `docker compose up -d worker` ile servisi yeni dizinde oluşturun. Doğrulama bölümünde `<container>` ve `<process_name>` için `report-worker` kullanılır. Konteynerdeki `1001` UID'si, `100000` ile başlayan örnek aralıkta host üzerinde `101001` olarak görünür.
 
 ### Rootless Docker (`curl | sh` Olmadan)
 

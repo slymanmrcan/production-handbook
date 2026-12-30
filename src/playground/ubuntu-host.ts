@@ -71,6 +71,8 @@ export function limitsSession(files: Map<string,string>, fs: Files, packages: Se
   const dropIn = '/etc/systemd/system/myapp.service.d/50-limits.conf';
   const slice = '/etc/systemd/system/user-.slice.d/50-limit.conf';
   const limits = '/etc/security/limits.conf';
+  const outgoing = new Set<string>();
+  let deny = false;
   fs.fixture(limits,'# deploy\n');
   let loaded = '', checked = '', cpu = 92, sliceLoaded = false, limited = false;
   const state = () => JSON.stringify([files.get(dropIn),files.get(slice)]);
@@ -87,6 +89,31 @@ export function limitsSession(files: Map<string,string>, fs: Files, packages: Se
     sliceLoaded = files.has(slice);
   }
   function action(raw: string,cmd: string): Action | undefined {
+    if (cmd === 'dpkg-reconfigure -plow unattended-upgrades') return () => {
+      if (fs.actor(raw) !== 'root') return fail('dpkg-reconfigure must be run as root');
+      if (!packages.has('unattended-upgrades')) return fail('unattended-upgrades is not installed');
+      return fs.write('/etc/apt/apt.conf.d/20auto-upgrades','root',
+        'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n') ??
+        'Simülasyon · Otomatik güvenlik güncellemeleri için Evet seçildi.';
+    };
+    const allow = cmd.match(/^ufw allow out (80\/tcp|443\/tcp|53)$/);
+    if (allow || cmd === 'ufw default deny outgoing' || cmd === 'ufw status verbose' || cmd === 'ufw status numbered') return () => {
+      if (fs.actor(raw) !== 'root') return fail('ERROR: You need to be root to run this script');
+      if (allow) {
+        if (outgoing.has(allow[1])) return 'Skipping adding existing rule';
+        outgoing.add(allow[1]);
+        return 'Rule added';
+      }
+      if (cmd === 'ufw default deny outgoing') {
+        if (outgoing.size !== 3) return guard('Önce örnekteki HTTP, HTTPS ve DNS çıkış izinlerini ekle.');
+        deny = true;
+        return 'Default outgoing policy changed to deny';
+      }
+      const status = deny ? readings[cmd].replace('allow (outgoing)','deny (outgoing)') : readings[cmd];
+      const first = status.split('\n').filter(line => line.includes('ALLOW IN')).length + 1;
+      return [status,...[...outgoing].map((p,i) => (cmd.endsWith('numbered') ? '[ ' + (i+first) + '] ' : '') +
+        p.padEnd(27) + 'ALLOW OUT   Anywhere')].join('\n');
+    };
     if (cmd === 'systemd-analyze verify myapp.service') return () => {
       if (!valid(dropIn,'[Service]',['CPUQuota=80%','MemoryMax=1G','MemorySwapMax=0','TasksMax=100']))
         return guard('Örnek [Service] bölümünü ve dört limit değerini kontrol et.');

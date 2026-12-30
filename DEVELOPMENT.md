@@ -73,7 +73,7 @@ Dokümanlarda, reçetelerde ve şablonlarda tutarlılık için aşağıdaki hede
 
 **Kendini dene**
 
-Rehberde **Komutlara git** ilk desteklenen Bash örneğine odaklanır. **Dene** düğmesi kod bloğunun altında boş bir komut satırı açar. Komutu kendiniz yazıp **Enter** veya **↵** ile gönderin. Örnekler otomatik çalışmaz. Terminali kapatıp açtığınızda o bloktaki taslak korunur. Kopyala düğmesi özgün metni kopyalar.
+Rehberde **Komutlara git** ilk desteklenen Bash örneğine odaklanır. **Dene** düğmesi kod bloğunun altında boş bir komut satırı açar. Komutu kendiniz yazıp **Enter** veya **↵** ile gönderin. `\` veya `&&` ile devam eden destekli tek bir komutu boş alana yapıştırdığınızda satırlar birleştirilir. Örnekler otomatik çalışmaz. Terminali kapatıp açtığınızda o bloktaki taslak korunur. Kopyala düğmesi özgün metni kopyalar.
 
 [Kod blokları](src/playground/inline.ts) aynı sayfada bir [Ubuntu simülasyonunu](src/playground/ubuntu.ts) paylaşır. Komutları, dosyaları ve geçmişi yalnızca tarayıcı belleğinde tutar. Girdiler bir kabuğa veya sunucuya iletilmez. Çıktıyı kapatmak oturumu korur. **Sıfırla** veya sayfayı yenilemek o sayfadaki tüm komut bloklarını temizler. Komut satırında `help` örnekleri listeler, `clear` yalnızca açık bloğun çıktısını siler. Yukarı ve aşağı oklar geçmişte gezinir.
 

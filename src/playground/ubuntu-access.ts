@@ -41,7 +41,7 @@ Host db-lab
   files.set(server,policy);
   files.set(client,profiles);
   fs.entries.get(client)!.mode = 0o600;
-  let allowed = false;
+  let allowed = false, targetAllowed = false;
   function check() {
     if (normalize(files.get(server)) !== normalize(policy))
       return guard('Örnekteki jumpops kısıtlarını ve tek PermitOpen hedefini koru.');
@@ -50,15 +50,20 @@ Host db-lab
     if (cmd === "sshd -T -C user=jumpops,host=ops.example.com,addr=192.0.2.10 | grep -E '^(allowagentforwarding|allowtcpforwarding|permitopen|maxsessions|disableforwarding) '")
       return () => fs.actor(raw) !== 'root' ? fail('Permission denied') : check() ??
         'allowagentforwarding no\nallowtcpforwarding local\npermitopen 10.0.0.5:2222\nmaxsessions 0\ndisableforwarding no';
-    if (cmd === 'ufw insert 1 allow from 192.0.2.10 to any port 22 proto tcp' || /^ufw status( verbose| numbered)?$/.test(cmd)) return () => {
+    const target = cmd === 'ufw insert 1 allow from 198.51.100.10 to any port 2222 proto tcp';
+    if (target || cmd === 'ufw insert 1 allow from 192.0.2.10 to any port 22 proto tcp' || /^ufw status( verbose| numbered)?$/.test(cmd)) return () => {
       if (fs.actor(raw) !== 'root') return fail('Permission denied');
       if (cmd.startsWith('ufw insert')) {
-        if (allowed) return 'Skipping inserting existing rule';
-        allowed = true;
-        return 'Rule inserted';
+        if (target ? targetAllowed : allowed) return 'Skipping inserting existing rule';
+        if (target) targetAllowed = true;
+        else allowed = true;
+        return 'Rule inserted · ' + (target ? '203.0.113.20' : 'bastion.example.com');
       }
-      return 'Status: active\n' + (cmd.endsWith('verbose') ? 'Default: deny (incoming), allow (outgoing)\n' : '') +
-        (allowed ? (cmd.endsWith('numbered') ? '[ 1] ' : '') + '22/tcp     ALLOW IN    192.0.2.10' : '');
+      const table = (host: string, rule: string) => '[Sanal sunucu · ' + host + ']\nStatus: active' +
+        (cmd.endsWith('verbose') ? '\nDefault: deny (incoming), allow (outgoing)' : '') +
+        (rule ? '\n' + (cmd.endsWith('numbered') ? '[ 1] ' : '') + rule : '');
+      return table('bastion.example.com',allowed ? '22/tcp     ALLOW IN    192.0.2.10' : '') + '\n\n' +
+        table('203.0.113.20',targetAllowed ? '2222/tcp   ALLOW IN    198.51.100.10' : '');
     };
     const direct = cmd === 'ssh -J jumpops@bastion.example.com -p 2222 ops@10.0.0.5';
     if (direct || cmd === 'ssh db-lab' || cmd === "ssh -G jump | grep -E '^(user|hostname|port|forwardagent) '" ||

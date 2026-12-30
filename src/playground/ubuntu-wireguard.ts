@@ -11,6 +11,7 @@ const verify = 'ssh -t -p 2222 deployer@10.66.66.1 sudo -v';
 const socket = 'UNCONN 0      0      0.0.0.0:51820  0.0.0.0:*\nUNCONN 0      0         [::]:51820     [::]:*';
 const address = 'wg0              UNKNOWN        10.66.66.1/24';
 const management = '2222/tcp             ALLOW IN    203.0.113.10';
+const pair = "bash -c 'set -Eeuo pipefail; umask 077; wg genkey | tee /etc/wireguard/server.key | wg pubkey > /etc/wireguard/server.pub; chmod 600 /etc/wireguard/server.key /etc/wireguard/server.pub'";
 
 // These are markers, never WireGuard keys. The client and server share no real network.
 const example = `[Interface]
@@ -66,6 +67,25 @@ export function wireguardSession(files: Map<string,string>, fs: ReturnType<typeo
 
   function action(raw: string, cmd: string): (() => string | Output) | undefined {
     const root = () => fs.actor(raw) === 'root';
+    if (cmd === pair) return () => {
+      if (!packages.has('wireguard-tools')) return fail('wg: command not found');
+      if (!root()) return fail('Permission denied');
+      const folder = fs.entries.get(dir), secret = fs.entries.get(key);
+      if (folder?.owner !== 'root' || folder.mode !== 0o700) return guard('Önce /etc/wireguard dizinini root ve 700 ile hazırla.');
+      if (active() || fs.entries.has(dir + '/server.pub') || (secret &&
+          (secret.owner !== 'root' || secret.mode !== 0o600 || files.get(key) !== '<SERVER_PRIVATE_KEY>\n')))
+        return guard('Mevcut sunucu anahtarının üzerine yazma.');
+      return fs.report(key,'<SERVER_PRIVATE_KEY>\n') ?? fs.report(dir + '/server.pub','<SERVER_PUBLIC_KEY>\n') ?? '';
+    };
+    if (raw === 'wg genkey | tee client.key | wg pubkey > client.pub') return () => {
+      if (!packages.has('wireguard-tools')) return fail('wg: command not found');
+      if (fs.cwd() !== fs.home() || fs.user() !== 'ops' || fs.fileAction(raw,'umask')!() !== '0077')
+        return guard('Sanal istemcide ops olarak cd ~ ve umask 077 çalıştır.');
+      const path = fs.home() + '/client.';
+      if (fs.entries.has(path + 'key') || fs.entries.has(path + 'pub')) return guard('Mevcut istemci anahtarlarının üzerine yazma.');
+      return fs.write(path + 'key',fs.user(),'<CLIENT_PRIVATE_KEY>\n') ??
+        fs.write(path + 'pub',fs.user(),'<CLIENT_PUBLIC_KEY>\n') ?? '';
+    };
     if (cmd === 'modprobe wireguard') return () => {
       if (!root()) return fail('modprobe: Operation not permitted');
       loaded = true;
@@ -106,6 +126,12 @@ export function wireguardSession(files: Map<string,string>, fs: ReturnType<typeo
       if (!available()) return fail('deployer is not in the sudoers file.');
       verified = true;
       return 'Connection to 10.66.66.1 closed.';
+    };
+    if (cmd === 'ufw delete <N>') return () => {
+      if (!root()) return fail('ERROR: You need to be root to run this script');
+      const index = [...rules.keys()].indexOf('management');
+      return guard(index < 0 ? 'Eski yönetim kuralı zaten kaldırıldı.' :
+        'sudo ufw status numbered ile 203.0.113.10 satırını doğrula. <N> yerine güncel numarayı yaz (' + (index+1) + ').');
     };
     const remove = cmd.match(/^ufw delete (\d+)$/);
     const restore = 'ufw allow from 203.0.113.10 to any port 2222 proto tcp';

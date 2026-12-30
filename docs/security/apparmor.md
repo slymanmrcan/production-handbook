@@ -221,9 +221,8 @@ sudo aa-status | grep -w 'docker-default'
 docker ps -q | xargs -r docker inspect --format '{{.Name}} -> {{.AppArmorProfile}}'
 
 # 5. Docker Bench CIS 5.1 kontrolü (kuruluysa)
-if [[ -x /opt/security-tools/docker-bench-security/docker-bench-security.sh ]]; then
+test -x /opt/security-tools/docker-bench-security/docker-bench-security.sh &&
   (cd /opt/security-tools/docker-bench-security && sudo ./docker-bench-security.sh -c check_5_1)
-fi
 ```
 
 Beklenen sonuç:

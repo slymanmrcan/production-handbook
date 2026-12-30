@@ -18,6 +18,21 @@ function matches(text: string | undefined, expected: unknown) {
 }
 
 export function crowdsecSession(files: Map<string,string>, fs: Files, packages: Set<string>, running: Set<string>) {
+  const key = '/etc/apt/keyrings/crowdsec.gpg', source = '/etc/apt/sources.list.d/crowdsec.list';
+  const repo = 'https://packagecloud.io/crowdsec/crowdsec';
+  const line = 'deb [signed-by=' + key + '] ' + repo + '/any any main';
+  const asc = 'SIMULATED CROWDSEC ASC\n', marker = 'SIMULATED CROWDSEC PUBLIC KEY\n';
+  // The guide also supports starting directly at package installation.
+  fs.fixture(key,marker);
+  fs.fixture(source,line + '\n');
+  let keydir = '', next = 1, reviewed = false, indexed = true;
+  const signed = () => files.get(key) === marker && fs.entries.get(key)?.owner === 'root' &&
+    fs.entries.get(key)?.mode === 0o644 && files.get(source)?.trim() === line;
+  function updateIndex() {
+    indexed = signed();
+    if (!files.get(source)?.trim()) return '';
+    return indexed ? '\nHit:4 ' + repo + '/any any InRelease' : fail('E: CrowdSec · signed-by, depo satırı veya anahtar izinleri geçersiz.');
+  }
   const log = '/var/log/nginx/access.log';
   const config = '/etc/crowdsec/config.yaml';
   const defaults = 'crowdsec_service:\n  acquisition_path: /etc/crowdsec/acquis.yaml\n  acquisition_dir: /etc/crowdsec/acquis.d\n';
@@ -71,6 +86,45 @@ export function crowdsecSession(files: Map<string,string>, fs: Files, packages: 
     return ['table ip crowdsec {',...(cmd.includes('list table') ? parts : []),...chain,'}'].join('\n');
   }
   function action(raw: string, cmd: string): Action | undefined {
+    if (raw === 'keydir=$(mktemp -d)') return () => {
+      let path;
+      do { path = '/tmp/tmp.crowdsec' + next++; } while (fs.entries.has(path));
+      const result = fs.fileAction(raw,'install -d -m 0700 ' + path)!();
+      if (typeof result !== 'string') return result;
+      keydir = path;
+      reviewed = false;
+      return '';
+    };
+    if (raw === 'echo "$keydir"') return () => keydir;
+    const download = raw === 'curl -fsSL ' + repo + '/gpgkey -o "$keydir/crowdsec.asc"';
+    const fingerprint = raw === 'gpg --show-keys --fingerprint "$keydir/crowdsec.asc"';
+    const convert = raw === 'gpg --batch --yes --dearmor -o "$keydir/crowdsec.gpg" "$keydir/crowdsec.asc"';
+    const copy = cmd === 'install -m 0644 "$keydir/crowdsec.gpg" ' + key;
+    if (download || fingerprint || convert || copy) return () => {
+      const dir = fs.entries.get(keydir);
+      if (!dir?.dir || dir.owner !== fs.user() || dir.mode !== 0o700) return guard('Önce keydir=$(mktemp -d) ile özel dizin oluştur.');
+      const input = keydir + '/crowdsec.asc', output = keydir + '/crowdsec.gpg';
+      if (download) {
+        reviewed = false;
+        if (!packages.has('ca-certificates')) return fail('curl: certificate verification failed');
+        return fs.write(input,fs.user(),asc) ?? '';
+      }
+      if (copy) {
+        if (fs.actor(raw) !== 'root') return fail('install: Permission denied');
+        if (!reviewed || files.get(output) !== marker) return guard('Önce örnek anahtarı incele ve dönüştür.');
+        const result = fs.fileAction(raw,'install -m 0644 ' + output + ' ' + key)!();
+        if (typeof result === 'string') indexed = false;
+        return result;
+      }
+      if (!packages.has('gnupg')) return fail('gpg: command not found');
+      if (fs.fileAction(raw,'cat ' + input)!() !== asc.trim()) return fail('gpg: no valid OpenPGP data found.');
+      if (fingerprint) {
+        reviewed = true;
+        return 'Simülasyon · CrowdSec · Parmak izi yerine eğitim etiketi: CROWDSEC-LAB';
+      }
+      if (!reviewed) return guard('Önce anahtarın parmak izini incele.');
+      return fs.write(output,fs.user(),marker) ?? '';
+    };
     if (cmd === 'curl -I http://127.0.0.1/') return () => {
       if (!running.has('nginx')) return fail('curl: (7) Failed to connect to 127.0.0.1 port 80');
       const error = fs.write(log,'root','127.0.0.1 - - [12/Jan/2026:09:14:08 +0000] "HEAD / HTTP/1.1" 200 0 "-" "curl"\n',true);
@@ -121,7 +175,7 @@ export function crowdsecSession(files: Map<string,string>, fs: Files, packages: 
       return fail('cscli: unsupported command');
     };
   }
-  return {action,apply};
+  return {action,apply,updateIndex,available:() => indexed && signed()};
 }
 
 export function falcoSession(files: Map<string,string>, fs: Files, packages: Set<string>, running: Set<string>, events: string[]) {

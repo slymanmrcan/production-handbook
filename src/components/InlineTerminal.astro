@@ -4,10 +4,10 @@ import { scenarios } from '../playground/scenarios';
 import { guideCommands } from '../playground/ubuntu';
 
 const { id, body } = Astro.locals.starlightRoute.entry;
-const { commands, examples } = guideCommands(id, body ?? '', scenarios);
+const { commands, examples, auditScript } = guideCommands(id, body ?? '', scenarios);
 ---
 
-<template id="inline-terminal" data-guide={id} data-commands={JSON.stringify(commands)} data-examples={JSON.stringify(examples)}>
+<template id="inline-terminal" data-guide={id} data-commands={JSON.stringify(commands)} data-examples={JSON.stringify(examples)} data-audit-script={auditScript}>
   <section class="console" data-pagefind-ignore aria-label="Ubuntu terminal simülasyonu">
     <div class="console-bar">
       <span>Ubuntu · Terminal</span>

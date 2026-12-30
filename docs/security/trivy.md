@@ -206,6 +206,8 @@ format: json
 output: cart.json
 ```
 
+**Dene** içinde `cd ~` ile örnek proje dizinine dönün. `image.ref` ve yukarıdaki `scan.yaml` hazırdır. `set -Eeuo pipefail` yeni bir sanal CI adımı başlatır. Hata alırsanız o adımı durdurup baştan deneyin. Komutları tek tek girin. İlk kontrolde `true`, ardından aynı imaj kimliği, `node-pkg` ve dört örnek bulgu beklenir.
+
 ```bash
 set -Eeuo pipefail
 ref=$(cat image.ref)
@@ -216,7 +218,7 @@ jq -r '.ArtifactName, .Metadata.RepoDigests[]?, .Results[].Type' cart.json
 jq -r '.Results[].Vulnerabilities[]? | [.PkgName, .InstalledVersion, .FixedVersion, .Severity] | @tsv' cart.json
 ```
 
-Bu envanter taramasında bulgu için özel çıkış kodu tanımlanmadı. [Raporda](https://trivy.dev/docs/latest/guide/configuration/reporting/) `FixedVersion` boş olabilir. Düzeltme mevcutsa bağımlılığın doğrudan mı geçişli mi olduğunu belirleyin. Doğrudan npm bağımlılığı için manifesti güncelledikten sonra izole CI ortamında kilidi yenileyin.
+Bu envanter taramasında bulgu için özel çıkış kodu tanımlanmadı. [Raporda](https://trivy.dev/docs/latest/guide/configuration/reporting/) `FixedVersion` boş olabilir. Düzeltme mevcutsa bağımlılığın doğrudan mı geçişli mi olduğunu belirleyin. Doğrudan npm bağımlılığı için manifesti güncelledikten sonra izole CI ortamında kilidi yenileyin. **Dene** içinde `package.json` günceldir. İki dosyada da `cart-codec` sürümünün `2.4.1` değerinden `2.4.3` değerine geçtiğini kontrol edin. Paket indirilmez.
 
 ```bash
 set -Eeuo pipefail
@@ -274,6 +276,8 @@ length == 1 and (.[0] |
     all(.[]; type == "object" and (.Type | type == "string") and
       ((has("Vulnerabilities") | not) or .Vulnerabilities == []))))
 ```
+
+**Dene** içinde `gate.jq` hazırdır. İlk imajda tarama `exit=1` ile durur. Sadece simülasyonda, ayrı bir derlemenin sonucunu denemek için `cp fixed.ref image.ref` yazın. Adımı baştan çalıştırın. Düzeltilmiş imajda `exit=0` ve `true` beklenir.
 
 ```bash
 set -Eeuo pipefail

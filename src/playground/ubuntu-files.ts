@@ -388,6 +388,13 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
       mask = parseInt(umask[1], 8);
       return '';
     };
+    // Literal, single-quoted configuration lines only. No printf or shell evaluation.
+    const config = raw.match(/^printf '%s\\n' ((?:'[\w: ,.-]+' )+)\| sudo tee (\S+) > \/dev\/null$/);
+    if (config && ((guide === 'security/2fa' && config[2] === '/etc/ssh/sshd_config.d/50-2fa.conf') ||
+        (guide === 'security/falco' && config[2] === '/etc/falco/config.d/local.yaml'))) return () => {
+      const data = [...config[1].matchAll(/'([^']+)'/g)].map(m => m[1]).join('\n');
+      return write(config[2],'root',data + '\n') ?? '';
+    };
     const redirect = cmd.match(/^echo (?:'([^']*)'|"([^"$\x60\\]*)"|([\w.:-]+)) (>>?|[|] (?:sudo )?tee(?: -a)?) (\S+)( > \/dev\/null)?$/);
     if (redirect && pathWord.test(redirect[5])) return () => {
       const [, a,b,c,op,word,quiet] = redirect;

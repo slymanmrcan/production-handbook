@@ -137,7 +137,7 @@ Saldırgan App Server'a istese de ulaşamaz çünkü internete kapalıdır. Bast
 
 ### Senaryo B: Farklı Ağlarda (Remote Bastion)
 
-Bu bölüm ayrı bir hedef sunucu içindir. **Dene** önceki özel ağ örneğinde kalır.
+Bu komutları ayrı hedef sunucunun konsolunda çalıştırın. **Dene** iki sunucunun UFW tablolarını ayrı başlıklarla gösterir. Hedefin `2222/tcp` kuralı bastion üzerindeki `22/tcp` erişimini değiştirmez.
 
 Eğer Bastion AWS'de, App Server ise başka bir veri merkezindeyse ve aralarında özel bir ağ (VPN/VPC Peering) yoksa:
 

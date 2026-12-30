@@ -786,6 +786,65 @@ test('Trivy archive policy distinguishes a blocked build, a clean rebuild and sc
   assert.equal(session('security/trivy').machine.files.has('/home/ops/ci/gate.json'),false);
 });
 
+test('Trivy reads the documented registry policy and keeps training scans tied to their digest', () => {
+  const {run,fails,machine} = trivySetup();
+  const [inventory,refresh] = [...trivyGuide.matchAll(/```bash\n(set -Eeuo pipefail[\s\S]*?)\n```/g)].map(m => m[1].split('\n'));
+  const [start,read,scan,check,identity,metadata,tsv] = inventory;
+  const config = run('cat scan.yaml');
+  assert.ok(trivyGuide.includes(config));
+  fails(scan);
+  run(start);
+  run(read);
+  machine.save('/home/ops/scan.yaml',config.replace('remote','docker'),'nano scan.yaml');
+  fails(scan);
+  fails(check);
+  machine.save('/home/ops/scan.yaml',config,'nano scan.yaml');
+  fails(scan);
+  run(start);
+  run(read);
+  assert.match(run(scan),/4 bulgu\nexit=0/);
+  run(check);
+  assert.equal(run(identity),'true');
+  const ref = run('cat image.ref');
+  assert.equal(run(metadata),[ref,ref,'node-pkg'].join('\n'));
+  assert.match(run(tsv),/cart-utils\t3.0.0\t\tHIGH/);
+  run('cp fixed.ref image.ref');
+  run(read);
+  fails(identity);
+  run(refresh[0]);
+  assert.doesNotMatch(run(refresh[2]),/package-lock\.json/);
+  run(refresh[1]);
+  assert.match(run(refresh[2]),/package-lock\.json[\s\S]*2.4.3/);
+});
+
+test('the Trivy release gate rejects failed scans, another image, incomplete targets and malformed reports', () => {
+  const {run,fails,machine} = trivySetup();
+  const [start,read,validate,scan,gate] = trivyGuide.match(/```bash\n(set -Eeuo pipefail\nref=.*\n\[\[[\s\S]*?)\n```/)[1].split('\n');
+  const prepare = () => { run(start); run(read); run(validate); };
+  assert.ok(trivyGuide.includes(run('cat gate.jq')));
+  prepare();
+  fails(scan);
+  assert.equal(run('echo $?'),'1');
+  fails(gate);
+  run('cp fixed.ref image.ref');
+  prepare();
+  assert.match(run(scan),/exit=0/);
+  assert.equal(run(gate),'true');
+  const good = JSON.parse(run('cat new.json'));
+  for (const broken of ['{',JSON.stringify({...good,ArtifactName:'other'}),JSON.stringify({...good,Results:[{Type:'os'}]}),
+    JSON.stringify({...good,Results:[{Type:'node-pkg',Vulnerabilities:[{}]}]}),JSON.stringify(good).repeat(2)]) {
+    prepare();
+    run(scan);
+    machine.save('/home/ops/new.json',broken,'nano new.json');
+    fails(gate);
+  }
+  run('echo orders:4.8.3 > image.ref');
+  run(start);
+  run(read);
+  fails(validate);
+  fails(gate);
+});
+
 test('Trivy severity, exit status and CycloneDX queries use the virtual files', () => {
   const { machine,run,fails } = trivySetup();
   const tag = 'my-app:1.4.2';
@@ -1033,11 +1092,14 @@ test('SSH second factor checks the saved drop-in, PAM, permissions, reload and r
   const reload = 'sudo systemctl reload ssh', check = 'sudo sshd -t';
   const login = 'ssh -o BatchMode=yes ops@web-01 whoami';
   const body = readFileSync(new URL('../docs/security/2fa.md', import.meta.url), 'utf8');
-  const directive = body.split("<<'EOF'\n")[1].split('\nEOF')[0];
+  const write = guideCommands('security/2fa',body,[]).commands.find(c => c.startsWith('printf '));
   const query = body.split('\n').find(line => line.startsWith('sudo sshd -t && sudo sshd -T -C'));
   assert.equal(run(login), 'ops');
   assert.match(run(query), /authenticationmethods publickey$/);
   run('sudo cp /etc/pam.d/sshd /etc/pam.d/sshd.bak');
+  run(write);
+  const directive = run('sudo cat ' + path);
+  assert.match(directive,/UsePAM yes\nKbdInteractiveAuthentication yes/);
   machine.save(path, directive.replace('KbdInteractiveAuthentication yes','KbdInteractiveAuthentication no'), 'sudo nano ' + path);
   fails(check);
   machine.save(path,directive,'sudo nano ' + path);
@@ -1217,11 +1279,13 @@ const falcoBody = readFileSync(new URL('../docs/security/falco.md',import.meta.u
 const events = guideCommands('security/falco',falcoBody,[]).commands.find(c => c.startsWith(journal + ' | jq '));
 test('Falco separates rule validation, startup checks and the loaded output format', () => {
   const {machine,run,fails} = session('security/falco');
-  const settings = falcoBody.match(/local.yaml > \/dev\/null\n([\s\S]*?)\nEOF/)[1];
+  const write = guideCommands('security/falco',falcoBody,[]).commands.find(c => c.startsWith('printf '));
   const save = text => machine.save(falcoPath,text,'sudo nano ' + falcoPath);
   assert.ok(events);
   run(probe);
-  save(settings);
+  run(write);
+  const settings = run('sudo cat ' + falcoPath);
+  assert.match(settings,/json_output: true\npriority: warning\njson_include_output_property: true\nlog_stderr: true\nlog_syslog: true/);
   run(validateFalco);
   fails(restartFalco);
   run(dryFalco);

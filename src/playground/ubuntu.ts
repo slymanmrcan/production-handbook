@@ -38,7 +38,7 @@ const versions = new Map([['tree','2.1.1-2ubuntu3'],['nginx','1.24.0-2ubuntu7'],
 const executables = new Set(['tree','nginx','curl','docker','wget','git','ufw','jq','needrestart','nano','vim','htop','restic','tmux','rsync','zip','unzip','trivy','wg','wg-quick']);
 type Action = () => string | Output;
 
-export function ubuntu(guide: string, examples: Record<string, string> = {}, commands: Iterable<string> = []) {
+export function ubuntu(guide: string, examples: Record<string, string> = {}, commands: Iterable<string> = [], auditScript?: string) {
   const lab = createLab(guide);
   const workshop = workshops[guide];
   let host = 'web-01';
@@ -78,6 +78,8 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   }
   if (guide === 'security/apparmor') {
     packages.add('apparmor');
+    packages.add('auditd');
+    running.add('auditd');
     running.add('apparmor');
   }
   if (guide === 'security/falco') {
@@ -102,7 +104,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   if (guide === 'security/monitoring')
     events.get('ssh')!.push('Jan 12 09:14:06 web-01 sshd[1204]: Accepted publickey for ops from 203.0.113.10 port 50814 ssh2');
   const variables = new Map<string,string>();
-  const docker = dockerSession(guide, lab.files, fs, packages, running, variables);
+  const docker = dockerSession(guide, lab.files, fs, packages, running, variables, auditScript);
   const localeFile = '/etc/default/locale';
   fs.fixture(localeFile,'LANG=C.UTF-8\n');
   fs.fixture('/etc/sysctl.conf','');
@@ -142,6 +144,8 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     if (guide === 'security/fim') return command.replace('aide.db.$(date +%F)','aide.db.2026-01-12');
     if (guide === 'security/docker' && /^(?:sudo )?docker inspect <container> /.test(command))
       return command.replace('<container>', 'report-worker');
+    if (guide === 'security/docker' && command.startsWith('ps -eo user,uid,pid,comm '))
+      return command.replace('<process_name>','report-worker');
     if (sysctl) return command.replaceAll('~/sysctl-backup-$(date +%Y%m%d).conf','~/sysctl-backup-20260112.conf');
     if (guide === 'how-to/docker-compose') return command.replaceAll('<container_id>','orders-web-1')
       .replaceAll('<volume_name>','orders_pgdata').replaceAll('<network_name>','orders_default');
@@ -629,7 +633,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   function packageAction(raw: string, cmd: string): Action | undefined {
     const available = (name: string) => name === 'trivy' ? trivy?.available() :
       scapPackages.includes(name) ? guide === 'security/compliance' :
-      name === 'falco' ? !!falco : name === 'crowdsec' || name === bouncer + '-nftables' ? !!crowdsec :
+      name === 'falco' ? !!falco : name === 'crowdsec' || name === bouncer + '-nftables' ? crowdsec?.available() :
       dockerPackages.includes(name) ? docker.available() : installable.has(name);
     if (cmd === 'for pkg in docker.io docker-doc docker-compose podman-docker containerd runc; do sudo apt-get remove $pkg; done')
       return packageAction('sudo apt-get remove', 'apt-get remove docker.io docker-doc docker-compose podman-docker containerd runc');
@@ -639,7 +643,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       if (!root()) return fail('E: Could not open lock file /var/lib/apt/lists/lock - open (13: Permission denied)');
       const extra = docker.updateIndex();
       if (typeof extra !== 'string') return extra;
-      const scanRepo = trivy?.updateIndex() ?? '';
+      const scanRepo = trivy?.updateIndex() ?? crowdsec?.updateIndex() ?? '';
       if (typeof scanRepo !== 'string') return scanRepo;
       return 'Hit:1 http://archive.ubuntu.com/ubuntu noble InRelease\nHit:2 http://archive.ubuntu.com/ubuntu noble-updates InRelease\nHit:3 http://security.ubuntu.com/ubuntu noble-security InRelease' + extra +
         scanRepo + '\nReading package lists... Done' + (cmd === 'apt update' ? '\nBuilding dependency tree... Done\nReading state information... Done\nAll packages are up to date.' : '');
@@ -715,6 +719,9 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
           packages.add(name);
           tools?.installed(name);
           if (name === 'sshguard') sshguard?.install();
+          if (name === 'auditd') fs.fixture('/etc/audit/auditd.conf',
+            'max_log_file = 20\nnum_logs = 5\nmax_log_file_action = ROTATE\nspace_left = 100\nspace_left_action = SYSLOG\n' +
+            'admin_space_left = 50\nadmin_space_left_action = SUSPEND\ndisk_full_action = SUSPEND\n',0o640);
           lines.push('Selecting previously unselected package ' + name + '.', 'Unpacking ' + name + ' ...', 'Setting up ' + name + ' ...');
           if (name === 'unattended-upgrades') {
             fs.fixture('/etc/apt/apt.conf.d/50unattended-upgrades', '// Unattended upgrades\n');
@@ -865,12 +872,14 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       const actions = resolve(command);
       if (!actions.length) {
         lastExit = 127;
+        trivy?.abort();
         return fail('Bu komut henüz simülasyonda yok. Örnekler için help yaz.');
       }
       const lines = [];
       for (const step of actions) {
         const result = step();
         lastExit = typeof result === 'string' ? 0 : result.exitCode ?? (result.error ? 1 : 0);
+        if (lastExit) trivy?.abort();
         if (typeof result === 'string') { if (result) lines.push(result); }
         else if (result.error || result.edit || result.clear) return { ...result, text: [...lines, result.text].join('\n') };
         else if (result.text) lines.push(result.text);
@@ -899,6 +908,8 @@ export function guideCommands(guide: string, body: string, scenarios: import('./
   }
   for (const key of ambiguous) samples.delete(key);
   const examples = Object.fromEntries(samples);
-  const shell = ubuntu(guide, examples);
-  return { commands: [...lines].filter(line => shell.supports(line)), examples };
+  const auditScript = guide === 'security/docker' ?
+    body.match(/```bash\n(#!\/usr\/bin\/env bash\n[\s\S]*?)\n```/)?.[1] : undefined;
+  const shell = ubuntu(guide, examples, [], auditScript);
+  return { commands: [...lines].filter(line => shell.supports(line)), examples, ...(auditScript && { auditScript }) };
 }

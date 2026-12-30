@@ -39,20 +39,17 @@ curl -fsSL https://packagecloud.io/crowdsec/crowdsec/gpgkey -o "$keydir/crowdsec
 Eşleşme doğrulanırsa aynı oturumda yalnız bu depo için anahtarı tanımlayın. Mevcut depo tanımı varsa ikinci bir kayıt oluşturmayın.
 
 ```bash
-(
-  set -Eeuo pipefail
-  gpg --batch --yes --dearmor -o "$keydir/crowdsec.gpg" "$keydir/crowdsec.asc"
-  sudo install -d -m 0755 /etc/apt/keyrings
-  sudo install -m 0644 "$keydir/crowdsec.gpg" /etc/apt/keyrings/crowdsec.gpg
-  echo 'deb [signed-by=/etc/apt/keyrings/crowdsec.gpg] https://packagecloud.io/crowdsec/crowdsec/any any main' |
-    sudo tee /etc/apt/sources.list.d/crowdsec.list >/dev/null
-  sudo apt-get update
+gpg --batch --yes --dearmor -o "$keydir/crowdsec.gpg" "$keydir/crowdsec.asc" &&
+  sudo install -d -m 0755 /etc/apt/keyrings &&
+  sudo install -m 0644 "$keydir/crowdsec.gpg" /etc/apt/keyrings/crowdsec.gpg &&
+  echo 'deb [signed-by=/etc/apt/keyrings/crowdsec.gpg] https://packagecloud.io/crowdsec/crowdsec/any any main' \
+    | sudo tee /etc/apt/sources.list.d/crowdsec.list > /dev/null &&
+  sudo apt-get update &&
   apt-cache policy crowdsec
-)
 ```
 
 :::tip[Tarayıcıda dene]
-**Dene** terminalinde APT dizini hazırdır. Buradan başlayın. `0.0.0+lab` paketi, geçmiş alarm ve iki karar eğitim verisidir. Gerçek anahtar doğrulaması, paket kurulumu veya ağ engellemesi yapılmaz.
+**Dene** terminalinde APT dizini hazırdır. Depo kurulumunu da denemek için `keydir` adımından başlayın. `&&` ile bağlı satırları tek komut olarak yapıştırın. Parmak izi alanında yalnız eğitim etiketi görünür. `0.0.0+lab` paketi, geçmiş alarm ve iki karar eğitim verisidir. Gerçek anahtar doğrulaması, paket kurulumu veya ağ engellemesi yapılmaz.
 :::
 
 Aday paketin kaynağı doğruysa motoru kurup algılanan servisleri kontrol edin. Önce log akışını ve yönetim erişimini doğrulayın. Engelleme bileşenini son adımda ekleyin.

@@ -19,6 +19,10 @@ export function appArmorSession(files: Map<string,string>, fs: Files, packages: 
   }
 
   return function action(raw: string, cmd: string): Action | undefined {
+    if (cmd === 'aa-enabled && echo "OK: AppArmor enabled"') return () =>
+      packages.has('apparmor') ? 'Yes\nOK: AppArmor enabled' : fail('aa-enabled: command not found');
+    if (cmd === 'ausearch -m AVC -ts recent 2>/dev/null || true') return () =>
+      packages.has('auditd') && fs.actor(raw) === 'root' ? 'type=AVC msg=audit(1768209120.000:283): ' + denial.split('audit: ')[1] : '';
     if (cmd === 'curl -I https://portal.example.com/theme/main.css') return () => {
       if (!running.has('nginx')) return fail('curl: (7) Failed to connect to portal.example.com port 443');
       if (!running.has('app')) return 'HTTP/2 502';
@@ -94,10 +98,16 @@ export function auditSession(files: Map<string,string>, fs: Files, packages: Set
     const rules = cmd.match(/^auditctl -l(?: \| grep (?:-E '([\w|]+)'|(\w+)))?$/);
     const search = cmd.match(/^ausearch (?:-k ([\w-]+)|-a (\d+))(?: (?:--start|-ts) (?:today|recent))?(?: -f (\/[\w./-]+))? -i(?: \| (?:tail -n 15|grep -E 'type=\(SYSCALL\|PATH\)'))?$/);
     const report = cmd.match(/^aureport(?: -([kf]))? --summary$/);
-    if (!rules && !search && !report && !['augenrules --load','augenrules --check'].includes(cmd)) return;
+    if (cmd === "grep -E '^(max_log_file|num_logs|max_log_file_action)' /etc/audit/auditd.conf") return () => {
+      const text = fs.fileAction(raw,'cat /etc/audit/auditd.conf')!();
+      if (typeof text !== 'string') return text;
+      return text.split('\n').filter(line => /^(max_log_file|num_logs)/.test(line)).join('\n') || noMatch;
+    };
+    if (!rules && !search && !report && !['augenrules --load','augenrules --check','aureport -au --failed'].includes(cmd)) return;
     return () => {
       if (!packages.has('auditd')) return fail(cmd.split(' ')[0] + ': command not found');
       if (fs.actor(raw) !== 'root') return fail('You must be root to run this program.');
+      if (cmd === 'aureport -au --failed') return 'Failed Authentication Report\n<no events of interest were found>';
       if (rules) {
         const terms = (rules[1] ?? rules[2])?.split('|');
         const rows = watches.map(w => w.rule).filter(l => !terms || terms.some(t => l.includes(t)));

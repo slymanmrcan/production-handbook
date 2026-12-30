@@ -1,14 +1,16 @@
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { commandLines } from '../src/playground/inline-lines.ts';
-import { ubuntu } from '../src/playground/ubuntu.ts';
+import { commandLines, runnableLines } from '../src/playground/inline-lines.ts';
+import { guideCommands, ubuntu } from '../src/playground/ubuntu.ts';
 
 // Resolve long commands from the handbook, including backslash continuations.
 function terminal(page) {
   const body = readFileSync(new URL('../docs/security/' + page + '.md',import.meta.url),'utf8');
   const commands = commandLines(body.split('\n')).map(row => row.text);
-  const machine = ubuntu(page === 'index' ? 'security' : 'security/' + page);
+  const id = page === 'index' ? 'security' : 'security/' + page;
+  const {auditScript} = guideCommands(id,body,[]);
+  const machine = ubuntu(id,{},commands,auditScript);
   function run(input,error = false) {
     const command = typeof input === 'string' ? input : commands.find(line => input.test(line));
     assert.ok(command,String(input));
@@ -24,6 +26,159 @@ function terminal(page) {
   }
   return {body,run,edit,fails:input => run(input,true)};
 }
+
+test('the security walkthroughs expose every command in the completed blocks', () => {
+  for (const [page,markers] of Object.entries({
+    '2fa':['sudo tee /etc/ssh/sshd_config.d/50-2fa.conf'],
+    apparmor:['ausearch -m AVC','aa-enabled &&'],
+    auditd:['aureport -au --failed','max_log_file_action)'],
+    bastion:['ufw insert 1 allow from 198.51'],
+    crowdsec:['keydir=$(mktemp','gpg --batch'],
+    docker:['sudo nano /usr/local/bin/docker_security_check.sh','docker pull randomuser','grep dockremap','<process_name>'],
+    falco:['sudo tee /etc/falco/config.d/local.yaml'],
+    'resource-limits':['dpkg-reconfigure -plow'],
+    trivy:['--config scan.yaml','npm install --package-lock-only','-f gate.jq new.json'],
+    wireguard:['tee /etc/wireguard/server.key','tee client.key','ufw delete <N>'],
+  })) {
+    const body = readFileSync(new URL('../docs/security/' + page + '.md',import.meta.url),'utf8');
+    const blocks = [...body.matchAll(/```bash\n([\s\S]*?)```/g)].map(m => m[1]);
+    const available = new Set(guideCommands('security/' + page,body,[]).commands);
+    for (const marker of markers) {
+      const block = blocks.find(b => b.includes(marker));
+      assert.ok(block,marker);
+      const {actions,lines} = runnableLines(block.split('\n'),available);
+      assert.deepEqual(actions,lines,marker);
+      assert.ok(actions.every(({text}) => text.length <= 512),marker);
+    }
+  }
+});
+
+test('AppArmor checks depend on installed tools, executable permissions and running containers', () => {
+  const {run,fails} = terminal('apparmor');
+  const bench = /^test -x .*docker-bench/;
+  assert.match(run(/^aa-enabled/),/^Yes\nOK/);
+  assert.match(run(/^sudo ausearch -m AVC/),/type=AVC .*DENIED/);
+  run('sudo apt remove auditd');
+  assert.equal(run(/^sudo ausearch -m AVC/),'');
+  assert.match(run(bench),/PASS.*docker-default/);
+  run('docker compose down');
+  assert.match(run(bench),/Çalışan container yok/);
+  run('sudo chmod 644 /opt/security-tools/docker-bench-security/docker-bench-security.sh');
+  fails(bench);
+});
+
+test('audit reports separate authentication from file events and read the saved rotation settings', () => {
+  const {run,fails,edit} = terminal('auditd');
+  const auth = 'sudo aureport -au --failed', rotation = /^sudo grep -E .*max_log_file/;
+  fails(auth);
+  fails(rotation);
+  run(/^sudo apt-get install -y auditd/);
+  fails('aureport -au --failed');
+  assert.match(run(auth),/Failed Authentication Report/);
+  assert.match(run(rotation),/num_logs = 5/);
+  edit('sudo nano /etc/audit/auditd.conf',s => s.replace('num_logs = 5','num_logs = 8'));
+  assert.match(run(rotation),/num_logs = 8/);
+  assert.doesNotMatch(run(rotation),/space_left/);
+});
+
+test('CrowdSec repository setup fails closed on missing tools, changed keys and stale indexes', () => {
+  const {run,fails,edit} = terminal('crowdsec');
+  const inspect = /^curl -fsSL .*crowdsec/, setup = /^gpg --batch/, policy = 'apt-cache policy crowdsec';
+  fails(inspect);
+  run('keydir=$(mktemp -d)');
+  const path = run('echo "$keydir"');
+  assert.equal(run('stat -c %a ' + path),'700');
+  fails(setup);
+  run('sudo apt remove gnupg');
+  fails(inspect);
+  run('sudo apt install gnupg');
+  assert.match(run(inspect),/CROWDSEC-LAB/);
+  edit('nano ' + path + '/crowdsec.asc',()=>'changed');
+  fails(setup);
+  run(inspect);
+  assert.match(run(setup),/Candidate: 0.0.0\+lab/);
+  run('sudo chmod 600 /etc/apt/keyrings/crowdsec.gpg');
+  fails('sudo apt-get update');
+  run('sudo chmod 644 /etc/apt/keyrings/crowdsec.gpg');
+  fails(policy);
+  fails('sudo apt install crowdsec');
+  run('sudo apt-get update');
+  run('sudo apt install crowdsec');
+});
+
+test('Docker accepts only the executable handbook audit and isolates remapped storage', () => {
+  const {run,fails,edit,body} = terminal('docker');
+  const script = body.match(/```bash\n(#![\s\S]*?)```/)[1];
+  const file = 'sudo nano /usr/local/bin/docker_security_check.sh';
+  const audit = 'docker_security_check.sh', processes = /^ps -eo user,uid/;
+  edit(file,() => script.replaceAll('\n\n','\n\n\n'));
+  fails(audit);
+  run(/^sudo chmod \+x .*docker_security/);
+  assert.match(run(audit),/report-worker: user=1001:1001/);
+  run('docker stop report-worker');
+  assert.match(run(audit),/Çalışan container yok/);
+  run('docker start report-worker');
+  edit(file,s => s + '\necho changed');
+  fails(audit);
+  fails('docker pull randomuser/nginx-super');
+  fails('docker pull bitnami/nginx');
+  run(/^docker pull nginx:/);
+  assert.doesNotMatch(run('docker images'),/randomuser|bitnami/);
+  const config = body.match(/```json\n(\{\n  "icc"[\s\S]*?)```/)[1];
+  const daemon = 'sudo nano /etc/docker/daemon.json', apply = /^sudo dockerd --validate .* &&/;
+  const syntax = /^sudo jq \. \/etc\/docker/, ranges = /^grep dockremap/;
+  edit(daemon,() => '{');
+  fails(syntax);
+  edit(daemon,() => config.replace('"default"','"other"'));
+  run(syntax);
+  fails(apply);
+  assert.match(run(processes),/1001 .*report-worker/);
+  fails(ranges);
+  edit(daemon,() => config);
+  run(apply);
+  assert.match(run(ranges),/subuid:dockremap:100000:65536\n\/etc\/subgid:dockremap:100000:65536/);
+  assert.match(run(/^docker info .*SecurityOptions/),/name=userns/);
+  assert.doesNotMatch(run(processes),/report-worker/);
+  run('docker compose up -d worker');
+  assert.match(run(processes),/101001 .*report-worker/);
+});
+
+test('WireGuard only creates private training files and never deletes a rule by placeholder', () => {
+  const {run,fails} = terminal('wireguard');
+  const server = /^sudo bash -c /, client = /^wg genkey/;
+  fails(server);
+  run('sudo apt install wireguard-tools');
+  fails(client);
+  run(server);
+  assert.equal(run('umask'),'0022');
+  fails('cat /etc/wireguard/server.key');
+  assert.equal(run('sudo stat -c %a /etc/wireguard/server.pub'),'600');
+  run('umask 077');
+  run(client);
+  assert.equal(run('stat -c %a client.key'),'600');
+  assert.equal(run('cat client.pub'),'<CLIENT_PUBLIC_KEY>');
+  fails(server);
+  fails(client);
+  assert.match(fails('sudo ufw delete <N>'),/güncel numarayı/);
+  assert.match(run('sudo ufw status numbered'),/2222\/tcp .*203.0.113.10/);
+});
+
+test('automatic updates and egress changes follow package, privilege and rule prerequisites', () => {
+  const {run,fails} = terminal('resource-limits');
+  const enable = 'dpkg-reconfigure -plow unattended-upgrades', deny = 'sudo ufw default deny outgoing';
+  fails('sudo ' + enable);
+  run('sudo apt install unattended-upgrades -y');
+  fails(enable);
+  run('sudo ' + enable);
+  assert.match(run('cat /etc/apt/apt.conf.d/20auto-upgrades'),/Unattended-Upgrade "1"/);
+  for (const port of ['80/tcp','443/tcp','53']) {
+    fails(deny);
+    run('sudo ufw allow out ' + port);
+  }
+  run(deny);
+  assert.match(run('sudo ufw status verbose'),/deny \(outgoing\)[\s\S]*53 +ALLOW OUT/);
+  assert.match(run('sudo ufw status numbered'),/\[ 6\] 53 +ALLOW OUT/);
+});
 
 test('security overview, monitoring and firewall show the training host and source', () => {
   const {run} = terminal('index');
@@ -198,8 +353,11 @@ test('bastion host policy, source restriction and SSH client profiles are separa
   const testConfig = /^sudo sshd -t &&/;
   assert.match(run(testConfig),/permitopen 10.0.0.5:2222/);
   assert.match(run(/^ssh -G db-lab/),/proxyjump jump/);
+  run(/^sudo ufw insert 1 allow from 198/);
+  assert.match(run('sudo ufw status numbered'),/2222\/tcp .*198.51.100.10/);
   fails('ssh db-lab');
   run(/^sudo ufw insert 1 allow from 192/);
+  assert.equal(run('sudo ufw status numbered').match(/\[ 1\]/g).length,2);
   assert.match(run('ssh db-lab'),/10.0.0.5:2222/);
   run('chmod 666 ~/.ssh/config');
   fails('ssh db-lab');

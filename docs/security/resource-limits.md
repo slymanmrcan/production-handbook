@@ -195,7 +195,7 @@ Yaşadığınız **RCE (Remote Code Execution)** saldırısını durdurmak için
 
 ## 📋 Acil Yapılacaklar Listesi
 
-Saldırı altındaysanız veya hemen önlem almak istiyorsanız:
+**Dene** içinde `dpkg-reconfigure` için “Evet” seçimi hazırdır. İlk `ufw status verbose` çıktısında üç çıkış iznini, sonuncusunda `deny (outgoing)` değerini arayın. Gerçek sunucuda ek bağımlılıkları ve kurtarma konsolunu doğrulamadan varsayılan çıkış politikasını değiştirmeyin.
 
 ```bash
 # 1. Hemen ve şimdi güncelle!
@@ -204,12 +204,17 @@ sudo apt update && sudo apt upgrade -y
 # 2. Otomatik güncellemeleri aç (Unattended)
 sudo apt install unattended-upgrades -y
 sudo dpkg-reconfigure -plow unattended-upgrades
+cat /etc/apt/apt.conf.d/20auto-upgrades
 
-# 3. Egress Firewall'ı aktifleştir (Dikkatli ol, SSH kopmasın!)
-sudo ufw default deny outgoing
+# 3. Önce çıkış izinlerini ekle. Bu örnek yalnız HTTP, HTTPS ve DNS içindir.
 sudo ufw allow out 80/tcp
 sudo ufw allow out 443/tcp
 sudo ufw allow out 53
+sudo ufw status verbose
+
+# NTP, izleme, yedekleme ve uygulama bağımlılıklarını da doğruladıktan sonra
+sudo ufw default deny outgoing
+sudo ufw status verbose
 
 # 4. Mevcut sistemi tara (Saldırgan izi var mı?)
 sudo lynis audit system
