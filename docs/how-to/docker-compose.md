@@ -1,35 +1,26 @@
-# Docker Compose Detaylı Rehber
+# Docker Compose ile servisleri yönetme
 
-Docker Compose, çoklu container uygulamalarını tanımlamak ve çalıştırmak için kullanılan güçlü bir araçtır. Bu rehber, temel kullanımdan production-grade konfigürasyonlara kadar her şeyi kapsar.
+Compose, bir uygulamanın servislerini, ağlarını ve kalıcı verilerini aynı proje altında yönetir. Bu rehberde [Compose v2 eklentisini](docker.md) kullanıyoruz. Önce çalışan örneği okuyun, sonra tek bir ayarı değiştirip hangi işlemle uygulandığını gözlemleyin.
 
-> [!IMPORTANT]
-> **Docker Compose V1 vs V2:**
->
-> - **V1 (Eski):** `docker-compose` (Python, deprecated) ❌
-> - **V2 (Yeni):** `docker compose` (Go, Docker CLI plugin) ✅
->
-> Bu rehber **Compose V2** syntax'ını kullanır. V1 artık deprecated, V2 kullanın!
+## 1. Projeyi tanıyın
 
-## 1. Docker Compose Nedir? 🤔
+**Dene** içindeki `orders` projesinde `web` ve `db` baştan çalışıyor. Yerel eğitim imajları sağlık denetimi içerir. Web imajında `getent` ve `nc` araçları da hazırdır. Örnekteki imaj adlarını gerçek bir kayıt deposundan çekmeye çalışmayın.
 
-**Kısa Cevap:** Docker Compose, birden fazla container'ı tek bir YAML dosyasıyla yönetmenizi sağlar.
+```bash
+docker compose version
+cat compose.yaml
+docker compose config --quiet
+echo $?
+docker compose config --services
+docker compose ps
+docker compose port web 8080
+```
 
-**Uzun Cevap:** Modern uygulamalar genellikle tek bir servisten oluşmaz:
+Doğrulamanın sessizce `0` döndürmesi, Compose modelinin okunabildiğini gösterir. Çalışan servisleri `ps` ile ayrıca kontrol edin. Uygulama `127.0.0.1:4000` üzerinden erişilebilir. `db` için host portu açılmamalı.
 
-- Web uygulaması (Frontend)
-- API (Backend)
-- Veritabanı (PostgreSQL, MySQL)
-- Cache (Redis)
-- Reverse Proxy (Nginx)
-- Monitoring (Prometheus, Grafana)
+## 2. Dosyayı okuyun
 
-Tüm bunları elle (`docker run ...`) yönetmek kabus olur. Compose, tüm bu servisleri **tek bir dosyada** tanımlamanızı ve **tek bir komutla** yönetmenizi sağlar.
-
----
-
-## 2. Temel Yapı ve Syntax 📝
-
-### 2.1. Minimal Örnek
+### Bir servisin imajı ve portu
 
 Aşağıdaki eğitim kesitlerinde yalnızca ilgili alanlar gösterilir. Çalışan bir sistem için [Compose şablonunu](../file-templates/docker-compose.md) ve her servisin güvenlik, sağlık, log ve kaynak ayarlarını birlikte kullanın. Compose v2 dosyasına `version` alanı eklemek gerekmez.
 
@@ -40,25 +31,47 @@ services:
     expose: ["8080"]
 ```
 
-### 2.2. Gerçek Dünya Örneği (Full-Stack App)
+### Proxy, arayüz, API ve veritabanı
 
-Proxy ve uygulama aynı Docker ağındaysa tarayıcı API’ye aynı alan adındaki `/api` yolundan ulaşır. Yolu proxy, `backend:5000` hedefine iletir. Servis adları yalnızca ortak Docker ağında çözümlenir.
+Bu kesit ayrı bir mimari örneğidir. Dene içinde açık olan dosyanın üzerine yazmayın. Proxy ve uygulama aynı Docker ağındaysa tarayıcı API’ye aynı alan adındaki `/api` yolundan ulaşır. Yolu proxy, `backend:5000` hedefine iletir. Servis adları yalnızca ortak Docker ağında çözümlenir.
 
 ```yaml
+x-limits: &limits
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  cpus: "0.5"
+  mem_limit: 512m
+  pids_limit: 100
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+
 services:
   proxy:
+    <<: *limits
     image: nginxinc/nginx-unprivileged:1.28-alpine
-    ports: ["80:8080", "443:8443"]
+    user: "101:101"
+    ports: ["0.0.0.0:80:8080", "0.0.0.0:443:8443"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
     networks: [frontend_net]
     volumes:
       - ./default.conf:/etc/nginx/conf.d/default.conf:ro
       - ./certs:/etc/nginx/certs:ro
   frontend:
+    <<: *limits
     build: ./frontend
+    user: "1001:1001"
+    healthcheck:
+      test: ["CMD", "/app/healthcheck"]
     expose: ["3000"]
     networks: [frontend_net]
   backend:
+    <<: *limits
     build: ./backend
+    user: "1001:1001"
+    healthcheck:
+      test: ["CMD", "/app/healthcheck"]
     expose: ["5000"]
     networks: [frontend_net, backend_net]
     environment:
@@ -70,6 +83,7 @@ services:
       db:
         condition: service_healthy
   db:
+    <<: *limits
     image: postgres:16-alpine
     user: postgres
     networks: [backend_net]
@@ -96,6 +110,8 @@ secrets:
     file: ./secrets/app_password
 ```
 
+İki uygulama imajında da çok aşamalı derlemeyi, `1001:1001` kullanıcısını ve `/app/healthcheck` komutunu doğrulayın. Proxy imajındaki UID ve GID’yi, sertifika okuma iznini ve `wget` aracını denetleyin. Yalnız loopback’ten erişilen `/healthz` yolunu HTTP yönlendirmesinden ayrı tutun. PostgreSQL veri dizinini ve secret dosyalarını ilgili servis hesabının izinleriyle hazırlayın. Örnek kaynak sınırlarını yük testine göre ayarlayın.
+
 Proxy yapılandırmasında `8080` ve `8443` dinleyicilerini, TLS dosyalarını ve upstream adreslerini tanımlayın. İlk kurulumda [uygulama rolünü](../recipes/postgres.md) ayrı oluşturun. API, `DB_PASSWORD_FILE` dosyasını okumalı ve `myapp` veritabanını hedeflemeli. `pg_isready` yalnızca sunucunun bağlantı kabul ettiğini sınar. API hesabının yetkilerini ayrıca test edin.
 
 ```bash
@@ -106,758 +122,147 @@ docker inspect -f '{{json .HostConfig.PortBindings}}' "$(docker compose ps -q db
 
 Son iki komutu dağıtım sonrasında çalıştırın. DB port eşlemesi boş olmalı. Cache gerekiyorsa [Redis şablonundaki](../file-templates/redis.md) kimlik doğrulama ve kalıcılık ayarlarını kullanın.
 
-## 3. Servis Tanımlama (Services) 🔧
-
-### 3.1. Image vs Build
-
-**Hazır Image Kullanma:**
-
-```yaml
-services:
-  db:
-    image: postgres:16-alpine # Docker Hub'dan indir
-```
-
-**Kendi Image'ınızı Build Etme:**
-
-```yaml
-services:
-  api:
-    build:
-      context: ./backend # Dockerfile'ın bulunduğu klasör
-      dockerfile: Dockerfile # Dockerfile adı (varsayılan: Dockerfile)
-      args: # Build-time değişkenler
-        NODE_ENV: production
-      target: production # Multi-stage build'de hangi stage
-```
-
-**İleri Seviye Build:**
-
-```yaml
-services:
-  app:
-    build:
-      context: .
-      dockerfile: Dockerfile.prod
-      cache_from:
-        - myapp:1.4.2
-      labels:
-        - "com.example.version=1.0"
-      shm_size: "2gb"
-```
-
-### 3.2. Ports (Port Mapping)
-
-Proxy host üzerindeyse Docker Engine 28.0.0 veya daha güncel bir sürümde uygulamayı yalnızca loopback adresine yayınlayın.
-
-```yaml
-services:
-  api:
-    ports:
-      - "127.0.0.1:4000:5000"
-```
-
-Host üzerindeki Nginx `http://127.0.0.1:4000` adresine gider. Proxy de konteynerdeyse `ports` satırını kaldırıp ortak ağdaki `http://api:5000` adresini kullanın. `expose` portu belgeler. Ağ üyeliği erişimi belirler.
-
-:::caution
-Host IP’si atlandığında Docker portu dış arayüzlere de yayımlayabilir. UFW'nin gelen trafik politikası bu yayını engellemeyebilir. [Port yayınlama](https://docs.docker.com/engine/network/port-publishing/) ve [Docker Gateway](../security/docker-gateway.md) kurallarını inceleyin.
-:::
-
-### 3.3. Environment Variables
-
-Bu örnekleri hassas olmayan ayarlar için kullanın. `.env` ve ortama özel dosyaları Git dışında tutun. Parolaları [dosya tabanlı secret](../security/secrets.md) olarak verin.
-
-**Yöntem 1: Doğrudan Tanımlama**
-
-```yaml
-services:
-  app:
-    environment:
-      - NODE_ENV=production
-      - DB_HOST=db
-      - DEBUG=false
-```
-
-**Yöntem 2: .env Dosyasından Okuma**
-
-```yaml
-services:
-  app:
-    env_file:
-      - .env
-      - .env.production
-```
-
-**Yöntem 3: Host'tan Değişken Geçirme**
-
-```yaml
-services:
-  app:
-    environment:
-      - LOG_LEVEL=${LOG_LEVEL:-info}
-```
-
-### 3.4. Volumes (Veri Saklama)
-
-**Named Volumes (Önerilen - Production):**
-
-```yaml
-services:
-  db:
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-
-volumes:
-  postgres_data: # Docker tarafından yönetilir
-```
-
-**Bind Mounts (Development):**
-
-```yaml
-services:
-  app:
-    volumes:
-      - ./src:/app/src # Host'taki ./src -> Container'daki /app/src
-      - ./config.yml:/app/config.yml:ro # Read-only
-```
-
-**tmpfs (Geçici Veri):**
-
-```yaml
-services:
-  app:
-    tmpfs:
-      - /tmp
-      - /run
-```
-
-### 3.5. Networks (Ağ Yönetimi)
-
-**Varsayılan Davranış:**
-Compose otomatik olarak tüm servisleri aynı network'e koyar.
-
-**Özel Network Tanımlama:**
-
-```yaml
-services:
-  frontend:
-    networks:
-      - frontend_net
-
-  backend:
-    networks:
-      - frontend_net
-      - backend_net
-
-  db:
-    networks:
-      - backend_net # Sadece backend erişebilir
-
-networks:
-  frontend_net:
-  backend_net:
-    internal: true
-```
-
-**İleri Seviye Network:**
-
-```yaml
-networks:
-  frontend_net:
-    driver: bridge
-    ipam:
-      config:
-        - subnet: 172.28.0.0/16
-
-  backend_net:
-    driver: bridge
-    internal: true # Dış dünyaya kapalı
-```
-
-### 3.6. Depends On (Başlatma Sırası)
-
-**Basit Bağımlılık:**
-
-```yaml
-services:
-  web:
-    depends_on:
-      - db
-      - cache
-```
-
-**Health Check ile Bağımlılık (Önerilen):**
-
-```yaml
-services:
-  web:
-    depends_on:
-      db:
-        condition: service_healthy
-      cache:
-        condition: service_started
-
-  db:
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-```
-
-### 3.7. Restart Policies
-
-```yaml
-services:
-  app:
-    restart: unless-stopped # Önerilen (production)
-    # Diğer seçenekler:
-    # restart: no              # Hiçbir zaman yeniden başlatma
-    # restart: always          # Her zaman yeniden başlat
-    # restart: on-failure      # Sadece hata durumunda
-```
-
-Healthcheck ve bağımlılık ayarlarını mevcut `services.db` ve `services.api` altında birleştirin. İkinci bir `services:` bloğu açmayın. PostgreSQL için `pg_isready -h 127.0.0.1` ile TCP kabulünü sınayın. Bu kontrol uygulama hesabının parolasını veya şema sürümünü doğrulamaz.
-
-Staging ortamında ilk terminalde `docker compose events --json` kaydını başlatın. Diğer terminalde `docker compose config -q && docker compose up -d --wait` çalıştırın. DB için ilk `health_status: healthy` olayının API başlangıcından önce geldiğini kontrol edin. `docker compose ps` yalnız güncel durumu gösterir. API’nin hazır olma uç noktasında kendi rolüyle bağlantıyı ve gerekli şemayı sınayın. [Başlangıç koşulu](https://docs.docker.com/compose/how-tos/startup-order/) sağlandıktan sonraki kopmalar için uygulamaya sınırlı yeniden deneme ekleyin.
-
-### 3.8. Resource Limits (Kaynak Kısıtlama)
-
-```yaml
-services:
-  app:
-    deploy:
-      resources:
-        limits:
-          cpus: "0.5" # Maksimum 0.5 CPU
-          memory: 512M # Maksimum 512MB RAM
-        reservations:
-          cpus: "0.25" # Minimum 0.25 CPU
-          memory: 256M # Minimum 256MB RAM
-```
-
-### 3.9. Health Checks
-
-```yaml
-services:
-  api:
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 40s
-```
-
-**Örnekler:**
-
-```yaml
-# PostgreSQL
-healthcheck:
-  test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
-
-# MySQL
-healthcheck:
-  test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
-
-# Redis
-healthcheck:
-  test: ["CMD", "redis-cli", "ping"]
-
-# HTTP Endpoint
-healthcheck:
-  test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost/health"]
-```
-
----
-
-## 4. Production Best Practices 🏭
-
-### 4.1. Güvenlik
-
-**1. Secrets Kullanımı:**
-
-```yaml
-services:
-  db:
-    secrets:
-      - db_password
-    environment:
-      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
-
-secrets:
-  db_password:
-    file: ./secrets/db_password.txt
-```
-
-**2. Read-Only Root Filesystem:**
-
-```yaml
-services:
-  app:
-    read_only: true
-    tmpfs:
-      - /tmp
-      - /var/run
-```
-
-**3. Non-Root User:**
-
-```yaml
-services:
-  app:
-    user: "1000:1000" # UID:GID
-```
-
-**4. Security Options:**
-
-```yaml
-services:
-  app:
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    # Uygulama ayrıcalıksız bir portta dinler.
-```
-
-### 4.2. Logging
-
-```yaml
-services:
-  app:
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
-        labels: "production"
-```
-
-**Alternatif Drivers:**
-
-```yaml
-logging:
-  driver: "syslog"
-  options:
-    syslog-address: "tcp://192.168.0.42:123"
-```
-
-### 4.3. Override Pattern (Environment-Specific)
-
-**Base: `docker-compose.yml`**
-
-```yaml
-services:
-  app:
-    build: .
-    environment:
-      - NODE_ENV=development
-```
-
-**Production: `docker-compose.prod.yml`**
-
-```yaml
-services:
-  app:
-    environment:
-      - NODE_ENV=production
-    restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          memory: 1G
-```
-
-**Kullanım:**
+## 3. Servis ayarlarını seçin
+
+| Ayar | Karar ve doğrulama |
+| --- | --- |
+| `image` ve `build` | Hazır imajı sabit sürüm veya digest ile seçin. Yerel derlemede `build.context` ve [Dockerfile](dockerfile-doc.md) yolunu kontrol edin. İkisini birlikte kullanıyorsanız çekme politikasını belirleyin. |
+| `environment` ve `env_file` | Hassas olmayan çalışma ayarlarını verin. Proje kökündeki `.env` değişken yerleştirmede kullanılabilir. Değerlerin tümü kendiliğinden konteynere aktarılmaz. |
+| `secrets` | Yalnız ilgili servise bağlayın. Uygulama `/run/secrets/` altındaki dosyayı okumalı. Kaynak dosyayı Git dışında tutun ve servis hesabının okuma iznini sınayın. |
+| `volumes` | Kalıcı veri için adlandırılmış birim, host dosyasını paylaşmak için bind mount kullanın. Salt okunur ayarlara `:ro` ekleyin. `tmpfs` geçici ve bellek tüketen bir alandır. |
+| `networks` | Aynı ağdaki servisler birbirini servis adıyla bulur. `localhost` ilgili konteynerin kendisidir. `expose` erişim denetimi yapmaz. |
+| `ports` | Host üzerindeki proxy için Engine 28 ve üstünde `127.0.0.1:4000:8080` gibi açık bir adres verin. Proxy de konteynerdeyse özel ağda `web:8080` kullanın. [Port planı](../architecture/port-strategy.md) |
+| `restart` | `unless-stopped` elle durdurmayı korur. `on-failure` sıfırdan farklı çıkışta devreye girer. Sağlık denetiminin başarısız olması tek başına süreci sonlandırmaz. |
+
+### Başlatma sırası ve bağlantı
+
+Kısa `depends_on` biçimi bağımlılığın hazır olmasını garanti etmez. [`service_healthy` koşulu](https://docs.docker.com/compose/how-tos/startup-order/) başlangıçta ilgili sağlık denetimini bekler. Daha sonraki kesintileri uygulamanın sınırlı yeniden deneme ve zaman aşımı politikası yönetir.
 
 ```bash
-# Development
-docker compose up -d
-
-# Production
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
-```
-
----
-
-## 5. Temel Komutlar 🎮
-
-### 5.1. Başlatma ve Durdurma
-
-```bash
-# Tüm servisleri başlat (detached mode)
-docker compose up -d
-
-# Belirli servisleri başlat
-docker compose up -d web db
-
-# Rebuild ederek başlat
-docker compose up -d --build
-
-# Servisleri durdur (container'ları silmeden)
-docker compose stop
-
-# Servisleri durdur ve container'ları sil
-docker compose down
-
-# Servisleri durdur, container + volume'leri sil
-docker compose down -v
-
-# Servisleri durdur, container + image'leri sil
-docker compose down --rmi all
-```
-
-### 5.2. Log ve Monitoring
-
-```bash
-# Tüm servislerin loglarını izle
-docker compose logs -f
-
-# Belirli servisin loglarını izle
-docker compose logs -f web
-
-# Son 100 satırı göster
+docker compose exec web id
+docker compose exec web getent hosts db
+docker compose exec web nc -zv db 5432
 docker compose logs --tail=100
-
-# Kaynak kullanımını izle (sadece compose container'ları)
-docker stats $(docker compose ps -q)
-
-# Process listesi
 docker compose top
 ```
 
-### 5.3. Servis Yönetimi
+DNS yanıtı, TCP bağlantısı ve yetkili SQL sorgusu farklı kontrollerdir. Yalnız **Dene** içinde bağlantıyı kesin.
 
 ```bash
-# Çalışan servisleri listele
-docker compose ps
-
-# Servis detaylarını göster
-docker compose ps --services
-
-# Belirli servisi yeniden başlat
-docker compose restart web
-
-# Servisi durdur
-docker compose stop web
-
-# Servisi başlat
-docker compose start web
-
-# Servisi scale et (çoğalt)
-docker compose up -d --scale web=3
-```
-
-### 5.4. Exec ve Shell
-
-```bash
-# Container içinde komut çalıştır
-docker compose exec web sh
-
-# Root olarak gir
-docker compose exec -u root web sh
-
-# Tek seferlik komut
-docker compose exec db psql -U postgres
-
-# Yeni container başlatıp komut çalıştır
-docker compose run --rm web npm install
-```
-
-### 5.5. Temizlik
-
-```bash
-# Kullanılmayan container'ları temizle
-docker compose down --remove-orphans
-
-# Tüm sistemi temizle
-docker system prune -a --volumes
-```
-
----
-
-## 6. Gerçek Dünya Örnekleri 🌍
-
-> [!TIP]
-> **Detaylı Production-Ready Örnekler:**
-> Aşağıdaki senaryolar için tam konfigürasyon dosyaları **[Şablonlar (Templates)](../file-templates/postgres.md)** bölümünde bulunabilir:
->
-> - [PostgreSQL (Production)](../file-templates/postgres.md)
-> - [MariaDB (Production)](../file-templates/mariadb.md)
-> - [Redis (Production)](../file-templates/redis.md)
-> - [Monitoring Stack (Prometheus + Grafana)](../file-templates/monitoring-stack.md)
-> - [Nginx Proxy Manager](../file-templates/nginx-proxy-manager.md)
-> - [.NET Backend](../file-templates/dotnet-backend.md)
-
-### 6.1. Basit Web App (Konsept)
-
-Bölüm 2.2’deki API ve PostgreSQL ikilisini kullanın. API yalnızca DB hazır olduğunda başlar. DB daha sonra yeniden başlarsa API bağlantıyı sınırlı aralıklarla yeniden denemelidir. `docker compose ps` ve uygulamanın hazır olma uç noktasıyla doğrulayın.
-
-### 6.2. Microservices (Konsept)
-
-```yaml
-services:
-  gateway:
-    build: ./gateway
-    networks: [frontend]
-  service-a:
-    build: ./services/a
-    expose: ["5001"]
-    networks: [frontend, backend]
-  db:
-    image: postgres:16-alpine
-    networks: [backend]
-
-networks:
-  frontend:
-  backend:
-    internal: true # İnternet erişimi yok
-```
-
-**Önemli Noktalar:**
-
-- ✅ Network izolasyonu (frontend vs backend)
-- ✅ `internal: true` ile güvenlik
-- ✅ `expose` vs `ports` farkı
-- ✅ Gateway pattern
-
-### 6.3. Development vs Production
-
-**docker-compose.yml (Base):**
-
-```yaml
-services:
-  app:
-    build: .
-    volumes:
-      - ./src:/app/src
-```
-
-**docker-compose.prod.yml (Override):**
-
-```yaml
-services:
-  app:
-    restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          memory: 1G
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-```
-
-**Kullanım:**
-
-```bash
-# Development
-docker compose up -d
-
-# Production
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
-```
-
-> [!NOTE]
-> **Tam Stack Örnekleri İçin:**
->
-> - MERN Stack → [Monitoring Stack Template](../file-templates/monitoring-stack.md)
-> - Microservices → [Nginx Proxy Manager Template](../file-templates/nginx-proxy-manager.md)
-> - .NET + PostgreSQL → [.NET Backend Template](../file-templates/dotnet-backend.md)
-
----
-
-## 7. Troubleshooting 🔍
-
-API günlüğünde `127.0.0.1:5432` reddediliyorsa `docker compose config --services` ile DB servis adını bulun. Aynı ağdaki API için mevcut `environment` altında `DB_HOST: db` ve `DB_PORT: "5432"` kullanın. [Yeniden oluşturma](https://docs.docker.com/reference/cli/docker/compose/up/) sırasında DB’yi çalışır tutun.
-
-```bash
-docker compose config -q && docker compose up -d --no-deps --wait api
-curl -fsS http://127.0.0.1:4000/healthz
-```
-
-Mevcut DB servisinin hazır olması gerekir. API yanıtında uygulamanın DB bağlantısını da kontrol edin. Hata sürerse önceki ayarı ve onunla uyumlu sürümü geri yükleyin.
-
-### 7.1. Yaygın Sorunlar
-
-**Problem: Container ayağa kalkmıyor**
-
-```bash
-# Logları kontrol et
-docker compose logs web
-
-# Container durumunu kontrol et
-docker compose ps
-
-# Health check durumunu kontrol et
-docker inspect <container_id> | grep -A 10 Health
-```
-
-**Problem: Network bağlantısı yok**
-
-```bash
-# Network'leri listele
-docker network ls
-
-# Network detaylarını incele
-docker network inspect <network_name>
-
-# Container'ın network'ünü kontrol et
-docker inspect <container_id> | grep -A 20 Networks
-```
-
-**Problem: Volume verisi kayboldu**
-
-```bash
-# Volume'leri listele
-docker volume ls
-
-# Volume detaylarını göster
-docker volume inspect <volume_name>
-
-# Volume'ü backup al
-docker run --rm -v <volume_name>:/data -v "$(pwd):/backup" alpine:3.22 tar czf /backup/backup.tar.gz /data
-```
-
-### 7.2. Debug Teknikleri
-
-**1. Container içine gir:**
-
-```bash
-docker compose exec web sh
-```
-
-**2. Yeni container başlat:**
-
-```bash
-docker compose run --rm web sh
-```
-
-**3. Network connectivity test:**
-
-```bash
-docker compose exec web ping db
+docker compose stop db
+docker compose ps -a
+docker compose exec web nc -zv db 5432
+docker compose start db
 docker compose exec web nc -zv db 5432
 ```
 
-**4. Environment variables kontrol:**
+İlk bağlantı başarısız olmalı. Gerçekte bir veritabanının kullanıma hazır olması zaman alır. Olay sırasını görmek için test ortamında ayrı terminalde `docker compose events --json` kullanın. Ağ ve parola sorunlarını ayırmak için uygulama rolüyle beklenen sorguyu çalıştırın.
+
+## 4. Kaydedilen ve çalışan ayarları karşılaştırın
 
 ```bash
-docker compose exec web env
+cp -n compose.yaml compose.before.yaml
+cat compose.before.yaml
+docker compose ps -q web
+docker inspect -f '{{.HostConfig.PidsLimit}}' orders-web-1
+nano compose.yaml
 ```
 
----
-
-## 8. İleri Seviye Konular 🚀
-
-### 8.1. Multi-Stage Builds ile Entegrasyon
-
-**Dockerfile:**
-
-```dockerfile
-FROM node:20-alpine AS builder
-WORKDIR /app
-COPY package*.json ./
-RUN npm ci
-COPY . .
-RUN npm run build
-
-FROM node:20-alpine AS production
-WORKDIR /app
-COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/node_modules ./node_modules
-CMD ["node", "dist/index.js"]
-```
-
-**docker-compose.yml:**
-
-```yaml
-services:
-  app:
-    build:
-      context: .
-      target: production
-```
-
-### 8.2. Profiles (Conditional Services)
-
-```yaml
-services:
-  app:
-    image: myapp:1.4.2
-
-  db:
-    image: postgres:16-alpine
-
-  # Sadece debug modunda çalışsın
-  debug-tools:
-    image: alpine:3.22
-    profiles:
-      - debug
-    command: sleep infinity
-```
-
-**Kullanım:**
+Yedeğin güncel olduğunu doğrulayın. Yalnız `web` servisinde `pids_limit: 100` değerini `150` yapın. Dene bu alanda 1–1024 arasında tam sayı kabul eder. Bu sınır alıştırmaya özgüdür. Diğer servisleri ve ağları koruyun.
 
 ```bash
-# Normal mod (debug-tools çalışmaz)
-docker compose up -d
-
-# Debug mod (debug-tools da çalışır)
-docker compose --profile debug up -d
+docker compose config --quiet
+docker compose restart web
+docker inspect -f '{{.HostConfig.PidsLimit}}' orders-web-1
+docker compose ps -q web
 ```
 
-### 8.3. Extension Fields (DRY Principle)
+[`restart`](https://docs.docker.com/reference/cli/docker/compose/restart/) mevcut konteyneri yeniden başlatır. Kimlik aynı, çalışan sınır hâlâ `100` olmalıdır.
+
+```bash
+docker compose config --quiet && docker compose up -d --no-deps --wait web
+docker inspect -f '{{.HostConfig.PidsLimit}}' orders-web-1
+docker compose ps -q web
+curl -fsS http://127.0.0.1:4000/healthz
+```
+
+[`up`](https://docs.docker.com/reference/cli/docker/compose/up/) değişen servisi yeniden oluşturur. Yeni kimliği ve `150` değerini kontrol edin. `--no-deps` bağımlılıkları başlatmaz. `--wait` sağlık denetimi olmayan serviste yalnız çalışma durumunu bekleyebilir. Aynı komutu değişiklik yapmadan tekrarlayın. Kimlik sabit kalmalı.
+
+### Bozuk YAML ve geri dönüş
+
+Yalnız sanal örnekte `web` altına ikinci bir `pids_limit` satırı ekleyin. Denetimin başarısız olmasını ve son çalışan sınırın korunmasını bekleyin. Bozuk dosya Compose komutlarını engelleyebilir. Mevcut konteynere Engine üzerinden bakın.
+
+```bash
+nano compose.yaml
+docker compose config --quiet
+docker inspect -f '{{.HostConfig.PidsLimit}}' orders-web-1
+cp compose.before.yaml compose.yaml
+docker compose config --quiet && docker compose up -d --no-deps --wait web
+docker inspect -f '{{.HostConfig.PidsLimit}}' orders-web-1
+```
+
+Eski değer `100` olmalı. Gerçek yayında Compose sürümü, imaj digest değeri ve veritabanı şemasının uyumluluğunu birlikte kontrol edin.
+
+## 5. Durdurma, kaldırma ve veri ömrü
+
+Bu deneyi yalnız sanal projede uygulayın. `stop` sonrasında konteyner ve günlükler hâlâ vardır. `start` mevcut konteyneri başlatır.
+
+```bash
+docker compose stop web
+docker compose ps -a
+docker compose logs web
+docker compose start web
+docker volume ls
+docker compose down
+docker compose ps -a
+docker volume ls
+docker compose up -d --wait
+docker compose ps
+```
+
+[`down`](https://docs.docker.com/reference/cli/docker/compose/down/) proje konteynerlerini ve proje ağlarını kaldırır. `orders_pgdata` adlandırılmış birimi kalmalıdır. Haricî birimleri Compose kaldırmaz. `-v` seçeneği proje birimlerini silebilir. Üretimde temizlik amacıyla kullanmayın. Birim varlığı veri bütünlüğünü kanıtlamaz. [Geri yükleme provası](disaster-recovery-drill.md) yapın.
+
+## 6. Üretim ayarları ve ileri kullanım
+
+### Ortak ayarlar
+
+Aşağıdaki kesit YAML birleştirme ile servisler arasında paylaşılan ayarları gösterir. Değerleri yük testine göre belirleyin.
 
 ```yaml
-x-common-variables: &common-env
-  NODE_ENV: production
-  LOG_LEVEL: info
-
-x-restart-policy: &restart-policy
+x-runtime: &runtime
+  user: "1001:1001"
   restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  cpus: "0.5"
+  mem_limit: 512m
+  pids_limit: 100
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
 
 services:
   web:
-    <<: *restart-policy
-    environment:
-      <<: *common-env
-      SERVICE_NAME: web
-
-  api:
-    <<: *restart-policy
-    environment:
-      <<: *common-env
-      SERVICE_NAME: api
+    <<: *runtime
+    image: orders-web:1.4
+    expose: ["8080"]
+    healthcheck:
+      test: ["CMD", "/app/healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 ```
 
----
+### Birden çok dosya, profil ve hata ayıklama
 
-## 9. Checklist: Production-Ready Compose 📋
+Gerçek projenin dosyalarına ve imajına bağlı adımları yalıtılmış test ortamında doğrulayın. Dene yalnız yukarıdaki tek dosyalı `orders` projesini işler.
 
-- [ ] **Secrets yönetimi** - Parolalar dosya tabanlı secret olarak teslim ediliyor
-- [ ] **Health checks** - Tüm kritik servislerde
-- [ ] **Resource limits** - CPU/Memory limitleri tanımlı
-- [ ] **Restart policy** - `unless-stopped` veya `always`
-- [ ] **Logging** - Log rotation konfigüre edilmiş
-- [ ] **Named volumes** - Bind mount yerine named volume
-- [ ] **Network isolation** - Gereksiz servislere erişim kapalı
-- [ ] **Read-only filesystem** - Mümkünse `read_only: true`
-- [ ] **Non-root user** - Container'lar root olarak çalışmıyor
-- [ ] **Security options** - `no-new-privileges`, cap_drop
-- [ ] **Backup stratejisi** - Volume backup planı var
-- [ ] **Monitoring** - Health check ve log monitoring aktif
-
----
-
-## 10. Kaynaklar 📚
-
-- [Docker Compose Resmi Dokümantasyon](https://docs.docker.com/compose/)
-- [Compose File Reference](https://docs.docker.com/compose/compose-file/)
-- [Best Practices](https://docs.docker.com/develop/dev-best-practices/)
-
----
-
-> **💡 Pro Tip:** Compose dosyanızı her zaman version control'e (Git) ekleyin, ancak `.env` dosyasını **asla** commit etmeyin!
+- Birleştirme sırasını `docker compose -f compose.yaml -f compose.prod.yaml config --quiet` ile sınayın. Her işlemde aynı dosya sırasını kullanın. Geliştirme portlarının üretime taşınmadığını ve beklenen imajları doğrulayın.
+- İsteğe bağlı bir `profiles: [debug]` servisini `docker compose --profile debug config --services` ile inceleyin. Üretim profiline ayrıcalıklı araç eklemeyin.
+- `docker compose exec web sh` çalışan konteynerde kabuk gerektirir. `docker compose run --rm web sh` tek kullanımlık yeni bir konteyner açar. İmajda kabuk yoksa günlükleri ve seçilmiş `inspect` alanlarını kullanın.
+- Ölçekleme sırasında aynı host portu birden çok kopyaya verilemez. [Port çakışmasını](../architecture/port-strategy.md) inceleyin. `container_name` ile sabit ad vermek de ölçeklemeyi engeller.
+- Yayın öncesinde [kontrol listesini](../checklists/app-launch.md) uygulayın. Sistem genelinde toplu silme yapmadan önce birim sahipliğini ve geri dönüş imajlarını doğrulayın.

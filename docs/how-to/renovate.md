@@ -2,6 +2,43 @@
 
 Renovate, paket tanımlarını ve kilit dosyalarını okuyarak güncelleme önerileri oluşturur. Örnekte bir npm uygulamasında küçük geliştirme bağımlılıkları gruplanır. Ana sürüm geçişleri ayrı incelenir. Birleştirme kararı ekipte kalır.
 
+## Dene ile yerel politikayı sınayın
+
+Sanal depodaki `renovate.json` başlangıçta yalnız npm kullanır. Dosyadaki alanları denetleyeceğiz. Dene, Renovate çalıştırmaz ve güncelleme PR’ı açmaz.
+
+```bash
+cat renovate.json
+cp -n renovate.json renovate.before
+jq -e '.automerge == false' renovate.json
+echo $?
+jq -r '.enabledManagers[]' renovate.json
+nano renovate.json
+```
+
+Sanal dosyaya aşağıdaki kısa örneği kaydedin.
+
+```json
+{
+  "automerge": false,
+  "enabledManagers": ["npm", "nuget", "dockerfile"]
+}
+```
+
+```bash
+jq -e '.automerge == false' renovate.json
+echo $?
+jq -r '.enabledManagers[]' renovate.json
+```
+
+[`jq -e`](https://jqlang.org/manual/) karşılaştırmanın sonucu `true` olduğunda `0`, `false` olduğunda `1` döndürür. Yalnız Dene içinde `automerge` alanını kaldırıp tekrar deneyin. Kod `1` olmalı. Bu kontrol dosyada açıkça `false` yazılmasını arar. Devralınan kuralları veya botun etkin ayarlarını değerlendirmez.
+
+```bash
+cp renovate.before renovate.json
+jq -r '.enabledManagers[]' renovate.json
+```
+
+Geri dönüşte yalnız `npm` görünmeli. Gerçekte beklenmeyen bir öneride birleştirmeyi durdurun, önceki yapılandırmayı incelemeden geçirerek geri alın ve pilot keşfi yineleyin.
+
 ## Bir pilot repo seçin
 
 [Renovate kurulumunda](https://docs.renovatebot.com/getting-started/installing-onboarding/) uygulamaya yalnızca pilot repoyu tanımlayın. Kurum içi bir bot çalışıyorsa yöneticinin izin listesine aynı repoyu ekleyin. Botun açtığı ilk yapılandırma PR’ını inceleyin. Dağıtım anahtarlarını ve üretim sırlarını bota vermeyin.
@@ -92,7 +129,9 @@ Deneme PR’ında taramayı başarısız ve atlanmış durumlarda ayrı ayrı s�
 
 NuGet uygulamasında proje ve kilit farkını inceledikten sonra [kilitli geri yükleme](https://learn.microsoft.com/nuget/consume-packages/package-references-in-project-files) uygulayın.
 
-```bash
+```bash title="Gerçek CI · NuGet doğrulaması" frame="code"
+#!/usr/bin/env bash
+set -Eeuo pipefail
 git diff origin/main...HEAD -- api/src/Billing.csproj api/src/packages.lock.json api/tests/packages.lock.json
 dotnet restore api/Billing.sln --locked-mode && dotnet test api/Billing.sln --no-restore
 ```
@@ -103,14 +142,18 @@ Kilit uyuşmazsa PR’ı durdurun. Yetkili ortamda kilit dosyasını yeniden ür
 
 Botla aynı sürümdeki Renovate CLI kurulu ortamda [yapılandırma doğrulayıcısını](https://docs.renovatebot.com/config-validation/) çalıştırın. Dosya adı açıkça verildiğinde `--no-global` repo düzeyindeki kuralları seçer. `--strict` geçiş gerektiren ayarları da bildirir.
 
-```bash
+```bash title="Gerçek CI · Renovate CLI" frame="code"
+#!/usr/bin/env bash
+set -Eeuo pipefail
 renovate-config-validator --strict --no-global renovate.json
 jq -e '.automerge == false' renovate.json
 ```
 
 İki kontrolün de çıkış kodu `0` olmalı. İlk npm pilotunda ayrıca `jq -e '.prConcurrentLimit == 3' renovate.json` kontrolünü çalıştırın. İlk güncelleme PR’ında güvenilir hedef dalı güncel olan temiz bir CI çalışma dizini kullanın.
 
-```bash
+```bash title="Gerçek CI · PR değişiklikleri" frame="code"
+#!/usr/bin/env bash
+set -Eeuo pipefail
 git diff --stat origin/main...HEAD
 git diff origin/main...HEAD -- package.json package-lock.json
 ```

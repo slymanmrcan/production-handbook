@@ -12,8 +12,9 @@ import { bastionSession, sshguardSession } from './ubuntu-access.ts';
 import { benchSession, secretsSession } from './ubuntu-reports.ts';
 import { cowrieSession, wazuhSession } from './ubuntu-events.ts';
 import { createLab } from './lab.ts';
-import { fail, type Output } from './labs/common.ts';
+import { fail, guard, type Output } from './labs/common.ts';
 import { netplanSession, portChecks } from './ubuntu-network.ts';
+import { deliverySession } from './ubuntu-delivery.ts';
 import { storageSession } from './ubuntu-storage.ts';
 import { readings } from './ubuntu-outputs.ts';
 import { workshops } from './workshops.ts';
@@ -51,6 +52,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   const nginxDefault = 'events {}\nhttp { include /etc/nginx/sites-enabled/*; }\n';
   const fs = linuxFiles(guide, lab.files);
   fs.fixture(nginxPath,nginxDefault);
+  if (guide === 'how-to/cron') fs.fixture('/root/scripts/backup-db.sh','# Sanal yedekleme betiği\n',0o700);
   if (guide === 'security/fail2ban' || guide === 'security/wireguard') {
     sshPort = 2222;
     lab.files.set('/etc/ssh/sshd_config', 'Port 2222\nPermitRootLogin no\nPasswordAuthentication no\n');
@@ -68,8 +70,14 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     fs.groups.set('docker', 999);
     if (guide !== 'checklists/server-first-setup') fs.users.get('ops')!.groups.add('docker');
   }
-  if (guide === 'how-to/file-permissions') running.delete('app');
-  const gateway = ['security/docker-gateway','checklists/app-launch','checklists/prod-ready','ai-dev','ai-dev/infra-context','ai-dev/context-templates','ai-dev/ai-audit-gates'].includes(guide);
+  if (guide === 'how-to/file-permissions' || guide === 'how-to/systemd-service') running.delete('app');
+  if (guide === 'how-to/tls') {
+    packages.add('certbot');
+    packages.add('dnsutils');
+  }
+  const proxy = guide === 'how-to/reverse-proxy';
+  const site = guide === 'how-to/nginx';
+  const gateway = ['security/docker-gateway','architecture/overview','checklists/app-launch','checklists/prod-ready','ai-dev','ai-dev/infra-context','ai-dev/context-templates','ai-dev/ai-audit-gates'].includes(guide);
   const cowrie = guide === 'security/cowrie-analysis' || guide === 'security/tarpit';
   if (gateway || cowrie || guide === 'security/bastion') {
     running.delete('app');
@@ -119,6 +127,8 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   const chrony = guide === 'how-to/base-os' ? chronySession(lab.files,fs,packages,running) : undefined;
   const netplan = guide === 'how-to/network-baseline' ? netplanSession(lab.files,fs,packages,running) : undefined;
   const storage = guide === 'how-to/storage-lvm' ? storageSession(lab.files,fs,packages) : undefined;
+  const delivery = ['how-to/dockerfile-doc','how-to/cicd-deploy','how-to/sonarqube','how-to/renovate'].includes(guide) ?
+    deliverySession(guide,fs,lab.files,packages,running) : undefined;
   const ports = guide === 'how-to/port-checks' ? portChecks(fs,packages,running,firewall!.run) : undefined;
   const sysctl = guide.startsWith('security/') ? sysctlSession(lab.files,fs,packages) : undefined;
   const totp = guide === 'security/2fa' ? twoFactorSession(lab.files,fs,packages) : undefined;
@@ -140,6 +150,11 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   const honeypot = cowrie ? cowrieSession(lab.files,fs,packages,variables) : undefined;
   const wazuh = guide === 'security/wazuh' ? wazuhSession(lab.files,fs,packages,running) : undefined;
   let lastExit = 0;
+  const unitPath = '/etc/systemd/system/app.service';
+  const serviceGuide = guide === 'how-to/systemd-service';
+  const initialUnit = serviceGuide ? lab.files.get(unitPath)!.replaceAll('=deployer','=app') : '';
+  if (serviceGuide) lab.files.set(unitPath,initialUnit);
+  let checkedUnit = '', loadedUnit = initialUnit;
   const locales = new Set(['C.UTF-8']);
   const worker = guide === 'runbooks/cpu-spike';
   const outage = guide === 'runbooks/service-down';
@@ -185,6 +200,45 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   }
 
   function guideAction(raw: string, cmd: string): Action | undefined {
+    if (guide === 'how-to/tls' && (lab.commands.includes(raw) || [
+      'sudo certbot renew --dry-run','systemctl is-active certbot.timer','sudo systemctl disable --now certbot.timer',
+    ].includes(raw)) && /^(certbot |dig |curl |systemctl .*certbot)/.test(cmd)) return () => {
+      if (cmd.startsWith('dig ') && !packages.has('dnsutils')) return fail('dig: command not found',127);
+      if (cmd.includes('certbot') && !packages.has('certbot')) return fail('Simülasyon · Certbot paketi kurulu değil.');
+      if (!running.has('nginx') && (cmd.startsWith('curl ') || cmd.startsWith('certbot renew') || cmd.startsWith('systemctl enable')))
+        return cmd.startsWith('curl ') ? fail('curl: (7) Failed to connect to docs.example.com port 80',7) :
+          guard('HTTP-01 için Nginx çalışmalı.');
+      return lab.run(raw);
+    };
+    if (guide === 'how-to/cron') {
+      if (raw === 'crontab -l' || raw === 'date -u' || raw === 'sudo journalctl -u cron -n 1 --no-pager' ||
+          raw === 'sudo tail -n 2 /var/log/backup.log')
+        return () => lab.run(raw);
+      if (raw === 'sleep 120') return () => {
+        if (!running.has('cron')) return guard('Cron servisi çalışmıyor. Sanal saati ilerletmeden önce servisi kontrol et.');
+        const entry = fs.entries.get('/etc/cron.d/app-backup');
+        if (!entry || entry.owner !== 'root' || (entry.mode & 0o022)) return guard('Görev dosyasının sahibini ve yazma izinlerini kontrol et.');
+        const script = fs.entries.get('/root/scripts/backup-db.sh');
+        if (!script || script.dir || script.owner !== 'root' || (script.mode & 0o022))
+          return guard('Yedekleme betiğinin yolunu, sahibini ve yazma izinlerini kontrol et.');
+        return lab.run(raw);
+      };
+    }
+    if (site && (raw === 'sudo rm /etc/nginx/sites-enabled/status.conf' ||
+        (lab.commands.includes(raw) && /^(grep |ln |curl )/.test(cmd) && raw.includes('status.')))) return () => {
+      if (cmd.startsWith('curl ') && !running.has('nginx')) return fail('curl: (7) Failed to connect to status.example.com port ' + (cmd.includes('https://') ? 443 : 80),7);
+      return lab.run(raw);
+    };
+    if (proxy && (raw === 'sudo tail -n 50 /var/log/nginx/error.log' ||
+        /^curl -(?:I|fsSI) (?:https:\/\/portal\.example\.com|http:\/\/127\.0\.0\.1:300[01])\/healthz$/.test(cmd))) return () => {
+      const external = cmd.startsWith('curl ') && cmd.includes('https://');
+      if (external && !running.has('nginx')) return fail('curl: (7) Failed to connect to portal.example.com port 443',7);
+      if (cmd.startsWith('curl ') && !running.has('app')) {
+        if (!external) return fail('curl: (7) Failed to connect to 127.0.0.1',7);
+        return cmd.includes('-f') ? fail('HTTP/2 502\ncurl: (22) The requested URL returned error: 502',22) : 'HTTP/2 502';
+      }
+      return lab.run(raw);
+    };
     if ((trivy || guide === 'security/docker') && cmd.startsWith('trivy image ')) {
       const image = trivyImage(cmd,packages,() => lab.files.get(fs.cwd() + '/trivy.yaml'));
       if (image) return image;
@@ -471,7 +525,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       const table = diagnosticAction(raw,'ss -lntp')!() as string;
       return table.split('\n').filter((row,i) => i === 0 || row.includes(':443 ')).join('\n');
     };
-    const ports = cmd.match(/^(ss -(?:lntup|tulpn|lntp|tlpn|tlnp|lntu|ltunp|ltnp)) \| grep (\d+|sshd)$/);
+    const ports = cmd.match(/^(ss -(?:lntup|tulpn|lntp|tlpn|tlnp|lntu|ltunp|ltnp)) \| grep (\d+|sshd|portal)$/);
     if (ports) return () => {
       const table = diagnosticAction(raw, ports[1])!() as string;
       return table.split('\n').filter(line => line.includes(ports[2])).join('\n') || fail('grep · Eşleşme yok (çıkış kodu 1).');
@@ -482,7 +536,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
         ...(running.has('nginx') ? [['0.0.0.0', 80, 'nginx', 1138], ['0.0.0.0', 443, 'nginx', 1138]] : []),
         ...(gateway && docker.serving('proxy') ? [['0.0.0.0', 80, 'docker-proxy', 1471], ['0.0.0.0', 443, 'docker-proxy', 1472]] : []),
         ...(cowrie && docker.serving('cowrie') ? [['127.0.0.1', 2223, 'docker-proxy', 1473]] : []),
-        ...(appOnline() ? [['127.0.0.1', guide === 'how-to/systemd-service' ? 8080 : 4000, 'portal', 3342]] : [])].map(([addr, port, name, pid]) =>
+        ...(appOnline() ? [['127.0.0.1', serviceGuide ? 8080 : proxy ? 3001 : 4000, serviceGuide ? 'app' : 'portal', serviceGuide ? 1532 : 3342]] : [])].map(([addr, port, name, pid]) =>
           'tcp   LISTEN 0      511    ' + (addr + ':' + port).padEnd(18) + ' 0.0.0.0:*' +
           (raw.startsWith('sudo ') && cmd.includes('p') ? '       users:(("' + name + '",pid=' + pid + ',fd=6))' : '')).join('\n') +
       (vpn?.active() && cmd.includes('u') ? '\n' + vpn.socket.split('\n').map(row => 'udp   ' + row).join('\n') : '');
@@ -506,9 +560,24 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
         return show[2] + '=' + (show[2] === 'UnitFileState' ? unitState(name) : running.has(name) ? 'active' : 'inactive');
       };
     }
-    if (cmd === 'nginx -t' && guide !== 'how-to/reverse-proxy') return () => {
+    if (serviceGuide && cmd === 'systemd-analyze verify ' + unitPath) return () => {
+      const file = lab.files.get(unitPath);
+      const expected = initialUnit.replace('Restart=no','Restart=on-failure\nRestartSec=5s\nNoNewPrivileges=true');
+      if (!file || (file.trim() !== initialUnit.trim() && file.trim() !== expected.trim()))
+        return guard('Yalnız rehberdeki iki app.service örneği destekleniyor. Son kaydı kontrol et.');
+      checkedUnit = file;
+      return '';
+    };
+    if (serviceGuide && cmd === 'systemctl show -p MainPID -p Restart -p NRestarts app') return () =>
+      'MainPID=' + (running.has('app') ? 1532 : 0) + '\nRestart=' + loadedUnit.match(/^Restart=(.+)$/m)?.[1] + '\nNRestarts=0';
+    if (cmd === 'nginx -t') return () => {
+      if ((proxy || site) && fs.actor(raw) !== 'root') return fail('nginx: Permission denied');
       if (guide === 'ai-dev/prompt-and-review-playbook' && fs.actor(raw) !== 'root') return fail('nginx: Permission denied');
       if (lab.files.get(nginxPath) !== nginxDefault) return fail('nginx: Bu simülasyon yalnız hazır nginx.conf dosyasını doğrulayabilir.');
+      if (site || proxy) {
+        const result = lab.run('sudo nginx -t');
+        if (result.error) return result;
+      }
       nginxChecked = nginxDefault;
       return nginxTest;
     };
@@ -533,6 +602,10 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     };
     if (cmd === 'systemctl daemon-reload') return () => {
       if (fs.actor(raw) !== 'root' && !fs.member(fs.actor(raw),'sudo')) return fail('Failed to reload daemon: Access denied');
+      if (serviceGuide) {
+        if (!checkedUnit || checkedUnit !== lab.files.get(unitPath)) return guard('Önce son app.service dosyasını systemd-analyze verify ile denetle.');
+        loadedUnit = checkedUnit;
+      }
       const error = limits?.reload();
       if (error) return error;
       record('systemd', 'Reloaded unit configuration for');
@@ -548,7 +621,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       ['  UNIT LOAD ACTIVE SUB DESCRIPTION', ...[...failed].map(name => '× ' + name + '.service loaded failed failed ' + name),
         '', failed.size + ' loaded units listed.'].join('\n');
     const system = cmd.match(/^systemctl (status|is-active|is-enabled|start|stop|restart|reload|reload-or-restart|enable|disable|mask|unmask)( --now| --quiet)? (\w[\w@-]*(?:\.(?:service|socket))?(?: \w[\w@-]*(?:\.(?:service|socket))?)*)(?: --no-pager)?(?: -l)?$/);
-    if (system && !(guide === 'how-to/reverse-proxy' && lab.commands.includes(raw))) {
+    if (system) {
       const [, operation, flag, names] = system;
       if (flag === ' --now' && !['enable','disable','mask'].includes(operation)) return;
       if (flag === ' --quiet' && !operation.startsWith('is-')) return;
@@ -629,10 +702,15 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       return '';
     }
     if (op === 'start' && active) return '';
+    if (serviceGuide && unit === 'app' && op === 'reload') return fail('Job type reload is not applicable for unit app.service.');
     if (unit.endsWith('.socket') && op === 'reload') return fail('Job type reload is not applicable for unit ' + file + '.');
     if (op === 'reload' && !active) return fail(unit + '.service is not active, cannot reload.');
     if (op.includes('reload') || op === 'restart') {
       if (unit === 'nginx' && (!nginxChecked || nginxChecked !== lab.files.get(nginxPath))) return fail('Önce sudo nginx -t ile yapılandırmayı denetle.');
+      if (unit === 'nginx' && (site || proxy)) {
+        const result = lab.run('sudo systemctl reload nginx');
+        if (result.error) return result;
+      }
       if (unit === 'ssh' && totp) {
         const error = totp.apply();
         if (error) return error;
@@ -848,7 +926,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   }
 
   function appOnline() {
-    return ['how-to/docker-compose','how-to/docker','security/falco'].includes(guide) ? docker.online() : running.has('app');
+    return ['architecture/port-strategy','how-to/docker-compose','how-to/docker','security/falco'].includes(guide) ? docker.online() : running.has('app');
   }
 
   function action(raw: string): Action | undefined {
@@ -898,7 +976,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       const active = cmd.includes(':4000') ? appOnline() : running.has(cmd.includes(':8080') ? 'app' : 'nginx');
       return active ? readings[cmd] ?? '{"ready":true}' : fail('curl: (7) Failed to connect to 127.0.0.1: Connection refused',7);
     };
-    const match = cloud?.(raw,cmd) ?? chrony?.action(raw,cmd) ?? netplan?.(raw,cmd) ?? storage?.(raw,cmd) ?? ports?.(raw,cmd) ??
+    const match = delivery?.(raw,cmd) ?? cloud?.(raw,cmd) ?? chrony?.action(raw,cmd) ?? netplan?.(raw,cmd) ?? storage?.(raw,cmd) ?? ports?.(raw,cmd) ??
       honeypot?.(raw,cmd) ?? wazuh?.action(raw,cmd) ?? secrets?.(raw,cmd) ?? bench?.(raw,cmd) ??
       bastion?.action(raw,cmd) ?? sshguard?.action(raw,cmd) ??
       temp?.(raw,cmd) ?? compiler?.(raw,cmd) ?? limits?.action(raw,cmd) ?? tools?.action(raw,cmd) ??
@@ -919,7 +997,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     if (/^(apt(?:-get)? |systemctl |journalctl )/.test(cmd) &&
         !lab.commands.includes(raw) && !Object.hasOwn(readings,cmd)) return;
     // Workshop setup, grading and completion rules belong to the separate exercise.
-    if (!storage && !netplan && lab.commands.includes(raw) && (!workshop || workshop.verify.some(([name]) => name === raw) ||
+    if (!storage && !netplan && !delivery && !serviceGuide && !proxy && !site && lab.commands.includes(raw) && (!workshop || workshop.verify.some(([name]) => name === raw) ||
         /^(sudo )?(cat|nano) /.test(raw))) return () => lab.run(raw);
     if (Object.hasOwn(examples, raw)) return () => examples[raw];
     if (Object.hasOwn(readings, raw)) return () => readings[raw];

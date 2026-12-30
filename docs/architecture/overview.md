@@ -1,81 +1,64 @@
-# Architecture Overview
+# Mimari genel bakış
 
-This section describes a pragmatic production topology for a single Linux host or a small cluster. The goal is not to model every possible deployment pattern. The goal is to make trust boundaries, traffic flow, and operational ownership obvious.
+Bir istek nereden geçiyor ve hangi bileşenlere hiç ulaşamamalı? Tek sunucudaki örnek mağazada yalnız giriş proxy’si web trafiğini kabul eder. Operatörler yönetim ağı veya izinli kaynaktan sertleştirilmiş SSH ile bağlanır.
 
-## Topology
+## İstek yolu
 
 ```mermaid
-flowchart TD
-    Clients[Clients / Browsers / API Consumers] -->|HTTPS 443| Edge[Edge Proxy]
-    Edge -->|HTTP 127.0.0.1 or private network| App[Application Container or Service]
-    App -->|SQL over private link| DB[(Database)]
-    App -->|Cache / queue| Cache[(Redis or similar)]
-
-    subgraph Host["Host / Node Boundary"]
-        Edge
-        App
-        DB
-        Cache
-        Metrics[Monitoring Agent]
-        Backup[Backup Job]
+flowchart LR
+    Client[İstemci] -->|HTTPS 443| Proxy
+    subgraph Host[Linux sunucusu]
+        Proxy[Giriş proxy’si] -->|frontend| API[Uygulama]
+        API -->|backend| DB[(PostgreSQL)]
+        API -->|backend| Cache[(Önbellek)]
+        Monitor[İzleme]
+        Backup[Yedekleme]
     end
-
-    subgraph External["External Control Plane"]
-        DNS[DNS / Registry]
-        Alerts[Alerting / Uptime]
-        ObjectStore[Backup Storage]
-    end
-
-    DNS -.-> Clients
-    Metrics -.-> Alerts
-    Backup -.-> ObjectStore
+    Monitor -.-> Alert[Alarm kanalı]
+    Backup -.-> Store[Haricî yedek deposu]
 ```
 
-## Trust Boundaries
+İstemci DNS üzerinden adresi bulur. Proxy TLS bağlantısını sonlandırır, istek sınırlarını uygular ve uygulamaya iletir. Uygulama kalıcı veriyi veritabanında tutar. Önbellek isteğe bağlıdır. İzleme ve yedekleme istek yolundan bağımsız çalışır.
 
-1. `Clients` are untrusted by default. Only the edge proxy should face the public internet.
-2. `Edge Proxy` is the first policy enforcement point. TLS termination, rate limits, request size limits, and routing happen here.
-3. `Application` should be treated as internal traffic only. Bind to `127.0.0.1` or a private subnet unless there is a strong reason not to.
-4. `Database` and `Cache` should never be publicly exposed. They live behind host firewall rules and private networking.
-5. `Monitoring` and `Backup` are control-plane functions. They must observe the system without becoming part of the request path.
+## Ağ sınırlarını sınayın
 
-## Traffic Flow
+**Dene** içinde `shop` projesinin üç servisi çalışıyor. [Compose ağlarında](https://docs.docker.com/compose/how-tos/networking/) servis adları ortak ağdaki diğer servislere çözümlenir. Önce ağ üyeliğini inceleyin. Adresler sanaldır.
 
-Normal request path:
+```bash
+docker compose ps
+NET_FMT='{{.Name}} internal={{.Internal}}{{range .Containers}} {{.Name}}{{end}}'
+docker network inspect -f "$NET_FMT" shop_frontend shop_backend
+docker compose exec proxy getent hosts api
+docker compose exec api getent hosts postgres
+```
 
-1. Client resolves DNS.
-2. Client connects to the edge proxy on `443`.
-3. The edge proxy terminates TLS and forwards to the app.
-4. The app reads and writes to the database or cache.
-5. Logs, metrics, and traces are emitted asynchronously.
+Proxy ve API `frontend` ağını, API ve PostgreSQL `backend` ağını paylaşmalı. API iki ağa da bağlıdır. Şimdi proxy’den doğrudan veritabanı adını sorgulayın.
 
-Operational traffic path:
+```bash
+docker compose exec proxy getent hosts postgres
+echo $?
+docker compose port postgres 5432
+curl -fsS https://shop.example.com/readyz
+```
 
-1. Operators access the host over SSH or a bastion.
-2. They inspect service state through `systemd`, logs, and metrics.
-3. Backups and maintenance jobs run from timers or controlled scripts.
-4. Alerting reports the result back to the on-call channel.
+İlk sorgunun eşleşme bulmaması ve PostgreSQL için host portu bulunmaması beklenir. API yine de veritabanına erişebilmelidir. Ad çözümleme hatası tek başına yalıtım kanıtı sayılmaz. Gerçek sunucuda ağ üyeliklerini, IPv4 ve IPv6 eşlemelerini ve [dış erişimi](../security/docker-gateway.md) birlikte inceleyin.
 
-## Deployment Principles
+## Bağımlılık kesintisi
 
-1. Prefer stateless app containers and externalized state.
-2. Keep ports private whenever possible.
-3. Use the host firewall as a second enforcement layer, not the only layer.
-4. Separate runtime traffic from management traffic.
-5. If a component can be replaced without data loss, make that explicit in the topology.
+Yalnız **Dene** içinde uygulamayı durdurun. Proxy’nin ve veritabanının durumunu karşılaştırın.
 
-## Operational Signals
+```bash
+docker compose stop api
+docker compose ps -a
+curl -fsS https://shop.example.com/readyz
+docker compose start api
+curl -fsS https://shop.example.com/readyz
+```
 
-- Public traffic should only hit the edge proxy.
-- App ports should usually listen on loopback or a private interface.
-- Database ports should be private and backed by volume or managed storage.
-- Monitoring must read from the system without requiring the request path to stay healthy.
-- Backups must be out of band and verifiable with restore tests.
+Bu örnekte proxy, uygulamaya ulaşamadığında `502` döndürür. Son istekte `ready` ve `database` alanlarını doğrulayın. Gerçek yayında bağımlılıkların hazır olması zaman alabilir. Beklenmeyen bir port veya ağ varsa trafiği açmayın. Önceki Compose tanımını geri yükleyip [yeniden oluşturma adımlarını](../how-to/docker-compose.md) uygulayın.
 
-## Components
+## İşletim sorumlulukları
 
-1. **Edge layer:** Nginx, Traefik, or a cloud load balancer. Handles TLS, routing, and request shaping.
-2. **Application layer:** Docker containers or systemd-managed services. Runs business logic and should stay stateless.
-3. **Data layer:** PostgreSQL, MySQL, or similar. Owns durable state and needs backup and retention policy.
-4. **Cache layer:** Redis or a queue backend. Holds transient data and should degrade gracefully.
-5. **Management layer:** Monitoring, backup, and audit tooling. Must not become a dependency for serving requests.
+- Uygulama konteynerini yenilerken verinin hangi kalıcı birimde tutulduğunu doğrulayın.
+- [İzleme](../how-to/monitoring.md) ile uçtan uca erişimi ve servis sağlığını ayrı izleyin. Alarmın sorumlu kişiye ulaştığını sınayın.
+- Sunucu kaybı için haricî kopyayı [boş bir hedefe geri yükleyin](../how-to/disaster-recovery-drill.md). Kurtarma süresini ve en son okunabilen kaydı ölçün.

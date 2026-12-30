@@ -416,7 +416,7 @@ function proxyLab(): Lab {
   const path = '/etc/nginx/snippets/portal.conf';
   const files = new Map([[path, '# location /healthz içinde yüklenir\nproxy_pass http://127.0.0.1:3000;\n']]);
   const config = () => files.get(path)!;
-  const target = () => config().replace(/#.*/g, '').trim()
+  const target = () => (config() ?? '').replace(/#.*/g, '').trim()
     .match(/^proxy_pass\s+http:\/\/127\.0\.0\.1:(300[01])(?:\/healthz)?\s*;$/)?.[1];
   let tested = '', loaded = '', port = '3000';
   let local = false, external = false, failures = 1;
@@ -446,13 +446,13 @@ sudo systemctl reload nginx`,
       const request = cmd.match(/^curl -(I|sI|Is|fsSI) (https:\/\/portal\.example\.com|http:\/\/127\.0\.0\.1:300[01])\/healthz$/);
       if (request) {
         if (request[2].startsWith('http:')) {
-          if (request[2].endsWith(':3000')) return fail('curl: (7) Failed to connect to 127.0.0.1 port 3000: Connection refused');
+          if (request[2].endsWith(':3000')) return fail('curl: (7) Failed to connect to 127.0.0.1 port 3000: Connection refused',7);
           local = true;
           return 'HTTP/1.1 200 OK\nContent-Type: text/plain';
         }
         if (port === '3000') {
           failures++;
-          return request[1].includes('f') ? fail('HTTP/2 502\ncurl: (22) The requested URL returned error: 502') : 'HTTP/2 502\nserver: nginx';
+          return request[1].includes('f') ? fail('HTTP/2 502\ncurl: (22) The requested URL returned error: 502',22) : 'HTTP/2 502\nserver: nginx';
         }
         external = true;
         return 'HTTP/2 200\nserver: nginx\ncontent-type: text/plain';
@@ -917,7 +917,7 @@ export function createLab(guide: keyof typeof labs) {
         const error = result?.text ?? (/^(?:ufw |sshd |nginx |systemctl (?:reload |daemon-reload|enable |disable |start )|chmod |fallocate |mkswap |swapon \/)/.test(part)
           ? 'Yönetici yetkisi gerekli. Komutun başına sudo ekle.' :
           'Bu komut simülasyonda tanımlı değil. Kullanabileceğin komutlar için help yaz.');
-        return fail([...output, error].join('\n'));
+        return fail([...output, error].join('\n'),result?.exitCode);
       }
       if (result) output.push(result);
     }

@@ -1,390 +1,121 @@
-# Zamanlanmış Görevler (Cron) ⏰
+# Cron ve zamanlanmış görevler
 
-Linux sunucularında periyodik işlemler (yedekleme, log temizleme, rapor alma vb.) için **Cron** kullanılır. En temel ve güvenilir otomasyon aracıdır.
+Bir görev satırı üç ayrı soruyu gündeme getirir. Doğru kullanıcıyla mı çalışacak? Zamanı gelince tetiklendi mi? Beklenen işi tamamladı mı? Bu örnekte her gece 03.00 UTC’de çalışan bir yedekleme göreviyle üçünü ayrı sınayacaksınız.
 
----
+## 1. Zaman ve kullanıcıyı belirleyin
 
-## 1. Cron Sözdizimi (Syntax)
+**Dene** içinde UTC kullanan sanal saat 02.59’da başlar. Yalnız bu örnekte yedekleme betiğinin root erişimine ihtiyacı vardır. Gerçek bir iş için gereken en düşük yetkiyi kullanın. Zamanlayıcıyı aynı iş için iki yerde etkinleştirmeyin.
 
-Bir Cron işi (job) tanımlarken şu 5 zaman dilimini kullanırız:
+```bash
+date -u
+systemctl is-active cron
+crontab -l
+sudo cat /etc/cron.d/app-backup
+sudo stat -c '%U:%G %a' /root/scripts/backup-db.sh
+```
+
+`crontab -l` açık kullanıcının tablosunu okur. Örnekte `ops` için tablo bulunmaması normaldir. `/etc/cron.d` ayrı okunur. Gerçek sunucuda `date -u` yalnız UTC saatini gösterir. `timedatectl` ile sistemin planlama saat dilimini de doğrulayın.
+
+## 2. Beş alanı okuyun
+
+| Sıra | Alan | Aralık |
+| --- | --- | --- |
+| 1 | Dakika | 0–59 |
+| 2 | Saat | 0–23 |
+| 3 | Ayın günü | 1–31 |
+| 4 | Ay | 1–12 |
+| 5 | Haftanın günü | 0–7, pazar 0 veya 7 |
+
+`*` tüm değerleri, `1-5` bir aralığı, `1,3,5` listeyi, `*/15` ilgili alan içinde 15’lik adımları seçer. [Debian cron](https://manpages.debian.org/bookworm/cron/crontab.5.en.html) için ayın günü ve haftanın günü birlikte kısıtlandığında herhangi birinin eşleşmesi yeterli olabilir. `0 3 1 * 1` ayın ilk pazartesisinden daha sık çalışır.
+
+`crontab -e` ile düzenlenen kişisel tabloda zaman alanlarından sonra doğrudan komut gelir. `/etc/crontab` ve [`/etc/cron.d`](https://manpages.debian.org/bookworm/cron/cron.8.en.html) dosyalarında araya kullanıcı adı girer. Aşağıdaki satırlar aynı kişisel işin farklı zamanlama örnekleridir.
 
 ```text
-* * * * * komut
-│ │ │ │ │
-│ │ │ │ └─── Haftanın Günü (0 - 7) (Pazar = 0 veya 7)
-│ │ │ └───── Ay (1 - 12)
-│ │ └─────── Ayın Günü (1 - 31)
-│ └───────── Saat (0 - 23)
-└─────────── Dakika (0 - 59)
+30 3 * * * /home/ops/bin/report
+*/15 9-17 * * 1-5 /home/ops/bin/report
+0 4 1 * * /home/ops/bin/report
 ```
 
-> [!TIP] > **Yardımcı Araç:** Zamanlamayı görselleştirmek için [crontab.guru](https://crontab.guru/) sitesini kullanabilirsiniz.
-
----
-
-## 2. Temel Komutlar
-
-Kendi kullanıcınız (root değilse `sudo` kullanmayın) için zamanlanmış görevleri yönetmek:
+## 3. Sistem görevini ekleyin
 
 ```bash
-# Mevcut görevleri listele
-crontab -l
-
-# Görevleri düzenle (Editör açar)
-crontab -e
-
-# Tüm görevleri sil (Dikkat!)
-crontab -r
+sudo cp -n /etc/cron.d/app-backup /root/app-backup.before
+sudo cat /root/app-backup.before
+sudo nano /etc/cron.d/app-backup
 ```
 
----
+Yedeğin güncel olduğunu doğrulayın. Editörde aşağıdaki tek görev satırını ekleyin. En sonda Enter’a basın. Dene yalnızca bu iş tanımını ve zamanını destekler.
 
-## 3. Yaygın Kullanım Örnekleri
-
-| Zamanlama              | Kod           | Açıklama                                         |
-| :--------------------- | :------------ | :----------------------------------------------- |
-| **Her Dakika**         | `* * * * *`   | Test amaçlı veya çok sık gereken işler.          |
-| **Her 5 Dakikada Bir** | `*/5 * * * *` | `*/` operatörü "her X'te bir" demektir.          |
-| **Her Saat Başı**      | `0 * * * *`   | Dakika 0 olduğunda çalışır.                      |
-| **Her Gece Yarısı**    | `0 0 * * *`   | Günlük yedekler için idealdir. (00:00)           |
-| **Her Pazar 04:00**    | `0 4 * * 0`   | Haftalık bakım işlemleri için.                   |
-| **Açılışta (Reboot)**  | `@reboot`     | Sunucu yeniden başladığında **bir kez** çalışır. |
-
-### Örnek Bir Satır:
+```text
+0 3 * * * root /bin/bash /root/scripts/backup-db.sh >> /var/log/backup.log 2>&1
+```
 
 ```bash
-# Her gece 03:30'da yedek al
-30 03 * * * /home/kullanici/scripts/yedek_al.sh
+sudo stat -c '%U:%G %a' /etc/cron.d/app-backup
+sudo cat /etc/cron.d/app-backup
+sleep 120
+date -u
+sudo journalctl -u cron -n 1 --no-pager
+sudo tail -n 2 /var/log/backup.log
 ```
 
----
+Dosya root’a ait olmalı, grup ve diğer kullanıcılar yazamamalıdır. Dene içinde `sleep 120` iki dakika bekletmeden bir sonraki 03.00 geçişini canlandırır. Gerçek terminalde bu komut yalnız bekler. Örnekte görev sahibi veya son satır hatalıysa simülatör denemeyi durdurur. Gerçekte hatayı cron günlüklerinde araştırın.
 
-## 4. Kullanıcı Crontab vs Sistem Crontab
+### Tetikleme ile başarıyı ayırın
 
-İki farklı yerde tanımlama yapabilirsiniz. Aralarındaki fark, **"Kullanıcı"** sütunudur.
+Günlükteki `CMD` satırı görevin başlatıldığını gösterir. Betiğin kendi kaydında başlangıç ve bitişi karşılaştırın. Dene gerçek yedek oluşturmaz. Gerçekte son dosyanın zamanını, bütünlüğünü ve [geri yükleme provasını](disaster-recovery-drill.md) doğrulayın. Dağıtıma göre cron kayıtları sistem günlüğünde de bulunabilir.
 
-### A. Kullanıcı Crontab (`crontab -e`)
+## 4. Sık görülen hatalar ve geri dönüş
 
-Sadece o kullanıcının yetkisiyle çalışır. Komut satırında **kullanıcı adı yazılmaz**.
+- Mutlak yollar kullanın. Etkileşimli kabuk alias’larına ve kullanıcı `PATH` değerine güvenmeyin. Varsayılan yorumlayıcı `/bin/sh` olabilir.
+- Komut alanında kaçışsız `%` özel anlam taşır. Tarih biçimlendirmesini betiğe alın. `>>` ekler, `>` önceki içeriği keser. `2>&1` sırasına dikkat edin. Günlük için [boyut ve saklama sınırı](logrotate.md) tanımlayın.
+- Aynı iş üst üste binebiliyorsa kilit kullanın. Örneğin `flock -n` kilidi alamazsa işi atlar. Bu sonucu izleyin ve gerekiyorsa yeniden planlayın.
+- Dosya adı için harf, rakam, alt çizgi ve kısa çizgi kullanın. Yedeği `/etc/cron.d` dışında saklayın. Kullanıcının tüm tablosunu silmeyin.
+
+Yalnız bu görevin önceki dosyasına dönün. Dene içinde yeni tetikleme denemesi görev bulamamalı. Önceki günlüğün varlığı yeni çalıştırma kanıtı sayılmaz.
 
 ```bash
-# Doğru (crontab -e)
-0 1 * * * /script.sh
+sudo cp /root/app-backup.before /etc/cron.d/app-backup
+sudo cat /etc/cron.d/app-backup
+sleep 120
+sudo journalctl -u cron -n 1 --no-pager
 ```
 
-### B. Sistem Crontab (`/etc/crontab` veya `/etc/cron.d/*`)
+## 5. Alternatif zamanlayıcılar
 
-Tüm sistem için geçerlidir. Hangi kullanıcı yetkisiyle çalışacağı **belirtilmelidir**.
+| Gereksinim | Araç | Gerçek ortamda doğrulama |
+| --- | --- | --- |
+| Düzenli ve basit işler | cron | Kullanıcı tablosu veya `/etc/cron.d` ve iş günlüğü |
+| Servis bağımlılığı ve kaçırılan takvim çalışması | systemd timer | `systemctl list-timers --all` ve ilgili servis günlüğü |
+| Her zaman açık olmayan makinede günlük veya haftalık işler | anacron | `cat /etc/anacrontab` ile gün aralığı, gecikme ve komut |
+| Tek seferlik görev | at | `atq` ile sırayı, `at -c NUMARA` ile içeriği özel oturumda inceleyin. İptal için yalnız doğruladığınız numarayı `atrm NUMARA` ile kaldırın. |
 
-```bash
-# /etc/cron.d/yedekleme
-# Dakika Saat Gun Ay Gun Kullanici Komut
-0 1 * * * root /script.sh
-```
+### systemd timer örneği
 
-> [!CAUTION]
-> Prodüksiyon ortamlarında `/etc/cron.d/` içine her uygulama için ayrı dosya oluşturmak (Örn: `/etc/cron.d/app-backup`) daha düzenli ve yönetilebilir bir yöntemdir.
+Cron görevini devreden çıkardıktan sonra aynı amaçla bir [tek seferlik servis](systemd-service.md) ve zamanlayıcı kullanabilirsiniz. Aşağıdaki iki dosya ayrı kaydedilir.
 
----
-
-## 5. Çıktı Yönetimi ve Loglama (Önemli) 📝
-
-Varsayılan olarak Cron, bir çıktı (output) üretirse bunu **mail** atmaya çalışır (çoğu sunucuda mail ayarlı olmadığı için bu mesajlar kaybolur).
-
-### Yöntem 1: Sessize Alma (Silent)
-
-Eğer çıktı önemli değilse (çöp kutusu):
-
-```bash
-* * * * * /komut.sh > /dev/null 2>&1
-```
-
-### Yöntem 2: Dosyaya Loglama (Önerilen)
-
-Yaptığı işi ve hataları görmek için:
-
-```bash
-# >> ile dosyanın sonuna ekle (append)
-* * * * * /komut.sh >> /var/log/ozel-is.log 2>&1
-```
-
----
-
-## 6. Sık Yapılan Hatalar (Tuzaklar) 🪤
-
-Cron çalışmıyorsa %90 sebebi şunlardır:
-
-### 1. Çevre Değişkenleri (PATH Sorunu)
-
-Cron, sizin terminalinizdeki `PATH` değişkenlerini (örn. `.bashrc`) bilmez.
-**Hata:** `node: command not found`
-**Çözüm:** Komutların **tam yolunu** yazın.
-
-- Yanlış: `python3 script.py`
-- Doğru: `/usr/bin/python3 /home/user/script.py`
-
-### 2. Yüzde İşareti (`%`)
-
-Cron dosyasında `%` karakteri "yeni satır" anlamına gelir. Eğer komutunuzda `%` varsa (örn: `date +%F`), ters slash ile kaçmalısınız: `\%`.
-
-### 3. Dosya İzinleri
-
-Çalıştırıcak scripti executable yapmayı unutmayın:
-
-```bash
-chmod +x /home/user/script.sh
-```
-
-### 4. Yeni Satır (Newline)
-
-Cron dosyasının (**özellikle `/etc/cron.d/` altındakilerin**) son satırı boş olmalıdır. Dosya bir komutla bitiyorsa ve enter'a basılmamışsa çalışmayabilir.
-
----
-
-## 7. Cron Alternatifleri 🔄
-
-Modern Linux sistemlerinde cron'a alternatif veya onu tamamlayan araçlar vardır. Her birinin farklı kullanım senaryoları vardır.
-
-### A. Systemd Timers (Önerilen - Modern Yöntem)
-
-Ubuntu 16.04'ten beri varsayılan olarak gelir. Cron'dan **daha güçlü** ve **daha esnek**tir.
-
-**Avantajları:**
-
-- ✅ Systemd ile entegre (servislerin durumuna göre tetikleme)
-- ✅ Detaylı loglama (`journalctl` ile)
-- ✅ Görevler arası bağımlılık yönetimi
-- ✅ Esnek zamanlama ("boot'tan 15 dakika sonra" gibi)
-- ✅ Persistent (kaçırılan görevleri telafi eder)
-
-**Nasıl Kullanılır?**
-
-İki dosya gerekir:
-
-1. **Service dosyası** (`.service`) → Ne yapılacak?
-2. **Timer dosyası** (`.timer`) → Ne zaman yapılacak?
-
-**Örnek: Her 10 dakikada bir backup**
-
-**1. Service dosyası oluştur:**
-
-```bash
-sudo nano /etc/systemd/system/mybackup.service
-```
-
-```ini
+```ini title="/etc/systemd/system/app-backup.service"
 [Unit]
-Description=My Backup Task
+Description=Uygulama yedeği
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/bin/backup.sh
-User=ubuntu
-StandardOutput=journal
-StandardError=journal
+ExecStart=/bin/bash /root/scripts/backup-db.sh
+NoNewPrivileges=true
 ```
 
-**2. Timer dosyası oluştur:**
-
-```bash
-sudo nano /etc/systemd/system/mybackup.timer
-```
-
-```ini
+```ini title="/etc/systemd/system/app-backup.timer"
 [Unit]
-Description=Run backup every 10 minutes
+Description=Günlük yedek zamanı
 
 [Timer]
-OnBootSec=5min           # Boot'tan 5 dakika sonra ilk çalıştır
-OnUnitActiveSec=10min    # Her 10 dakikada bir tekrarla
-Persistent=true          # Kaçırılan görevleri telafi et
-
-[Install]
-WantedBy=timers.target
-```
-
-**3. Timer'ı aktif et:**
-
-```bash
-# Systemd'ye yeni dosyaları tanıt
-sudo systemctl daemon-reload
-
-# Timer'ı başlat ve enable et
-sudo systemctl enable --now mybackup.timer
-
-# Timer'ın durumunu kontrol et
-systemctl status mybackup.timer
-
-# Tüm timer'ları listele
-systemctl list-timers --all
-```
-
-**Zamanlama Seçenekleri:**
-
-| Direktif          | Açıklama               | Örnek                           |
-| :---------------- | :--------------------- | :------------------------------ |
-| `OnBootSec`       | Boot'tan X sonra       | `OnBootSec=5min`                |
-| `OnUnitActiveSec` | Son çalışmadan X sonra | `OnUnitActiveSec=10min`         |
-| `OnCalendar`      | Belirli zaman          | `OnCalendar=daily`              |
-| `OnCalendar`      | Özel zaman             | `OnCalendar=*-*-* 02:00:00`     |
-| `OnCalendar`      | Haftalık               | `OnCalendar=Mon *-*-* 09:00:00` |
-| `OnCalendar`      | Aylık                  | `OnCalendar=*-*-01 03:00:00`    |
-
-**Kullanışlı Komutlar:**
-
-```bash
-# Tüm timer'ları listele (--no-pager: scroll yapmadan tümünü göster)
-systemctl list-timers --all --no-pager
-
-# Bir timer'ı başlat/durdur
-sudo systemctl start mybackup.timer
-sudo systemctl stop mybackup.timer
-
-# Service'i manuel çalıştır (test için)
-sudo systemctl start mybackup.service
-
-# Log'ları kontrol et
-journalctl -u mybackup.service -n 50
-journalctl -u mybackup.timer -f  # Canlı takip
-```
-
-**Docker Örneği:**
-
-```ini
-# /etc/systemd/system/docker-refresh.service
-[Unit]
-Description=Refresh Docker Container
-
-[Service]
-Type=oneshot
-ExecStart=/bin/bash -c 'docker stop myapp && docker rm myapp && docker run -d --name myapp nginx'
-
-# /etc/systemd/system/docker-refresh.timer
-[Unit]
-Description=Refresh container every 30 minutes
-
-[Timer]
-OnCalendar=*:0/30  # Her 30 dakikada (saat başı ve yarımda)
+OnCalendar=*-*-* 03:00:00 UTC
 Persistent=true
 
 [Install]
 WantedBy=timers.target
 ```
 
----
+[`Persistent=true`](https://manpages.debian.org/bookworm/systemd/systemd.timer.5.en.html) takvimde kaçırılmış bir veya daha fazla zaman varsa etkinleştirmede bir telafi çalışması başlatabilir. Gerçekte önce `systemd-analyze calendar '*-*-* 03:00:00 UTC'` ve `sudo systemd-analyze verify /etc/systemd/system/app-backup.{service,timer}` ile doğrulayın. Bash’te ikinci komut iki dosya adına genişler.
 
-### B. anacron (Kapalı Bilgisayarlar İçin)
-
-Ubuntu sistemlerinde varsayılan olarak gelir. **Sürekli açık olmayan** bilgisayarlar için tasarlanmıştır.
-
-**Farkı:** Eğer bilgisayar kapalıyken bir görev çalışması gerekiyorsa, açıldığında o görevi çalıştırır. Cron ise o anı kaçırırsa görevi atlar.
-
-**Kullanım:** Özellikle `/etc/cron.daily`, `/etc/cron.weekly`, `/etc/cron.monthly` klasörlerindeki scriptleri yönetir.
-
-```bash
-# anacron konfigürasyonu
-cat /etc/anacrontab
-
-# Örnek çıktı:
-# period  delay  job-identifier  command
-1         5      cron.daily      run-parts /etc/cron.daily
-7         10     cron.weekly     run-parts /etc/cron.weekly
-@monthly  15     cron.monthly    run-parts /etc/cron.monthly
-```
-
-**Örnek Kullanım:**
-
-```bash
-# /etc/cron.daily/ klasörüne script ekle
-sudo nano /etc/cron.daily/my-backup
-
-#!/bin/bash
-tar -czf /backup/daily-$(date +%Y%m%d).tar.gz /var/www
-
-# Çalıştırılabilir yap
-sudo chmod +x /etc/cron.daily/my-backup
-```
-
-> [!TIP] > **Ne Zaman Kullanılır:** Laptop veya sürekli açık olmayan sunucular için idealdir. Desktop bilgisayarlarda günlük/haftalık bakım işleri için kullanılır.
-
----
-
-### C. at (Tek Seferlik Görevler)
-
-**Tek seferlik** görevler için kullanılır. Cron gibi tekrarlamaz, sadece **bir kez** çalışır.
-
-**Kurulum:**
-
-```bash
-# at kurulu mu kontrol et
-which at
-
-# Kurulu değilse:
-sudo apt update
-sudo apt install at
-sudo systemctl enable --now atd
-```
-
-**Kullanım Örnekleri:**
-
-```bash
-# 10 dakika sonra Docker container çalıştır
-echo "docker run -d nginx" | at now + 10 minutes
-
-# Yarın saat 14:00'te backup al
-echo "tar -czf /backup/myapp-$(date +%Y%m%d).tar.gz /var/www/myapp" | at 14:00 tomorrow
-
-# 2 saat sonra sistem bilgilerini dosyaya yaz
-at now + 2 hours << EOF
-df -h > /tmp/disk-report.txt
-docker ps > /tmp/containers.txt
-echo "Rapor hazır"
-EOF
-
-# Zamanlanmış görevleri listele
-atq
-
-# Bir görevi iptal et (örn: job 5)
-atrm 5
-
-# Bir görevin detaylarını gör
-at -c 5
-```
-
-**Zaman Formatları:**
-
-| Format             | Açıklama        |
-| :----------------- | :-------------- |
-| `now + 30 minutes` | 30 dakika sonra |
-| `now + 2 hours`    | 2 saat sonra    |
-| `now + 3 days`     | 3 gün sonra     |
-| `14:30`            | Bugün 14:30     |
-| `14:30 tomorrow`   | Yarın 14:30     |
-| `14:30 2026-01-25` | Belirli tarih   |
-
-**Pratik Örnek:**
-
-```bash
-# 1 saat sonra backup al ve çıktıyı logla
-at now + 1 hour << 'END'
-/usr/local/bin/backup.sh >> /var/log/backup.log 2>&1
-END
-```
-
----
-
-## 8. Hangisini Kullanmalıyım? 🤔
-
-| Araç               | Kullanım Senaryosu              | Örnek                                         |
-| :----------------- | :------------------------------ | :-------------------------------------------- |
-| **Cron**           | Basit, tekrarlayan görevler     | Her gece 03:00'te yedek al                    |
-| **Systemd Timers** | Karmaşık, bağımlılıklı görevler | Veritabanı başladıktan 10 dakika sonra backup |
-| **anacron**        | Sürekli açık olmayan sistemler  | Laptop'ta günlük bakım                        |
-| **at**             | Tek seferlik görevler           | 2 saat sonra container yeniden başlat         |
-
-**Önerimiz:**
-
-- 🎯 **Yeni projeler için:** Systemd Timers (modern, güçlü)
-- 🎯 **Basit işler için:** Cron (hızlı, kolay)
-- 🎯 **Tek seferlik işler için:** at
-- 🎯 **Laptop/Desktop için:** anacron
+`sudo systemctl daemon-reload` sonrasında `sudo systemctl enable --now app-backup.timer` ile etkinleştirin. `systemctl list-timers app-backup.timer` ve `journalctl -u app-backup.service --no-pager` ile zamanı ve sonucu inceleyin. Geri dönerken `sudo systemctl disable --now app-backup.timer` sonrasında çalışan işi kontrol edin. Önceki takvimi ancak çakışma olmadığı zaman geri yükleyin.

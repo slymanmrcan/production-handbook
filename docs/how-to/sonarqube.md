@@ -2,6 +2,39 @@
 
 Bu akış, iç ağdaki **kurulu SonarQube Server** ve CI ortamındaki [SonarScanner CLI](https://docs.sonarsource.com/sonarqube-server/analyzing-source-code/scanners/sonarscanner) içindir. Örnek proje JavaScript kullanır. SonarQube kaynak kodu inceler. Üretilen Docker imajını ayrıca [Trivy](../security/trivy.md) ile değerlendirin.
 
+## Dene ile raporu ve ayarları inceleyin
+
+Sanal makinede `shop-web` için hazır bir LCOV kesiti var. Bu dosya eğitim verisidir. Aşağıdaki gerçek CI örneği ayrı bir proje olan `orders-web` içindir.
+
+```bash
+pwd
+test -s coverage/lcov.info
+grep -m 1 '^SF:' coverage/lcov.info
+test -f src/Cart.tsx
+cat sonar-project.properties
+cp -n sonar-project.properties sonar.before
+nano sonar-project.properties
+```
+
+`SF:` satırındaki yol, analiz kökünden erişilebilen bir dosyaya karşılık gelmeli. Raporun dolu olması bütün yolların eşleştiğini göstermez. Sanal dosyada beklemeyi açın ve süreyi saniye olarak belirleyin.
+
+```properties
+sonar.projectKey=shop-web
+sonar.qualitygate.wait=true
+sonar.qualitygate.timeout=300
+```
+
+```bash
+grep -E '^sonar\.(projectKey|qualitygate\.)' sonar-project.properties
+```
+
+Hatalı bir anahtarla yeniden deneyin. `grep` başka satırlarla eşleşip başarılı olabilir. Üç değeri de okuyun. Önceki dosyaya dönüp sorguyu yineleyin. `wait=false` satırı yeniden görünmeli. Dene gerçek tarama yapmaz, kapsam yüzdesi veya yayın onayı üretmez.
+
+```bash
+cp sonar.before sonar-project.properties
+grep -E '^sonar\.(projectKey|qualitygate\.)' sonar-project.properties
+```
+
 ## Analiz kapsamını belirleyin
 
 1. SonarQube projesinin anahtarını ve atanmış Quality Gate koşullarını kontrol edin. Örnekte proje anahtarı `orders-web`, kaynak dizini `src` ve test dizini `tests`.
@@ -31,7 +64,8 @@ module.exports = {
 }
 ```
 
-```bash
+```bash title="Gerçek CI · Jest ile rapor üretimi" frame="code"
+#!/usr/bin/env bash
 set -Eeuo pipefail
 pwd
 npm test -- --runInBand
@@ -45,7 +79,7 @@ grep -m 1 '^SF:' coverage/lcov.info
 
 Kurulu [SonarScanner for .NET](https://docs.sonarsource.com/sonarqube-server/analyzing-source-code/scanners/dotnet/using) ve [dotnet-coverage](https://docs.sonarsource.com/sonarqube-server/analyzing-source-code/test-coverage/dotnet-test-coverage) kullanın. Bu örnekte yalnız bu işe ayrılmış güvenilir runner, tarayıcının [SonarQube.Analysis.xml](https://github.com/SonarSource/sonar-scanner-msbuild/blob/master/docs/SonarQube.Analysis.xml) dosyasını geçici ve salt okunur olarak sağlıyor. İç HTTPS adresi ve proje kapsamlı kimlik bilgisi bu korumalı dosyada bulunuyor. Erişimi iş kullanıcısıyla sınırlayın, dosyayı repoya veya CI çıktılarına koymayın. İş bitiminde geçici ortamı kaldırın.
 
-```bash
+```bash title="Gerçek CI · .NET analizi" frame="code"
 #!/usr/bin/env bash
 set -Eeuo pipefail
 dotnet sonarscanner begin /k:shop-api \
@@ -61,7 +95,7 @@ dotnet sonarscanner end
 
 ## Yeni kod ve arka plan görevleri
 
-1. [Yeni kod](https://docs.sonarsource.com/sonarqube-server/user-guide/about-new-code) ölçümünü genel kapsamdan ayırın. Örneğin yeni kodda %80 kapsam ve sıfır yeni bulgu isteyen projede genel kapsam %91 olsa bile yeni kapsam %74 ise yayın bekler. [Küçük değişiklikler için varsayılan ayar](https://docs.sonarsource.com/sonarqube-server/quality-standards-administration/managing-quality-gates/introduction-to-quality-gates) kapsam koşulunu 20’den az kapsanabilir yeni satırda atlar. Laboratuvarda 26 satır var. Projenizde hangi koşulların gerçekten değerlendirildiğini sonuç ekranından doğrulayın.
+1. [Yeni kod](https://docs.sonarsource.com/sonarqube-server/user-guide/about-new-code) ölçümünü genel kapsamdan ayırın. Örneğin yeni kodda %80 kapsam ve sıfır yeni bulgu isteyen projede genel kapsam %91 olsa bile yeni kapsam %74 ise yayın bekler. [Küçük değişiklikler için varsayılan ayar](https://docs.sonarsource.com/sonarqube-server/quality-standards-administration/managing-quality-gates/introduction-to-quality-gates) kapsam koşulunu 20’den az kapsanabilir yeni satırda atlar. Bu sayısal örnekte 26 kapsanabilir yeni satır olduğunu varsayıyoruz. Projenizde hangi koşulların gerçekten değerlendirildiğini sonuç ekranından doğrulayın.
 2. Uyarıyı iş kuralıyla sınayın. Örneğin ağır veya hacimli paket kontrolünde aynı koşul iki kez yazılmışsa yalnız hacimli olan hafif paketi test edin. Önce testin hata verdiğini görün. Koşulu düzeltip testi ve analizi yeniden çalıştırın. Sırf sonucu düzeltmek için dosyayı kapsam dışına çıkarmayın.
 3. CLI zaman aşımında `grep '^ceTaskId=' .scannerwork/report-task.txt` ile görevi bulup [Background Tasks](https://docs.sonarsource.com/sonarqube-server/analyzing-source-code/background-tasks) ekranıyla eşleştirin. `PENDING` kuyrukta bekler. `FAILED` durumunda işleme hatasını inceleyin. `SUCCESS` sonrasında ayrıca Quality Gate sonucunu kontrol edin.
 4. CI iş süresini bekleme sınırıyla uyumlu tutun. GitHub Actions dağıtım işinde `needs: [tests, analysis]` kullanın. Yeniden çalıştırmada görev ID’si değişebilir. Commit ve proje aynı olmalı.
@@ -72,7 +106,8 @@ Tam `git rev-parse HEAD` çıktısını, proje anahtarını ve `ceTaskId` değer
 
 Temiz bir CI çalışma dizininde proje anahtarını ve bekleme ayarlarını kontrol edin. Testler geçtikten sonra tarayıcıyı çalıştırın.
 
-```bash
+```bash title="Gerçek CI · SonarScanner" frame="code"
+#!/usr/bin/env bash
 set -Eeuo pipefail
 test -n "$SONAR_HOST_URL"
 test -n "$SONAR_TOKEN"

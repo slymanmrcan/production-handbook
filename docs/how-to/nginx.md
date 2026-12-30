@@ -1,94 +1,77 @@
-# Nginx Kurulumu ve Optimizasyonu
+# Nginx kurulumu ve siteyi etkinleştirme
 
-Basit bir kurulumun ötesine geçerek, Nginx'i yüksek trafik ve güvenlik için hazırlayacağız.
+Nginx'in çalışıyor olması doğru sitenin yüklendiğini göstermez. Bu rehberde HTTP yönlendirmesini, HTTPS yanıtını ve değişikliği geri almayı ayrı ayrı sınayacaksınız.
 
-## 1. Kurulum (Eksiksiz)
+## 1. Kurulum
 
-Varsayılan repo bazen eski olabilir, ancak kararlılık (stability) için LTS sürümlerde Ubuntu reposunu tercih ediyoruz.
+Önce 80 ve 443 portlarını hangi sürecin kullandığına bakın. Başka bir giriş proxy’si varsa aynı portlar için ikinci bir servis başlatmayın. Gerçek sunucuda paket kurulumunun varsayılan siteyi başlatabileceğini hesaba katın. Erişimi doğrulama bitene kadar ağ katmanında sınırlandırın.
 
 ```bash
+sudo ss -lntp
 sudo apt update
 sudo apt install -y nginx
-sudo systemctl enable --now nginx
+sudo nginx -t && sudo systemctl enable --now nginx
+systemctl is-active nginx
 ```
 
-## 2. Production "Altın" Konfigürasyon
+**Dene** içinde Nginx zaten kurulu. `status.example.com` için DNS, sertifika ve site dosyası hazır. Site henüz etkin değil. Gerçekte [proxy yapılandırmasını](reverse-proxy.md) ve [TLS dosyalarını](tls.md) kendi alan adınıza göre hazırlayın.
 
-Varsayılan `nginx.conf` dosyası genellikle çok tutucudur. Aşağıdaki ayarlar performansı artırır ve sunucu kimliğini gizler.
+## 2. Siteyi devreye alın
 
-`/etc/nginx/nginx.conf` dosyasını yedekleyin ve aşağıdaki blokları ekleyin/düzenleyin:
+Ubuntu ve Debian paketlerinde ana yapılandırmanın `sites-enabled` dizinini yüklediğini kontrol edin. Dene yalnız bu örnek sitenin etkinleştirilmesini modeller.
 
-```nginx title="/etc/nginx/nginx.conf"
-user www-data;
-worker_processes auto; # CPU çekirdek sayısı kadar worker
-pid /run/nginx.pid;
-include /etc/nginx/modules-enabled/*.conf;
+```bash
+cat /etc/nginx/sites-available/status.conf
+grep server_name /etc/nginx/sites-available/status.conf
+curl -I http://status.example.com/healthz
+sudo ln -s /etc/nginx/sites-available/status.conf /etc/nginx/sites-enabled/status.conf
+sudo nginx -t
+curl -I http://status.example.com/healthz
+```
 
+İki sunucu bloğunun da beklenen adı kullandığını doğrulayın. Örnekte iki istek de `404` alır. [`nginx -t`](https://nginx.org/en/docs/switches.html) sözdizimini ve başvurulan dosyaların açılabildiğini denetler. Çalışan işçilere yeni yapılandırmayı yüklemez.
+
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+curl -I http://status.example.com/healthz
+curl -fsS https://status.example.com/healthz
+```
+
+Bu sanal sitede HTTP isteği `308` ve doğru `Location` başlığıyla yönlendirilir. HTTPS isteği `ok` döndürür. Gerçekte durum kodunu ve yanıt gövdesini uygulama sözleşmesiyle karşılaştırın.
+
+## 3. Ayarları ölçerek değiştirin
+
+Aşağıdakiler mevcut `nginx.conf` içindeki ilgili bağlamlara ait kesitlerdir. İkinci bir `events` veya `http` bloğu açmayın. İlk değerleri kaydedip her değişiklikte yükü, gecikmeyi ve hata oranını karşılaştırın.
+
+```nginx
+worker_processes auto;
 events {
-    worker_connections 2048; # Varsayılan 768'den yükseltin
-    multi_accept on;
+    worker_connections 2048;
 }
-
 http {
-    ##
-    # Temel Ayarlar
-    ##
+    server_tokens off;
     sendfile on;
-    tcp_nopush on;
-    tcp_nodelay on;
     keepalive_timeout 65;
-    types_hash_max_size 2048;
-    server_tokens off; # Nginx versiyonunu gizle (Güvenlik)
-
-    include /etc/nginx/mime.types;
-    default_type application/octet-stream;
-
-    ##
-    # Güvenlik Headerları (Global)
-    ##
-    add_header X-Frame-Options "SAMEORIGIN" always;
-    add_header X-XSS-Protection "1; mode=block" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header Referrer-Policy "no-referrer-when-downgrade" always;
-    add_header Content-Security-Policy "default-src 'self' http: https: data: blob: 'unsafe-inline'" always;
-
-    ##
-    # Gzip Sıkıştırma (Performans)
-    ##
     gzip on;
     gzip_vary on;
-    gzip_proxied any;
-    gzip_comp_level 6; # 1-9 arası, 6 ideal denge
-    gzip_types text/plain text/css application/json application/javascript text/xml application/xml application/xml+rss text/javascript;
-
-    ##
-    # Loglama
-    ##
-    access_log /var/log/nginx/access.log;
-    error_log /var/log/nginx/error.log;
-
-    include /etc/nginx/conf.d/*.conf;
-    include /etc/nginx/sites-enabled/*;
+    gzip_types text/css application/json application/javascript;
 }
 ```
 
-## 3. Konfigürasyon Doğrulama
+- `worker_connections` upstream bağlantılarını da kapsar. Açık dosya sınırlarını ve eşzamanlı bağlantıları birlikte ölçün.
+- [`server_tokens off`](https://nginx.org/en/docs/http/ngx_http_core_module.html#server_tokens) sürüm bilgisini sınırlar. Ürün adı yanıtta kalabilir.
+- [Başlık kalıtımını](https://nginx.org/en/docs/http/ngx_http_headers_module.html) alt bloklarda kontrol edin. Uygulamaya uygun CSP belirleyin. Tüm sitelere geniş izinli tek bir politika vermeyin.
+- Gerçek istemciden `curl -sSI -H 'Accept-Encoding: gzip' https://status.example.com/assets/app.css` ile sıkıştırılabilir bir varlığın yanıtını kontrol edin. Hassas yanıtları sıkıştırmadan önce riskleri değerlendirin.
 
-Her değişiklikten sonra mutlaka sözdizimi (syntax) kontrolü yapın:
+## 4. Geri dönüş
 
-```bash
-sudo nginx -t
-# Output: syntax is ok, test is successful
-```
-
-Hatasız ise yeniden başlatın:
+Yalnız bu denemede oluşturduğunuz bağlantıyı kaldırın. Gerçekte dosyanın bir sembolik bağlantı olduğunu ve başka bir site tarafından kullanılmadığını önceden doğrulayın.
 
 ```bash
-sudo systemctl reload nginx
+sudo rm /etc/nginx/sites-enabled/status.conf
+sudo nginx -t && sudo systemctl reload nginx
+curl -I http://status.example.com/healthz
+systemctl is-active nginx
 ```
 
-## Doğrulama Soruları
-
-- [ ] `server_tokens off;` ayarı yapıldı mı? (Curl -I ile versiyon görünmemeli)
-- [ ] Gzip aktif mi?
-- [ ] Worker process sayısı auto mu?
+Örnekte site eski `404` yanıtına döner ve Nginx çalışır. Ana yapılandırma da değiştiyse önce yedeği geri yükleyin. Denetim geçmeden yüklemeyin. [Nginx güvenlik reçetesindeki](../recipes/nginx.md) kontrolleri uygulayın.

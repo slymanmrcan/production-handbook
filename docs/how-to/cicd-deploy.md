@@ -1,21 +1,50 @@
-# Güvenli CI/CD Deploy Hattı (GitHub Actions → VPS)
+# GitHub Actions ile kısıtlı VPS dağıtımı
 
-Bu rehber, **GitHub Actions** üzerinden derlenen container imajlarını sertleştirilmiş bir Ubuntu/Debian VPS sunucusuna güvenli, tekrarlanabilir ve otomatik geri alınabilir (rollback) şekilde dağıtmak için üretim standardını tanımlar.
+Bu örnekte CI, yayımlanacak imajı hazırlar. Sunucuda yalnız belirlenmiş uygulamanın sürümü değiştirilebilir. Dağıtım hesabına Docker soketi veya genel yönetici yetkisi verilmez. Örnek tek sunucu ve geriye uyumlu şema içindir. Geri alınamayan veri değişikliklerini ayrı planlayın.
 
-Amaç, CI/CD hattına sunucuda `root` veya sınırsız `docker` yetkisi vermeden; **tam commit SHA ile pinlenmiş Action'lar**, **kısıtlı bir `deployer` SSH anahtarı**, **immutable image tag/digest** ve **healthcheck + otomatik rollback** ile sıfır-güven (least-privilege) deploy kurmaktır.
+## Dene ile dağıtım sırasını inceleyin
 
-## Ne Zaman Kullanılır
+Sanal depoda yalnızca bir hazırlık iş akışı var. Önce mevcut dosyayı yedekleyin.
 
-- Tek veya az sayıda VPS üzerinde Docker Compose ile çalışan production servislerini otomatik dağıtırken
-- Sunucuda manuel `git pull && docker compose up --build` pratiğinden çıkıp artifact tabanlı deploy'a geçerken
-- CI runner'ının sunucu üzerindeki etki alanını (blast radius) tek bir deploy script'i ile sınırlamak isterken
+```bash
+cat .github/workflows/staging.yml
+cp -n .github/workflows/staging.yml staging.before
+git diff --cached --name-only
+nano .github/workflows/staging.yml
+```
+
+`permissions: {}` ile `jobs:` arasına şu üst düzey bloğu ekleyin.
+
+```yaml
+concurrency:
+  group: staging-deploy
+  cancel-in-progress: false
+```
+
+```bash
+actionlint .github/workflows/staging.yml
+git add -- .github/workflows/staging.yml
+git diff --cached --name-only
+git show :.github/workflows/staging.yml | grep cancel-in-progress
+```
+
+Dene bu tek YAML dosyasını beklenen örnekle karşılaştırır. Gerçek `actionlint` politika seçiminizi doğrulamaz. Git indeksi son eklediğiniz sürümü saklar. Dosyayı geri yükledikten sonra indeksi tekrar okuyun.
+
+```bash
+cp staging.before .github/workflows/staging.yml
+git show :.github/workflows/staging.yml | grep cancel-in-progress
+git add -- .github/workflows/staging.yml
+git diff --cached --name-only
+```
+
+İlk sorguda satır hâlâ görünür, son listede dosya kalmaz. Dene SSH anahtarı oluşturmaz, canlı sunucuya bağlanmaz ve dağıtım yapmaz. Devamındaki adımlar yalnız yetkili gerçek test ortamı içindir.
 
 ## Mimari Akış
 
 ```mermaid
 flowchart LR
-    A["Git Push / Tag (main)"] --> B["GitHub Actions (ubuntu-24.04)\nGitleaks + Build + Trivy"]
-    B --> C["Container Registry (GHCR)\nImmutable Tag: sha-<commit>"]
+    A["Git push (main)"] --> B["GitHub Actions (ubuntu-24.04)\nGitleaks + Build + Trivy"]
+    B --> C["Container Registry (GHCR)\nSürüm etiketi sha-<commit>"]
     C --> D["Restricted SSH (ed25519)\nForced Command + known_hosts"]
     D --> E["VPS: /usr/local/sbin/deploy-app.sh\nTag Validate + Pull + Compose Up"]
     E --> F{"Healthcheck\n(127.0.0.1)"}
@@ -24,57 +53,62 @@ flowchart LR
 ```
 
 :::caution[Temel Güvenlik Kuralı]
-CI/CD hattına **asla** `root` SSH erişimi, sınırsız `NOPASSWD: ALL` sudo yetkisi veya serbest komut çalıştırabilen `docker` grubu üyeliği vermeyin. `deployer` kullanıcısı yalnızca root sahipliğindeki tek bir deploy script'ini çalıştırabilmelidir.
+Dağıtım hattına **asla** `root` SSH erişimi, sınırsız `NOPASSWD: ALL` sudo yetkisi veya serbest komut çalıştırabilen `docker` grubu üyeliği vermeyin. `deployer` kullanıcısı yalnızca root’a ait tek bir dağıtım betiğini çalıştırabilmelidir.
 :::
 
 ---
 
 ## 1. VPS Tarafı: Kısıtlı `deployer` Kullanıcısı ve SSH Anahtarı
 
-### 1.1. Ayrı Deploy Anahtarı Üretme (Lokal Makine)
+### 1.1. Ayrı dağıtım anahtarı oluşturun
 
-Kişisel admin SSH anahtarınızı CI'da kullanmayın. Yalnızca bu repo'nun deploy hattı için parolasız (otomasyon amaçlı) ayrı bir `ed25519` anahtar çifti üretin:
+Kişisel admin SSH anahtarınızı CI ortamında kullanmayın. Yalnızca bu deponun otomasyonu için parolasız bir `ed25519` anahtar çifti üretin.
 
-```bash
+```bash title="Yönetim bilgisayarı · Yeni ve boş bir anahtar yolu kullanın" frame="code"
 ssh-keygen -t ed25519 -a 64 -N "" -C "gha-deploy-myapp" -f ~/.ssh/id_ed25519_gha_myapp
 ```
 
-- **Private key (`id_ed25519_gha_myapp`):** GitHub repository → **Settings → Secrets and variables → Actions** altına `DEPLOY_SSH_KEY` olarak eklenir, ardından lokalden silinir (`shred -u ~/.ssh/id_ed25519_gha_myapp`).
+- Özel anahtarı yalnız korunan `production` ortamında `DEPLOY_SSH_KEY` olarak saklayın. Geçici çalışma kopyasını kurumunuzun anahtar yönetimi yöntemine göre kaldırın. Kişisel anahtar kullanmayın.
 - **Public key (`id_ed25519_gha_myapp.pub`):** Sunucudaki `deployer` kullanıcısının `authorized_keys` dosyasına **forced command** kısıtlamasıyla yazılır.
 
-### 1.2. `deployer` Kullanıcısını Oluşturma (VPS)
+### 1.2. Ayrı bir hizmet hesabı oluşturun
+
+Bu blok Dene içinde de sanal hesap ve grup üyeliğini gösterir. Anahtar ve yetki dosyaları yalnız gerçek ortamda hazırlanır.
 
 İnsan yönetici hesabını (örneğin `ops`) koruyun. Daha önce `deployer` adıyla bir yönetici oluşturulduysa o hesaba CI anahtarı eklemeyin. Ayrı bir servis hesabı seçip aşağıdaki tüm örneklerde aynı adı kullanın. `AllowUsers` tanımlıysa mevcut yönetici erişimini koruyarak yalnız onaylı servis hesabını ekleyin.
 
 ```bash
 sudo useradd --system --create-home --home-dir /home/deployer --shell /bin/bash deployer
+id -nG deployer
 sudo install -d -m 700 -o deployer -g deployer /home/deployer/.ssh
 ```
 
 ### 1.3. `authorized_keys` Forced Command Kısıtlaması
 
-`deployer` anahtarı sunucuya bağlandığında yalnızca `/usr/local/sbin/deploy-app.sh` tetiklenebilir; interaktif shell, port forwarding ve agent forwarding tamamen kapatılır:
+`deployer` anahtarı sunucuya bağlandığında yalnızca `/usr/local/sbin/deploy-app.sh` çalışabilmeli. Etkileşimli kabuğu, port ve aracı yönlendirmeyi devre dışı bırakın.
 
-```bash
-cat <<'EOF' | sudo tee /home/deployer/.ssh/authorized_keys > /dev/null
-command="sudo /usr/local/sbin/deploy-app.sh",restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... gha-deploy-myapp
-EOF
+Aşağıdaki satır `/home/deployer/.ssh/authorized_keys` dosyasının içeriğidir. Yer tutucuyu doğruladığınız açık anahtarla değiştirin. Anahtarı ancak kısıtlamalar ve betik denetlendikten sonra etkinleştirin. Mevcut anahtarları yanlışlıkla ezmeyin.
 
-sudo chown deployer:deployer /home/deployer/.ssh/authorized_keys
-sudo chmod 600 /home/deployer/.ssh/authorized_keys
+```text
+restrict,command="sudo -n /usr/local/sbin/deploy-app.sh" ssh-ed25519 PUBLIC_KEY_PLACEHOLDER gha-deploy-myapp
 ```
 
+Dosyayı `deployer:deployer` sahipliği ve `600` izniyle kurun. Bu hesapta başka anahtar veya bağımsız kabuk erişimi bırakmayın.
+
 :::note[`SSH_ORIGINAL_COMMAND` Kullanımı]
-`command="sudo /usr/local/sbin/deploy-app.sh"` tanımlandığında, istemcinin gönderdiği argüman (örneğin `sha-a1b2c3d`) doğrudan çalıştırılmaz; OpenSSH bunu `SSH_ORIGINAL_COMMAND` ortam değişkenine yazar. Script bu değişkeni sıkı regex ile doğrular ve güvenli değilse reddeder.
+`command="sudo -n /usr/local/sbin/deploy-app.sh"` tanımlandığında, istemcinin gönderdiği argüman (örneğin `sha-a1b2c3d`) doğrudan çalıştırılmaz. OpenSSH bunu `SSH_ORIGINAL_COMMAND` ortam değişkenine yazar. Betik bu değeri düzenli ifadeyle denetler ve güvenli değilse reddeder.
 :::
 
 ### 1.4. SSHD ve Sudoers Kısıtlamaları
 
 SSH daemon tarafında `deployer` için ek kural dosyası oluşturun ve yeniden yüklemeden önce mutlaka `sshd -t` ile test edin:
 
-```bash
-cat <<'EOF' | sudo tee /etc/ssh/sshd_config.d/99-deployer.conf > /dev/null
+```text title="sshd_config · Genel ayarlardan sonra"
 Match User deployer
+    AuthenticationMethods publickey
+    ForceCommand sudo -n /usr/local/sbin/deploy-app.sh
+    DisableForwarding yes
+    PermitUserRC no
     PasswordAuthentication no
     KbdInteractiveAuthentication no
     AllowTcpForwarding no
@@ -83,20 +117,23 @@ Match User deployer
     PermitTTY no
     PermitTunnel no
 Match all
-EOF
-
-sudo sshd -t && sudo systemctl reload ssh
 ```
 
-`deployer` kullanıcısının yalnızca root'a ait deploy script'ini çalıştırabilmesi için dar bir `sudoers` kuralı tanımlayın (`SSH_ORIGINAL_COMMAND` değişkenini koruyarak):
+[`Match` ve `ForceCommand`](https://man.openbsd.org/sshd_config.5) kapsamını kontrol edin. Önceki dahil etme sırasının etkisini üretime geçmeden hem yönetici hem CI hesabı için sınayın. Konsolu açık tutun. `sudo sshd -t` ve aşağıdaki etkin ayar kontrolleri başarılı olunca `sudo sshd -t && sudo systemctl reload ssh` çalıştırın. İkinci bir yönetici bağlantısını doğrulayın.
 
-```bash
-cat <<'EOF' | sudo tee /etc/sudoers.d/deployer > /dev/null
+`deployer` kullanıcısının yalnızca root’a ait dağıtım betiğini çalıştırabilmesi için `SSH_ORIGINAL_COMMAND` değişkenini koruyan bir `sudoers` kuralı tanımlayın.
+
+Dosyayı `sudo visudo -f /etc/sudoers.d/deployer` ile düzenleyin. Sahibi `root:root`, izinleri `0440` olmalıdır.
+
+```text title="/etc/sudoers.d/deployer"
 Defaults:deployer env_keep += "SSH_ORIGINAL_COMMAND"
 deployer ALL=(root) NOPASSWD: /usr/local/sbin/deploy-app.sh ""
-EOF
+```
 
-sudo chmod 440 /etc/sudoers.d/deployer
+```bash title="VPS · Etkin politika" frame="code"
+sudo sshd -t
+sudo sshd -T -C user=deployer,host=ci.internal,addr=10.0.0.8
+sudo sshd -T -C user=ops,host=admin.internal,addr=203.0.113.10
 sudo visudo -cf /etc/sudoers.d/deployer
 sudo visudo -c
 id -nG deployer
@@ -114,9 +151,13 @@ Sunucunuzda [WireGuard VPN](../security/wireguard.md) veya sabit IP'li self-host
 
 ---
 
-## 2. VPS Tarafı: Immutable Tag, Healthcheck ve Otomatik Rollback Script'i
+## 2. Sürüm seçimi, sağlık denetimi ve geri dönüş
 
-Uygulama dizini (`/opt/myapp`) içinde `compose.yaml` dosyanızın imajı değişken olarak aldığından emin olun (asla `:latest` değil):
+`/opt/myapp` ve üst dizinleri, Compose dosyası, ortam dosyaları ve betik root denetiminde olmalıdır. İmaj adını gerçek GHCR paketinizle eşleştirin. Konteyner içinde `wget` bulunduğunu ve uygulamanın `8080` portunu dinlediğini sınayın.
+
+:::caution[Sürüm etiketi değişmezlik sağlamaz]
+Etiket biçimi denetimi kimlik ve onay kanıtı değildir. Bu örnek için yalnız yetkili CI'ın yayımlayabildiği ve var olan etiketlerin üzerine yazılamadığı bir kayıt deposu gerekir. Bu güvence yoksa doğrudan etiketle dağıtımı durdurun. Onaylı sürümü [digest ile sabitleyin](https://docs.docker.com/reference/cli/docker/image/pull/). Tarama ve dağıtımda aynı imajı kullandığınızı doğrulayın.
+:::
 
 ```yaml
 # /opt/myapp/compose.yaml
@@ -138,11 +179,8 @@ services:
       timeout: 3s
       retries: 3
       start_period: 15s
-    deploy:
-      resources:
-        limits:
-          cpus: "1.0"
-          memory: 512M
+    cpus: "1.0"
+    mem_limit: 512m
     pids_limit: 100
     logging:
       driver: json-file
@@ -151,92 +189,81 @@ services:
         max-file: "3"
 ```
 
-Şimdi `root:root` sahipliğinde, `0750` izinli, idempotent ve otomatik rollback destekli deploy script'ini oluşturun:
+Betiği önce geçici bir yönetici dizininde inceleyin. `bash -n deploy-app.sh` ve `shellcheck deploy-app.sh` ile denetleyin. Güvenilir kopyayı `sudo install -o root -g root -m 0750 deploy-app.sh /usr/local/sbin/deploy-app.sh` ile kurun. İlk yayında geri dönüş kaydı yoktur. Bu durumu bakım planına dahil edin.
 
-> **Güncelleme** — Geçersiz istemci girdisi günlüğe yazılmaz. Betik yalnız argümansız çağrıyı kabul eder.
+> **Güncelleme** — Eşzamanlı dağıtımlar kilitle ayrıldı. Başlatma hatası ve başarısız sağlık kontrolü aynı geri dönüş yoluna girer. Önceki sürüm kaydı da doğrulanır. Ham uygulama günlükleri CI çıktısına aktarılmaz.
 
-```bash
-cat <<'EOF' | sudo tee /usr/local/sbin/deploy-app.sh > /dev/null
+```bash title="/usr/local/sbin/deploy-app.sh" frame="code"
 #!/usr/bin/env bash
 set -Eeuo pipefail
+umask 077
 
 APP_DIR="/opt/myapp"
-SERVICE_NAME="app"
 STATE_FILE="${APP_DIR}/.last-good-release"
+SERVICE_NAME="app"
 HEALTH_URL="http://127.0.0.1:8080/healthz"
-MAX_RETRIES=18
-RETRY_INTERVAL=5
+NEW_TAG="${SSH_ORIGINAL_COMMAND:-}"
+TAG_PATTERN='^(sha-[0-9a-f]{7,40}|v[0-9]+\.[0-9]+\.[0-9]+)$'
 
-RAW_TAG="${SSH_ORIGINAL_COMMAND:-}"
-
-# 1. Immutable tag doğrulama (yalnızca sha-<7..40 hex> veya vX.Y.Z kabul et, latest yasak)
-if (( $# != 0 )) || [[ ! "$RAW_TAG" =~ ^(sha-[0-9a-f]{7,40}|v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+if (( $# != 0 )) || [[ ! "$NEW_TAG" =~ $TAG_PATTERN ]]; then
   echo "HATA: Geçersiz veya yasaklı imaj etiketi" >&2
   exit 1
 fi
 
-NEW_TAG="$RAW_TAG"
+cd "$APP_DIR"
+exec 9>"$APP_DIR/.deploy.lock"
+flock -n 9 || { echo "Başka bir dağıtım sürüyor." >&2; exit 1; }
+
 PREV_TAG=""
 if [[ -f "$STATE_FILE" ]]; then
-  PREV_TAG="$(tr -d '[:space:]' < "$STATE_FILE")"
+  PREV_TAG="$(cat "$STATE_FILE")"
+  [[ "$PREV_TAG" =~ $TAG_PATTERN ]] || { echo "Sürüm kaydı geçersiz." >&2; exit 1; }
 fi
 
-cd "$APP_DIR"
-export IMAGE_TAG="$NEW_TAG"
-docker compose config --quiet
-
 wait_healthy() {
-  local i status
-  for ((i = 1; i <= MAX_RETRIES; i++)); do
-    status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
-      "$(docker compose ps -q "$SERVICE_NAME")" 2>/dev/null || echo "starting")"
-
-    if [[ "$status" == "healthy" ]] && curl -fsS --max-time 3 "$HEALTH_URL" > /dev/null; then
+  local i id status code
+  for ((i=0; i<18; i++)); do
+    id="$(docker compose ps -q "$SERVICE_NAME")" || return 1
+    if [[ -n "$id" ]] &&
+       status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$id")" &&
+       [[ "$status" == healthy ]] &&
+       code="$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' "$HEALTH_URL")" &&
+       [[ "$code" == 200 ]]; then
       return 0
     fi
-    sleep "$RETRY_INTERVAL"
+    sleep 5
   done
   return 1
 }
 
-echo "[DEPLOY] Hedef sürüm: ${NEW_TAG} (Önceki sağlam: ${PREV_TAG:-yok})"
-
-# 2. Yeni imajı çek ve servisi güncelle
-IMAGE_TAG="$NEW_TAG" docker compose pull "$SERVICE_NAME"
-IMAGE_TAG="$NEW_TAG" docker compose up -d --no-deps "$SERVICE_NAME"
-
-# 3. Sağlık kontrolü
-if wait_healthy; then
-  printf '%s\n' "$NEW_TAG" > "$STATE_FILE"
-  chmod 600 "$STATE_FILE"
-  echo "[OK] Deploy başarılı ve servis sağlıklı: ${NEW_TAG}"
+export IMAGE_TAG="$NEW_TAG"
+docker compose config --quiet
+docker compose pull "$SERVICE_NAME"
+if docker compose up -d --no-deps "$SERVICE_NAME" && wait_healthy; then
+  temp="$(mktemp "$APP_DIR/.release.XXXXXXXX")"
+  printf '%s\n' "$NEW_TAG" > "$temp"
+  mv -f "$temp" "$STATE_FILE"
+  echo "Sağlıklı sürüm kaydedildi."
   exit 0
 fi
 
-# 4. Otomatik Rollback
-echo "[WARN] Healthcheck başarısız oldu (${NEW_TAG}). Son loglar:" >&2
-docker compose logs --tail=40 "$SERVICE_NAME" >&2 || true
-
+echo "Yeni sürüm doğrulanamadı." >&2
 if [[ -n "$PREV_TAG" && "$PREV_TAG" != "$NEW_TAG" ]]; then
-  echo "[ROLLBACK] Önceki sağlam sürüme dönülüyor: ${PREV_TAG}" >&2
   export IMAGE_TAG="$PREV_TAG"
-  docker compose config --quiet
-  docker compose up -d --no-deps "$SERVICE_NAME"
-  if wait_healthy; then
-    echo "[ROLLBACK OK] Servis ${PREV_TAG} sürümüyle tekrar sağlıklı." >&2
+  if docker compose config --quiet &&
+     docker compose up -d --no-deps "$SERVICE_NAME" &&
+     wait_healthy; then
+    echo "Önceki sürüm yeniden sağlıklı." >&2
   else
-    echo "[CRITICAL] Rollback sonrası da servis sağlıklı değil! Acil müdahale gerekli." >&2
+    echo "KRİTİK: Geri dönüş doğrulanamadı." >&2
   fi
 else
-  echo "[CRITICAL] Geri dönülecek önceki sağlam sürüm kaydı bulunamadı." >&2
+  echo "KRİTİK: Farklı bir sağlam sürüm kaydı yok." >&2
 fi
-
 exit 1
-EOF
-
-sudo chown root:root /usr/local/sbin/deploy-app.sh
-sudo chmod 750 /usr/local/sbin/deploy-app.sh
 ```
+
+`config` veya `pull` hatasında servis değişmeden iş durur. `up` kısmen uygulandıysa eski imajla yeniden oluşturma denenir. Eski imajı yerelde saklayın. Sağlıklı sürüm kaydı yazılamazsa yayını durdurun ve çalışan sürümü elle karşılaştırın. Betik veritabanını veya değişmiş Compose dosyasını geri almaz.
 
 Özel (private) GHCR deposu kullanıyorsanız, sunucuda root için yalnızca `read:packages` yetkili bir Personal Access Token ile bir kez `docker login ghcr.io` yapın (`/root/.docker/config.json` izinleri `600` olmalıdır).
 
@@ -248,24 +275,26 @@ sudo chmod 750 /usr/local/sbin/deploy-app.sh
 Workflow dosyalarında `uses:` satırlarını **asla sürüm etiketiyle (`@v4`) değil, resmi release'ten doğrulanmış tam 40 karakterlik commit SHA ile** pinleyin. Runner olarak `ubuntu-latest` yerine sürümü sabit `ubuntu-24.04` kullanın.
 :::
 
-Resmi bir Action etiketinin tam commit SHA değerini şu komutla doğrulayabilirsiniz:
+Önce [GitHub’ın güvenli kullanım kılavuzunu](https://docs.github.com/en/actions/reference/security/secure-use) inceleyin. Her `<TAM_COMMIT_SHA>` alanını ilgili projenin doğrulanmış sürüm commit’iyle değiştirin. Etiket sorgusunu resmî kaynakla karşılaştırın. Açıklamalı etikette etiket nesnesiyle işaret edilen commit’i ayırt edin.
 
-```bash
-git ls-remote --tags https://github.com/actions/checkout.git v4.2.2
+```bash title="Yönetim bilgisayarı · Etiket doğrulama" frame="code"
+git ls-remote --tags https://github.com/actions/checkout.git 'refs/tags/v4.2.2' 'refs/tags/v4.2.2^{}'
 ```
 
 GitHub Actions değişkeni `GITLEAKS_LINUX_X64_SHA256` için [onaylı Gitleaks sürümünün](../security/secrets.md#gitleaks) Linux x64 arşiv özetini bağımsız doğrulayıp kaydedin. Sürüm ve özeti birlikte güncelleyin. [Checkout](https://github.com/actions/checkout) varsayılan olarak tek commit getirir. Tüm erişilebilir geçmiş için `fetch-depth: 0` kullanın. `git rev-parse --is-shallow-repository` çıktısı `false` olmalı. Sığ kopya, eksik araç veya tarama hatasında iş durmalı. Test PR’ında dağıtımın atlandığını doğrulayın.
 
 ### 3.1. Gerekli GitHub Secrets
 
-Repository (veya `production` Environment) altında yalnızca şu secret'ları tanımlayın:
+Dağıtım bilgilerini korumalı `production` ortamına ekleyin. Ortam erişimini onaylı dal ve gerekli incelemelerle sınırlayın.
 
 | Secret Adı | İçerik |
 | :--- | :--- |
 | `DEPLOY_HOST` | Sunucu IP veya DNS adı |
 | `DEPLOY_PORT` | Hardened SSH portu (örn. `2222`) |
 | `DEPLOY_SSH_KEY` | `deployer` için üretilen `ed25519` private key |
-| `DEPLOY_HOST_KEY` | Sunucunun `ssh-keyscan -p <PORT> -t ed25519 <HOST>` çıktısı (MITM önleme) |
+| `DEPLOY_HOST_KEY` | Sağlayıcı konsolundan bağımsız doğrulanmış, gerçek host ve portla eşleşen `known_hosts` satırı |
+
+[`ssh-keyscan`](https://man.openbsd.org/ssh-keyscan.1) tek başına sunucu kimliğini doğrulamaz. Parmak izini güvenilir konsoldaki `sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` ile karşılaştırın. Varsayılan dışındaki portlar için `[host]:port` biçimini kullanın.
 
 ### 3.2. `.github/workflows/deploy.yml`
 
@@ -310,9 +339,9 @@ jobs:
           tar -xzf "$tools/cli.tar.gz" -C "$tools" gitleaks
           "$tools/gitleaks" git --redact --log-opts="--all"
 
-      - name: Set immutable image tag
+      - name: Set commit-based image tag
         id: vars
-        run: echo "image_tag=sha-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+        run: echo "image_tag=sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GHCR
         uses: docker/login-action@<TAM_COMMIT_SHA> # v3.x
@@ -321,7 +350,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push immutable image
+      - name: Build and push versioned image
         uses: docker/build-push-action@<TAM_COMMIT_SHA> # v6.x
         with:
           context: .
@@ -334,7 +363,7 @@ jobs:
           image-ref: ghcr.io/${{ github.repository }}:${{ steps.vars.outputs.image_tag }}
           format: table
           exit-code: "1"
-          ignore-unfixed: true
+          ignore-unfixed: false
           severity: CRITICAL,HIGH
 
   deploy:
@@ -344,7 +373,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Deploy immutable tag over restricted SSH
+      - name: Deploy versioned image over restricted SSH
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
@@ -353,6 +382,7 @@ jobs:
           IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
         run: |
           set -Eeuo pipefail
+          umask 077
           install -d -m 700 ~/.ssh
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
@@ -377,41 +407,33 @@ Deploy aşamasında yarıda kesilen bir `docker compose up` veya rollback akış
 
 ---
 
-## Verification
+## Doğrulama
 
 [GitHub Actions eşzamanlılık grubu](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency) aynı production hedefini kullanan bütün ref’ler için ortak olmalı. `cancel-in-progress: false` ile çalışan yayını koruyun. Varsayılan kuyrukta yeni bir iş önceki bekleyen işi değiştirebilir. Her sürümün çalıştığını varsaymayın. İki pilot yayınla sıra ve sağlık kontrolünü doğrulayın.
 
 Kurulumu canlıya almadan önce her güvenlik ve kurtarma sınırını tek tek doğrulayın:
 
-```bash
-# 1. VPS üzerinde SSHD ve sudoers sözdizimi hatasız mı?
-sudo sshd -t && echo "OK: sshd config valid"
-sudo visudo -cf /etc/sudoers.d/deployer
+1. Yönetim konsolunda `sudo sshd -t`, `sudo visudo -c` ve `sudo stat -c '%U:%G %a %n' /usr/local/sbin/deploy-app.sh /home/deployer/.ssh/authorized_keys` çalıştırın. Dizinin ve üst dizinlerinin erişim izinlerini `namei -l /usr/local/sbin/deploy-app.sh` ile inceleyin.
+2. İzole hazırlık sunucusunda gerçek deneme anahtarı ve doğrulanmış host kaydıyla aşağıdaki üç denemeyi **ayrı ayrı** yapın. Son satır yalnız onaylanmış test imajının etiketini içeren `TEST_TAG` ile çalıştırılır. Başarılı çağrı test sunucusunu değiştirir.
 
-# 2. Script sahipliği ve izinleri doğru mu? (root:root ve 750)
-stat -c '%U:%G %a %n' /usr/local/sbin/deploy-app.sh /home/deployer/.ssh/authorized_keys
+```bash title="Yalnız hazırlık ortamı · Yönetim bilgisayarı" frame="code"
+target=deployer@staging.example.com
+opts=(-i "$HOME/.ssh/id_ed25519_gha_myapp" -p 2222 -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes)
+ssh "${opts[@]}" "$target" latest
+ssh "${opts[@]}" "$target" id
+ssh "${opts[@]}" "$target" "${TEST_TAG:?Onaylı test etiketi gerekli}"
+```
 
-# 3 ve 4 yalnızca izole staging ortamında, test anahtarıyla çalıştırılır.
-# 3. Yasaklı komut / latest tag reddediliyor mu? (Başarısız olmalı: exit != 0)
-ssh -i ~/.ssh/id_ed25519_gha_myapp -p 2222 \
-  -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
-  deployer@staging.example.com "latest"
+3. Sunucuda yönetici hesabından etkin sürümü ve dinleme adresini karşılaştırın. SSH komutuna erişim reddi ile betiğin geçersiz etiketi reddetmesini ayırt edin.
 
-ssh -i ~/.ssh/id_ed25519_gha_myapp -p 2222 \
-  -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
-  deployer@staging.example.com "id"
-
-# 4. Geçerli immutable tag ile deploy ve healthcheck kontrolü
-ssh -i ~/.ssh/id_ed25519_gha_myapp -p 2222 \
-  -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
-  deployer@staging.example.com "sha-a1b2c3d4e5f6"
-
-# 5. Sunucuda servis durumu, dinlenen adres (127.0.0.1) ve kayıtlı sağlam sürüm
+```bash title="Hazırlık sunucusu · Yönetici oturumu" frame="code"
+#!/usr/bin/env bash
+set -Eeuo pipefail
 cd /opt/myapp
-IMAGE_TAG="$(sudo cat .last-good-release)" docker compose ps
-ss -tulpn | grep 8080
-sudo cat /opt/myapp/.last-good-release
-curl -fsS http://127.0.0.1:8080/healthz
+tag="$(sudo cat .last-good-release)"
+sudo env IMAGE_TAG="$tag" docker compose ps
+sudo ss -lntp | grep 8080
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/healthz
 ```
 
 Beklenen sonuç:
@@ -419,7 +441,7 @@ Beklenen sonuç:
 - `sshd -t` ve `visudo -cf` hatasız geçer.
 - `latest` veya keyfi shell komutu gönderildiğinde `deploy-app.sh` isteği `HATA: Geçersiz veya yasaklı imaj etiketi` diyerek reddeder ve `exit 1` döner.
 - Geçerli `sha-...` etiketi ile servis güncellenir, `/healthz` `200 OK` verir ve `.last-good-release` güncellenir.
-- Sağlık kontrolünü bozan bir test imajı gönderildiğinde script otomatik olarak `.last-good-release` içindeki önceki sürüme döner ve pipeline'ı başarısız (`exit 1`) işaretler.
+- Sağlık kontrolünü bozan bir test imajı gönderildiğinde script otomatik olarak `.last-good-release` içindeki önceki sürüme dönmeyi dener. Önceki sürümün sağlık kontrolünü doğrulayın. CI sonucu geri dönüş başarılı olsa da başarısız (`exit 1`) kalır.
 
 ---
 

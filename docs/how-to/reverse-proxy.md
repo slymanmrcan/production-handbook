@@ -1,201 +1,100 @@
-# Reverse Proxy
+# Nginx reverse proxy ve 502 teşhisi
 
-Bu rehber, Nginx ile uygulama upstream'ini dış dünyaya güvenli ve kontrol edilebilir şekilde açmayı anlatır. Reverse proxy sadece trafik yönlendirme değil; header, timeout, websocket, body size ve site yaşam döngüsü yönetimidir.
+Proxy TLS bağlantısını sonlandırır ve isteği iç servise iletir. **Dene** içinde `portal.example.com` çalışıyor ancak proxy eski `3000` portuna gidiyor. Uygulama aynı makinede yalnız `127.0.0.1:3001` üzerinde dinliyor. Bu örnekte sertifika hazırdır.
 
-## 1. Neden Reverse Proxy?
+## 1. Hatanın yerini bulun
 
-- uygulama portunu public internete açmadan servis etmek
-- TLS termination yapmak
-- gerçek istemci IP bilgisini upstream'e taşımak
-- websocket / streaming trafiğini yönetmek
-- timeout ve body size limitlerini merkezi hale getirmek
+```bash
+curl -I https://portal.example.com/healthz
+echo $?
+sudo tail -n 50 /var/log/nginx/error.log
+sudo ss -lntp | grep portal
+curl -I http://127.0.0.1:3000/healthz
+curl -I http://127.0.0.1:3001/healthz
+```
 
-## 2. Ön Koşullar
+`curl -I` HTTP yanıtını alabildiğinde `502` için de çıkış kodu `0` olabilir. `-f` içeren komutla karşılaştırın. Örnekte günlükteki hedef bağlantıyı reddeder, onaylı uygulama portu ise `200` döndürür. Gerçekte uygulamanın `HEAD` desteğini doğrulayın, gerekirse `GET` kullanın.
 
-- Nginx kurulu ve çalışır durumda
-- Uygulama lokal portta ya da unix socket'te dinliyor
-- DNS kaydı sunucuya dönüyor
+## 2. Son çalışan yapılandırmayı koruyun
 
-Nginx kurulumu için:
+```bash
+sudo cp -n /etc/nginx/snippets/portal.conf /root/portal.conf.before
+sudo cat /root/portal.conf.before
+sudo nano /etc/nginx/snippets/portal.conf
+```
 
-- [Nginx](nginx.md)
-
-## 3. Upstream Header Standardı
-
-Upstream uygulamaya en az şu header'lar geçmelidir:
-
-- `Host`
-- `X-Real-IP`
-- `X-Forwarded-For`
-- `X-Forwarded-Proto`
-- gerekiyorsa `X-Request-Id`
-
-Bu header'lar olmadan uygulama log'larında gerçek istemciyi takip etmek zorlaşır.
-
-## 4. Websocket Desteği
-
-Websocket kullanan uygulamalar için `proxy_http_version 1.1`, `Upgrade` ve `Connection` header'ları gerekir. Yukarıdaki örnekte `Connection "upgrade"` kullanıldı; bu çoğu websocket senaryosunda yeterlidir.
-
-Birden fazla upstream için daha seçici davranmak isterseniz `map` tabanlı yaklaşımı Nginx `http` bloğunda kullanabilirsiniz. Site dosyasını basit tutmak istiyorsanız bu rehberdeki sabit değer yeterlidir.
-
-## 5. Site Konfigürasyonu
-
-`/etc/nginx/sites-available/app.conf`:
+Yedeğin güncel olduğunu doğrulayın. Dene içinde bu dosya yalnız `location = /healthz` bloğunda yüklenir. Hedefi düzeltip kaydedin.
 
 ```nginx
-server {
-    listen 80;
-    server_name example.com www.example.com;
+proxy_pass http://127.0.0.1:3001;
+```
 
-    client_max_body_size 20m;
+```bash
+sudo nginx -t
+curl -fsSI https://portal.example.com/healthz
+echo $?
+```
 
-    location / {
-        proxy_pass http://127.0.0.1:3000;
-        proxy_http_version 1.1;
+Sözdizimi doğru olsa bile istek henüz eski hedefe gider. Örnekte `502` ve `curl` çıkış kodu `22` beklenir.
 
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Request-Id $request_id;
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+curl -fsSI https://portal.example.com/healthz
+sudo tail -n 50 /var/log/nginx/error.log
+```
 
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
+Artık `200` beklenir. Eski hata kaydı silinmez. Gerçek günlükte yeni isteğin zamanını veya istek kimliğini karşılaştırın. Sanal oturumda noktalı virgülü kaldırıp aynı yüklemeyi deneyin. Denetim başarısız olmalı ve son çalışan hedef korunmalı. Dosyayı düzeltin.
 
-        proxy_connect_timeout 5s;
-        proxy_send_timeout 30s;
-        proxy_read_timeout 30s;
-        send_timeout 30s;
+## 3. Gerçek siteyi hazırlayın
 
-        proxy_buffering on;
-        proxy_buffer_size 16k;
-        proxy_buffers 8 16k;
-    }
+Aşağıdaki örnekte Nginx doğrudan istemciden trafik alır. `map` tanımını `http` bağlamına, `location` bloğunu TLS yapılandırması hazır olan sanal sunucuya ekleyin. [WebSocket](https://nginx.org/en/docs/http/websocket.html) yükseltmesi için başlıkları açıkça aktarın.
 
-    location /healthz {
-        proxy_pass http://127.0.0.1:3000/healthz;
-        access_log off;
-    }
+```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
 }
 ```
-
-Notlar:
-
-- `client_max_body_size`, upload yapan uygulamalarda önemlidir.
-- `proxy_read_timeout`, uzun süren request'lerde 504 sorunlarını azaltır.
-- `proxy_buffering` API ve HTML uygulamalarında genelde açıktır; streaming uygulamalarında ayrıca değerlendirilir.
-
-## 6. Site Enable Flow
-
-Nginx site'i devreye alma adımı:
-
-```bash
-sudo ln -s /etc/nginx/sites-available/app.conf /etc/nginx/sites-enabled/app.conf
-sudo nginx -t
-sudo systemctl reload nginx
-```
-
-Kapatma:
-
-```bash
-sudo rm /etc/nginx/sites-enabled/app.conf
-sudo nginx -t
-sudo systemctl reload nginx
-```
-
-## 7. Reload ve Restart Farkı
-
-- `reload`: config'i yeniden yükler, mevcut bağlantıları mümkün olduğunca kesmez
-- `restart`: Nginx prosesini tamamen yeniden başlatır
-
-Genelde önce `nginx -t`, sonra `reload` kullanın. `restart` sadece gerektiğinde kullanılmalıdır.
-
-## 8. 502, 504, 413 Gibi Hatalar
-
-### 502 Bad Gateway
-
-Genelde upstream çalışmıyordur veya yanlış porta gidiyordur.
-
-Kontrol:
-
-```bash
-ss -tulpn | grep 3000
-systemctl status app --no-pager
-tail -n 50 /var/log/nginx/error.log
-```
-
-Günlükte `127.0.0.1:3000` görülüyor ancak `sudo ss -lntp | grep portal` çıktısı `127.0.0.1:3001` gösteriyorsa dağıtımın onaylı portunu kontrol edin. Hedef gerçekten 3001 ise `curl -fsSI http://127.0.0.1:3001/healthz` ile yerel yanıtı sınayın. `proxy_pass` hedefini düzelttikten sonra `sudo nginx -t && sudo systemctl reload nginx` çalıştırın. `curl -fsSI https://portal.example.com/healthz` ile 200 ve hata günlüğünde yeni 502 olmadığını doğrulayın.
-
-### 504 Gateway Timeout
-
-Upstream yavaş ya da timeout düşük olabilir.
-
-Kontrol:
-
-```bash
-curl -I http://127.0.0.1:3000/healthz
-```
-
-### 413 Request Entity Too Large
-
-Upload limiti yetersizdir. `client_max_body_size` artırın.
-
-### 403 / Host Mismatch
-
-`server_name` yanlış olabilir veya uygulama farklı host bekliyordur.
-
-## 9. Unix Socket ile Çalıştırma
-
-Bazı uygulamalar port yerine unix socket kullanır:
 
 ```nginx
 location / {
-    proxy_pass http://unix:/run/app/app.sock;
+    proxy_pass http://127.0.0.1:3001;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Request-Id $request_id;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 30s;
+    proxy_send_timeout 30s;
+    client_max_body_size 5m;
 }
 ```
 
-Bu yöntem, aynı host üzerinde çalışan servislerde temiz bir model olabilir.
+İstemcinin gönderdiği yönlendirme başlıklarına güvenmeyin. Önde CDN veya yük dengeleyici varsa yalnız doğrulanmış proxy adreslerine güvenin ve kaynak IP ile HTTPS bilgisini uçtan uca sınayın. [Proxy de konteynerdeyse](../architecture/overview.md) loopback kendi konteynerini gösterir. Ortak ağdaki servis adını kullanın.
 
-## 10. Doğrulama
+[`proxy_pass`](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_pass) hedefine URI eklerseniz yolun eşleşen kısmı değişebilir. Gerçekte hem kök yolu hem de bir alt yolu sınayın. Unix soketi kullanıyorsanız `proxy_pass http://unix:/run/app/app.sock:;` biçimini ve Nginx işçi hesabının dizin geçişi ile soket izinlerini doğrulayın.
 
-Yalnız `/upload` için istisna onaylandıysa mevcut `location = /upload` içine `client_max_body_size 10m;` ekleyin. Proxy ve erişim kontrollerini koruyun. [Nginx sınırı](https://nginx.org/en/docs/http/ngx_http_core_module.html#client_max_body_size) tüm istek gövdesini kapsar. `sudo nginx -t && sudo systemctl reload nginx` sonrasında izole kabul ortamında ham gövdeyle 10.485.759, 10.485.760 ve 10.485.761 baytı sınayın. İlk ikisi kabul edilmeli, sonuncusu 413 dönmeli. Sunucu genelinde 5 MiB sınırı olan farklı bir yolda 6 MiB hâlâ reddedilmeli.
+## 4. Hata kodlarını ayırın
 
-```bash
-sudo nginx -t
-sudo systemctl reload nginx
-curl -I http://example.com
-curl -H 'Host: example.com' http://127.0.0.1/
-curl -I http://127.0.0.1/healthz
-```
+| Gözlem | Kontrol |
+| --- | --- |
+| `502` | Süreç, adres, port, protokol ve soket izinlerini inceleyin. |
+| `504` | Upstream gecikmesini ölçün. [`proxy_read_timeout`](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_read_timeout) ardışık okumalar arasındaki süredir. Akış ve WebSocket için boşta kalma süresini ayrıca sınayın. |
+| `413` | [`client_max_body_size`](https://nginx.org/en/docs/http/ngx_http_core_module.html#client_max_body_size) tüm istek gövdesini kapsar. Yalnız onaylı yükleme yolunda sınırın hemen altını, sınırı ve bir bayt üstünü sınayın. |
+| `403` veya yanlış site | `server_name`, TLS SNI, `Host` ve erişim kurallarını kontrol edin. `nginx -T` çıktısı hassas bilgi içerebilir. |
 
-Beklenen:
+## 5. Geri dönüş
 
-- `nginx -t` başarılı olmalı
-- `curl` uygulama cevabını döndürmeli
-- `healthz` endpoint'i 200 dönmeli
-
-Ek kontrol:
+Gerçekte son sağlıklı hedefi ve yedek içeriğini doğrulayıp gerektiğinde geri yükleyin. **Dene** yedeği başlangıçtaki hatalı `3000` hedefini içerir. Aşağıdaki alıştırma hatayı yeniden üretir.
 
 ```bash
-sudo nginx -T | sed -n '1,220p'
+sudo cp /root/portal.conf.before /etc/nginx/snippets/portal.conf
+sudo nginx -t && sudo systemctl reload nginx
+curl -I https://portal.example.com/healthz
 ```
 
-Bu komut aktif Nginx konfigürasyonunu tek parça görmenizi sağlar.
-
-## 11. Güvenlik Notları
-
-- Public internete uygulama portunu açmayın
-- `proxy_set_header Host` ve forward header'ları kaybetmeyin
-- Gereksiz `server_tokens` kapatılabilir
-- Dosya yükleme yapan app'lerde body size ve timeout'ları bilinçli seçin
-
-## 12. İlgili Rehberler
-
-- [TLS (Let's Encrypt)](tls.md)
-- [Nginx](nginx.md)
-- [TLS Yenileme Sorunu](../runbooks/tls-renewal.md)
+Sanal oturumu sağlıklı bırakmak için 2. adımdaki `3001` hedefini tekrar uygulayın. Gerçek yayında [site etkinleştirmeyi](nginx.md) ve [TLS doğrulamasını](tls.md) tamamlayın.

@@ -6,7 +6,7 @@ import { containerReport } from './ubuntu-reports.ts';
 import type { linuxFiles } from './ubuntu-files.ts';
 
 type Worker = { pids: number; published: boolean };
-type Container = { id: string; running: boolean; image: string; logs: string[]; options: Record<string,string>; worker?: Worker };
+type Container = { id: string; running: boolean; image: string; logs: string[]; pids?: number; options: Record<string,string>; worker?: Worker };
 type Action = () => string | Output;
 const daemon = '/etc/docker/daemon.json';
 const source = '/etc/apt/sources.list.d/docker.list';
@@ -79,6 +79,8 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
   // Only a newly created container takes a snapshot of the validated Compose settings.
   let worker = ['security/docker','security/resource-limits','ai-dev/app-contracts'].includes(guide) ?
     { pids: guide === 'security/docker' ? 200 : 100, published: false } : undefined;
+  const orders = guide === 'how-to/docker-compose';
+  let webPids = 100;
   const shop = guide === 'security/docker-gateway';
   const maintenance = guide === 'security/falco';
   const cowrie = guide === 'security/cowrie-analysis' || guide === 'security/tarpit';
@@ -93,6 +95,10 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
     ports:['127.0.0.1:2223:2222'],volumes:['./var:/app/var']}}}) :
     shop ? shopCompose() : worker ? workerCompose(worker) : maintenance ?
     stringify({services:{web:{...trainingService('orders-web:1.4'),container_name:'web-maint-1',ports:['127.0.0.1:4000:8080']}}}) :
+    orders ? stringify({name:'orders',services:{
+      web:{...trainingService('orders-web:1.4'),ports:['127.0.0.1:4000:8080'],depends_on:{db:{condition:'service_healthy'}}},
+      db:{...trainingService('orders-db:16','999:999'),volumes:['pgdata:/var/lib/postgresql/data']},
+    },volumes:{pgdata:{}}}) :
     'services:\n  ' + main + ':\n    image: orders-' + main + ':1.4\n' +
     '    ports: ["127.0.0.1:4000:8080"]\n    depends_on: [db]\n' +
     '  db:\n    image: postgres:16\n    volumes: [pgdata:/var/lib/postgresql/data]\nvolumes:\n  pgdata: {}\n';
@@ -113,7 +119,7 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
   const nameOf = (service: string) => cowrie ? 'cowrie-cowrie-1' : worker ? 'report-worker' : maintenance && service === 'web' ? 'web-maint-1' :
     (shop ? 'shop-' : 'orders-') + service + '-1';
   const imageOf = (service: string) => cowrie ? 'cowrie-lab:1.0' : shop ? shopImages[service as keyof typeof shopImages] :
-    worker ? workerImage : service === 'db' ? 'postgres:16' : 'orders-' + main + ':1.4';
+    worker ? workerImage : service === 'db' ? (orders ? 'orders-db:16' : 'postgres:16') : 'orders-' + main + ':1.4';
   function ports(service: string, c: Container) {
     if (shop) {
       const edge = service === 'proxy';
@@ -136,7 +142,8 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
     const image = imageOf(service);
     images.add(image);
     containers.set(service, { id: (nextId++).toString(16).padStart(12,'0'), running:true, image, logs:[log(service)],
-      options: worker || shop || maintenance || cowrie ? workerLogs : options, worker });
+      options: worker || shop || maintenance || cowrie || orders ? workerLogs : options, worker,
+      pids: orders ? (service === 'web' ? webPids : 100) : undefined });
   }
   function config() {
     try {
@@ -273,7 +280,7 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
         return 'Simülasyon ek compose.override.yaml ayarlarını desteklemiyor.';
       const read = fs.fileAction(raw, 'cat ' + project)!();
       if (typeof read !== 'string') return read.text;
-      if (!worker && files.get(project) === initial) return '';
+      if (!worker && !orders && files.get(project) === initial) return '';
       const doc = parseDocument(read);
       if (doc.errors.length || doc.warnings.length) return 'yaml: ' + (doc.errors[0] ?? doc.warnings[0]).message;
       const model = doc.toJS({ maxAliasCount: 0 });
@@ -287,6 +294,14 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
         if (!sameConfig(model, parseDocument(workerCompose(next)).toJS()))
           return 'Simülasyon · Yalnız pids_limit ve 9105 eşlemesini değiştir. Portu sadece 127.0.0.1 üzerinde yayımla.';
         worker = next;
+      } else if (orders) {
+        const pids = model.services.web?.pids_limit;
+        if (!Number.isSafeInteger(pids) || pids < 1 || pids > 1024)
+          return 'Simülasyon · web.pids_limit için 1–1024 arasında bir tam sayı seç.';
+        const expected = parseDocument(initial).toJS();
+        expected.services.web.pids_limit = pids;
+        if (!sameConfig(model,expected)) return 'Simülasyon · orders projesinde yalnız web.pids_limit değiştirilebilir.';
+        webPids = pids;
       } else if (!sameConfig(model, parseDocument(initial).toJS()))
         return 'Simülasyon yalnız ' + (shop ? 'shop' : cowrie ? 'cowrie' : 'orders') + ' projesinin örnek servislerini destekliyor.';
       return '';
@@ -299,11 +314,15 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
   function compose(cmd: string): Action | undefined {
     const args = cmd.slice('docker compose '.length);
     if (['config','config --quiet','config -q','config --services'].includes(args))
-      return () => args === 'config' ? (worker || shop || cowrie ? '' : 'name: orders\n') + files.get(project) :
+      return () => args === 'config' ? (worker || shop || cowrie || orders ? '' : 'name: orders\n') + files.get(project) :
         args.endsWith('--services') ? [...services].reverse().join('\n') : '';
     if (cowrie && ['exec -T cowrie id','port cowrie 2222'].includes(args)) return () => {
       if (!containers.get('cowrie')?.running) return fail('service "cowrie" is not running');
       return args.startsWith('exec') ? 'uid=1001(cowrie) gid=1001(cowrie)' : '127.0.0.1:2223';
+    };
+    if (services.includes('web') && args === 'port web 8080') return () => {
+      const web = containers.get('web');
+      return web?.running ? ports('web',web).address : fail('service "web" is not running');
     };
     if (shop && args === 'port postgres 5432') return () => containers.get('postgres')?.running ?
       fail('no public port 5432/tcp published for shop-postgres-1') : fail('service "postgres" is not running');
@@ -348,7 +367,8 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
         if (op === 'pull') { images.add(imageOf(s)); lines.push(' ✔ ' + s + ' Pulled'); continue; }
         const c = containers.get(s);
         let state = 'Started';
-        if (!c || op.includes('--force-recreate') || (op.startsWith('up') && !sameConfig(c.worker,worker))) {
+        const changed = !sameConfig(c?.worker,worker) || (orders && s === 'web' && c?.pids !== webPids);
+        if (!c || op.includes('--force-recreate') || (op.startsWith('up') && changed)) {
           create(s);
           if (c) state = 'Recreated';
         } else if (op === 'stop') { c.running = false; state = 'Stopped'; }
@@ -411,6 +431,7 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
     const valid = (format: string) => format.startsWith('{{') && format.endsWith('}}') &&
       format.slice(2,-2).split('}} {{').every(key =>
         /^(?:json \.HostConfig\.(?:LogConfig|PortBindings)|\.State\.(?:Running|Status))$/.test(key) ||
+        (orders && key === '.HostConfig.PidsLimit') ||
         (worker && /^(?:\.Config\.User|\.HostConfig\.(?:NetworkMode|Privileged|ReadonlyRootfs|NanoCpus|Memory|PidsLimit)|json \.HostConfig\.(?:CapDrop|SecurityOpt))$/.test(key)));
     if (variable && !(variable === 'PORT_FMT' ? shop : worker)) return;
     if (template && !variable && !valid(template.slice(1,-1))) return;
@@ -420,7 +441,7 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
       const [s,c] = pair;
       const state = { Status:c.running ? 'running' : 'exited', Running:c.running };
       const config = { Image:c.image, ...(c.worker && { User:'1001:1001' }) };
-      const host = { LogConfig:{Type:'json-file', Config:c.options}, PortBindings:ports(s,c).bindings,
+      const host = { ...(orders && {PidsLimit:c.pids ?? null}), LogConfig:{Type:'json-file', Config:c.options}, PortBindings:ports(s,c).bindings,
         ...(c.worker && { NetworkMode:network, Privileged:false, ReadonlyRootfs:true, CapDrop:['ALL'],
           SecurityOpt:['no-new-privileges:true'], NanoCpus:500000000, Memory:536870912, PidsLimit:c.worker.pids }) };
       if (limits) {

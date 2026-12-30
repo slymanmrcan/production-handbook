@@ -1,244 +1,81 @@
-# TLS (Let's Encrypt)
+# TLS sertifikası ve yenileme provası
 
-Bu rehber, Nginx arkasındaki Linux sunucuda Let's Encrypt sertifikası kurmayı, yenilemeyi ve doğrulamayı anlatır. TLS sadece sertifika almak değildir; DNS, firewall, Nginx ve renewal döngüsünün birlikte çalışması gerekir.
+Üç ayrı durumu doğrulayın. Sertifika diskte geçerli mi? İstemciye doğru sertifika mı sunuluyor? Otomatik yenileme gerçekten çalışabilecek mi?
 
-## 1. Ön Koşullar
+## 1. Gerçek kurulum öncesi
 
-- DNS kaydı sunucunun public IP'sine dönmeli
-- 80 ve 443 portları erişilebilir olmalı
-- Nginx çalışıyor olmalı
-- `server_name` doğru olmalı
+Alan adının `A` ve varsa `AAAA` kayıtlarının doğru giriş noktasını gösterdiğini doğrulayın. [HTTP-01](https://letsencrypt.org/docs/challenge-types/) doğrulaması dışarıdan 80 portuna ulaşır. Wildcard sertifika için DNS-01 gerekir. DNS değişikliği yetkisini yalnız gerekli kayıtlarla sınırlandırın.
 
-Reverse proxy kurulumu için:
-
-- [Reverse Proxy](reverse-proxy.md)
-
-## 2. Kurulum
-
-Ubuntu/Debian üzerinde Nginx plugin ile kurulum:
-
-```bash
-sudo apt update
-sudo apt install -y certbot python3-certbot-nginx
-```
-
-Sertifika alma:
-
-```bash
-sudo certbot --nginx --redirect -d example.com -d www.example.com
-```
-
-`--redirect` HTTP'den HTTPS'ye kalıcı yönlendirme ekler. Eğer yönlendirmeyi manuel yönetmek istiyorsanız bu flag'i kullanmayın.
-
-Wildcard gerekiyorsa farklı yol gerekir:
-
-- HTTP challenge wildcard vermez
-- DNS challenge gerekir
-
-## 3. Sertifika Dosyaları
-
-Certbot sonrası tipik yollar:
-
-- `/etc/letsencrypt/live/example.com/fullchain.pem`
-- `/etc/letsencrypt/live/example.com/privkey.pem`
-
-Nginx config bu dosyaları kullanmalıdır.
-
-## 4. Nginx ile TLS Akışı
-
-Certbot Nginx konfigürasyonunu otomatik günceller. Hedef akış şu olmalıdır:
-
-1. DNS doğru IP'ye dönsün
-2. Nginx 80 portunda cevap versin
-3. Certbot sertifikayı alsın
-4. 80 trafiği 443'e yönlensin
-5. 443 üzerinden uygulama çalışsın
-
-## 5. Otomatik Yenileme
-
-Certbot genelde timer ile gelir:
-
-```bash
-systemctl status certbot.timer
-systemctl list-timers | grep certbot
-```
-
-Renewal test:
-
-```bash
-sudo certbot renew --dry-run
-```
-
-Gerçek sertifikaları elle yenilemek yerine dry-run başarısını düzenli kontrol edin.
-
-## 6. Doğrulama
-
-Sertifikanın geçerlilik tarihlerini kontrol edin:
-
-```bash
-sudo certbot certificates
-sudo openssl x509 -in /etc/letsencrypt/live/example.com/fullchain.pem -noout -dates
-```
-
-HTTP'den HTTPS yönlendirmesini doğrulayın:
-
-```bash
-curl -I http://example.com
-curl -I https://example.com
-```
-
-Beklenen:
-
-- HTTP 301/308 ile HTTPS'ye gitmeli
-- HTTPS 200 veya uygulama beklenen yanıtı dönmeli
-
-Ek TLS kontrolü:
-
-```bash
-openssl s_client -connect example.com:443 -servername example.com </dev/null
-```
-
-## 7. Sık Görülen Hatalar
-
-### DNS yanlış IP'ye gidiyor
-
-`certbot` HTTP challenge aşamasında başarısız olur. Önce DNS kaydını düzeltin.
-
-### Port 80 kapalı
-
-Firewall, cloud security group veya Nginx dinleme ayarı kontrol edilir.
-
-### `server_name` yanlış
-
-Nginx konfigürasyonundaki domain adı ile sertifika alma sırasında kullanılan domain aynı olmalı.
-
-### Nginx config bozuk
-
-Certbot yeni config yazarken Nginx testten geçemezse işlem başarısız olur.
-
-Kontrol:
+Bu rehber APT ile kurulu Certbot içindir. Snap veya başka bir ACME istemcisi varsa ikinci bir kurulum eklemeyin. Dağıtımınıza uygun [Certbot kılavuzunu](https://certbot.eff.org/instructions) izleyin. Önce Nginx dosyalarını yedekleyin ve `server_name` değerini kontrol edin.
 
 ```bash
 sudo nginx -t
-sudo tail -n 50 /var/log/letsencrypt/letsencrypt.log
 ```
 
-### Rate limit
+Gerçek sunucuda APT yöntemini seçtiyseniz `sudo apt update` ve `sudo apt install certbot python3-certbot-nginx` ile kurun. İzinli alan adlarını ve DNS'i doğruladıktan sonra `sudo certbot --nginx --redirect -d example.com -d www.example.com` komutunu kendi adlarınızla çalıştırın. Yalnız yönettiğiniz adları ekleyin. Eklenti Nginx'i değiştirebilir. Yeni dosyaları karşılaştırın, sözdizimini ve yönlendirmeyi tekrar sınayın.
 
-Sık deneme yapmayın. Özellikle aynı hatalı domain ile tekrar tekrar sertifika denemek rate limit tetikleyebilir.
+## 2. Yenileme önkoşullarını doğrulayın
 
-## 8. Runbook Bağlantısı
-
-Sertifika yenileme sorunlarında detaylı müdahale için:
-
-- [TLS Yenileme Sorunu](../runbooks/tls-renewal.md)
-
-Bu iki belge birlikte kullanılmalı:
-
-- bu sayfa kurulum ve normal işletim içindir
-- runbook hata anındaki müdahale içindir
-
-## 9. Operasyon Notları
-
-- Sertifika süresini sadece dashboard ile değil timer ile de takip edin
-- Proaktif alarmınız varsa 30 gün kala uyarı üretin
-- Tek host üzerinde birden fazla domain varsa SAN kaydı olarak yönetin
-- wildcard gerekiyorsa DNS challenge planlayın
-
-## 10. Verify Matrix
-
-Web sunucusu TLS sonlandırıyorsa aynı SNI adıyla disk ve dış istemci sonuçlarını karşılaştırın. Eski sertifika da henüz geçerliyse HTTPS 200 tek başına yeterli olmaz.
+**Dene** içinde APT paketi, `docs.example.com` sertifikası, DNS araçları ve HTTP-01 deneme dosyası hazırdır. Certbot zamanlayıcısı kapalı başlar. Alan adı, seri numarası, zaman ve DNS kayıtları örnektir.
 
 ```bash
-# Sunucuda
-sudo openssl x509 -in /etc/letsencrypt/live/portal.example.com/fullchain.pem -noout -serial -enddate
-# Bağımsız istemcide
-openssl s_client -connect portal.example.com:443 -servername portal.example.com </dev/null 2>/dev/null |
-  openssl x509 -noout -serial -enddate
-curl -fsSI https://portal.example.com
+sudo certbot certificates
+systemctl status certbot.timer
+systemctl list-timers certbot.timer
+sudo certbot renew --cert-name docs.example.com --dry-run
 ```
 
-Fark varsa doğru sanal sunucudaki `fullchain.pem` ve `privkey.pem` yollarını ve yenileme kancasını inceleyin. Yol düzeltmesi sonrası `sudo nginx -t && sudo systemctl reload nginx` ile etkinleştirip karşılaştırmayı tekrarlayın.
+Sanal oturum, önce CAA ve HTTP erişimini denetlemenizi ister. Bu sıralama alıştırmanın güvenlik kontrolüdür. Gerçek Certbot önceki terminal komutlarınızı denetlemez.
 
-| Kontrol | Komut | Beklenen Sonuç |
-| :------ | :---- | :------------- |
-| Certbot kurulu mu | `certbot --version` | Versiyon dönmeli |
-| Timer aktif mi | `systemctl status certbot.timer` | `active (waiting)` olmalı |
-| Dry-run geçiyor mu | `sudo certbot renew --dry-run` | Hata vermemeli |
-| Sertifika mevcut mu | `sudo certbot certificates` | Domain listelenmeli |
-| HTTPS çalışıyor mu | `curl -I https://example.com` | 200/301 beklenen yanıt dönmeli |
-| Nginx config temiz mi | `sudo nginx -t` | `syntax is ok` ve `test is successful` olmalı |
-| Tarihler doğru mu | `sudo openssl x509 -in /etc/letsencrypt/live/example.com/fullchain.pem -noout -dates` | `notAfter` gelecekte olmalı |
-| CAA kaydı tanımlı mı | `dig +short CAA example.com` | `0 issue "letsencrypt.org"` (ve varsa `iodef`) görünmeli |
-| TLS sertleştirme testi | `docker run --rm drwetter/testssl.sh:3.2 --severity HIGH --quiet https://example.com` | TLS 1.0/1.1 kapalı, HIGH/CRITICAL zafiyet sıfır olmalı |
-
-## 11. Kurulumdan Sonra Ne Yapılır?
-
-1. Timer'ı bırakın.
-2. 30 gün kala alarm ekleyin.
-3. `certbot renew --dry-run` çıktısını periyodik kontrol edin.
-4. Yenileme bozulursa [runbook](../runbooks/tls-renewal.md) ile müdahale edin.
-
----
-
-## 12. CAA DNS Kaydı (Yetkisiz Sertifika Engelleme) { #caa-dns }
-
-CAA (Certification Authority Authorization) DNS kaydı, alan adınız için **yalnızca izin verdiğiniz Sertifika Otoritelerinin (CA)** TLS sertifikası düzenleyebilmesini sağlar. Yetkisiz veya ele geçirilmiş başka bir CA üzerinden alan adınız adına sertifika çıkarılmasını önler.
-
-### Örnek DNS Kayıtları (Let's Encrypt)
-
-DNS sağlayıcınızda kök alan adı için aşağıdaki kayıtları tanımlayın:
-
-```text
-example.com.  IN  CAA  0 issue "letsencrypt.org"
-example.com.  IN  CAA  0 issuewild "letsencrypt.org"
-example.com.  IN  CAA  0 iodef "mailto:security@example.com"
-```
-
-- **`issue`:** Standart (wildcard olmayan) sertifika basabilecek CA.
-- **`issuewild`:** Wildcard (`*.example.com`) sertifika basabilecek CA. Wildcard kullanmıyorsanız `0 issuewild ";"` yazarak tamamen kapatabilirsiniz.
-- **`iodef`:** Yetkisiz sertifika talebi olduğunda raporun iletileceği adres.
-
-:::caution[Ek CA / CDN Kullananlar İçin]
-Önünüzde Cloudflare (Universal SSL) veya AWS Certificate Manager varsa, onların kullandığı CA alan adlarını (`pki.goog`, `digicert.com`, `amazon.com` vb.) `issue` olarak eklemeden CAA yayınlamayın; aksi halde otomatik sertifika yenilemesi başarısız olur.
-:::
-
-### Doğrulama
+### CAA kayıtları { #caa-dns }
 
 ```bash
-dig +short CAA example.com
+dig +short CAA docs.example.com
+curl -fsS http://docs.example.com/.well-known/acme-challenge/probe
 ```
 
-Beklenen sonuç: Tanımladığınız `0 issue "letsencrypt.org"` ve `iodef` kayıtları dönmelidir.
+[CAA](https://letsencrypt.org/docs/caa/) kaydındaki `issue` yetkili sertifika otoritelerini belirtir. Wildcard için `issuewild` varsa o geçerlidir, yoksa `issue` değerlendirilir. Tek bir ad için boş yanıt, üst alanlarda kısıtlama olmadığını kanıtlamaz. CDN veya başka bir otorite kullanıyorsanız gerekli izinleri önceden doğrulayın.
 
----
+Deneme dosyası gerçek sunucuda kendiliğinden oluşmaz. Kontrol ettiğiniz zararsız bir içerik hazırlayıp dış istemciden doğru yanıtı doğrulayın ve ardından kaldırın. Tüm giriş noktalarını sınayın.
 
-## 13. TLS Konfigürasyon Denetimi (`testssl.sh`) { #testssl }
-
-`curl -I` yalnızca bağlantının açıldığını gösterir; protokol güvenliğini ölçmez. `testssl.sh`, canlı HTTPS ucunuzdaki TLS protokollerini (`TLS 1.0/1.1` kapalı mı?), cipher suite'leri, sertifika zincirini, HSTS başlığını ve bilinen TLS zafiyetlerini (Heartbleed, POODLE, ROBOT vb.) doğrudan terminalden denetler.
-
-### Çalıştırma (Pinlenmiş İmaj veya APT)
-
-`curl | sh` ve `:latest` kullanmayın. Host'a kurmadan pinlenmiş resmi imajla çalıştırın:
+## 3. Prova yapın ve zamanlayıcıyı açın
 
 ```bash
-# Yalnızca MEDIUM ve üzeri bulguları özetle
-docker run --rm drwetter/testssl.sh:3.2 --severity MEDIUM --quiet https://example.com
-
-# Tam protokol + cipher + zafiyet raporu (JSON çıktısı isteğe bağlı)
-docker run --rm drwetter/testssl.sh:3.2 --protocols --server-defaults --vulnerable https://example.com
+sudo certbot renew --cert-name docs.example.com --dry-run
+sudo systemctl enable --now certbot.timer
+systemctl status certbot.timer
+systemctl list-timers certbot.timer
+sudo certbot certificates
 ```
 
-Alternatif olarak Ubuntu/Debian resmi paket deposundan kurabilirsiniz:
+[`--dry-run`](https://manpages.debian.org/bookworm/certbot/certbot.1.en.html) test ortamında yenilemeyi dener, yeni üretim sertifikasını diske kaydetmez. Örnekte seri numarası aynı kalmalı ve zamanlayıcı `active (waiting)` olmalı. Üretimde deneme sırasında eklentiler geçici değişiklikler yapabilir. Dene CA'ya bağlanmaz ve gerçek sertifika üretmez.
 
-```bash
-sudo apt-get update
-sudo apt-get install -y testssl.sh
-testssl --severity MEDIUM --quiet https://example.com
+İlk kurulumunuzu ve zamanlayıcının yönetildiği yeri belirlemeden zamanlama değiştirmeyin. Bir sonraki çalışmadan sonra `sudo journalctl -u certbot.service -n 50 --no-pager` ve `sudo tail -n 50 /var/log/letsencrypt/letsencrypt.log` ile sonucu inceleyin. Zamanlayıcının açık olması yenilemenin başarıyla tamamlandığını kanıtlamaz.
+
+## 4. Diskteki ve sunulan sertifikayı karşılaştırın
+
+Yalnız gerçek ortamda çalıştırın. `certbot certificates` içindeki gerçek yolu kullanın. `fullchain.pem` yaprak sertifikayı ve ara sertifikaları içerir. `privkey.pem` özel anahtardır, içeriğini yazdırmayın.
+
+```bash title="Gerçek ortam · TLS zinciri ve alan adı" frame="code"
+#!/usr/bin/env bash
+set -Eeuo pipefail
+host=docs.example.com
+sudo openssl x509 -in /etc/letsencrypt/live/docs.example.com/fullchain.pem -noout -issuer -serial -dates
+openssl s_client -connect "$host:443" -servername "$host" -verify_hostname "$host" -verify_return_error </dev/null |
+  openssl x509 -noout -issuer -serial -dates
+curl -fsSI "https://$host/"
 ```
 
-### Sonuç Nasıl Okunur ve Doğrulanır
+[OpenSSL doğrulama hatalarını](https://docs.openssl.org/3.0/man1/openssl-s_client/) göz ardı etmeyin. Doğrudan bu Nginx TLS sonlandırıyorsa veren kuruluş ve seri numarasını karşılaştırın. CDN veya yük dengeleyici TLS sonlandırıyorsa uç sertifikası farklı olabilir. Her katmanı kendi beklenen sertifikasıyla doğrulayın.
 
-- **Protokoller:** `SSLv2`, `SSLv3`, `TLS 1.0`, `TLS 1.1` **not offered** (kapalı); yalnızca `TLS 1.2` ve `TLS 1.3` **offered** olmalıdır.
-- **Sertifika Zinciri & HSTS:** `Chain of trust` `Ok`, `Strict Transport Security` aktif görünmelidir.
-- **Zafiyetler (`CRITICAL` / `HIGH`):** Herhangi bir bulgu varsa [Nginx Recipe](../recipes/nginx.md) üzerinden `ssl_protocols` / `ssl_ciphers` ayarlarını düzeltin, `sudo nginx -t` ile doğrulayıp reload ettikten sonra `testssl.sh` komutunu tekrar çalıştırın.
+### Protokol denetimi { #testssl }
+
+Yetkili test ortamında onaylı `testssl.sh` sürümünüzün desteklediği seçenekleri `testssl.sh --help` ile kontrol edin. Örneğin `testssl.sh --protocols https://docs.example.com` çıktısını TLS politikanızla karşılaştırın. Protokol, sertifika zinciri, HSTS ve tarayıcı uyumu ayrı kontrollerdir. [Nginx reçetesini](../recipes/nginx.md) inceleyin.
+
+## 5. Hata ve geri dönüş
+
+- DNS, CAA, 80 portu, yanlış sanal sunucu veya erişilemeyen challenge dosyası varsa önce nedeni giderin. Tekrarlanan üretim istekleriyle hız sınırını tüketmeyin.
+- Hatalı Nginx değişikliğinde önceki geçerli sertifika ve yapılandırma yollarını geri yükleyin. `sudo nginx -t && sudo systemctl reload nginx` sonrasında dışarıdan tekrar doğrulayın.
+- Yalnız **Dene** içinde zamanlayıcının başlangıç durumuna dönüşünü sınamak için `sudo systemctl disable --now certbot.timer` ve `systemctl is-active certbot.timer` kullanın. Üretimde çalışan yenileme yolunu kapatmayın.
+
+[Yenileme hatası](../runbooks/tls-renewal.md) ve [süresi dolmuş sertifika](../runbooks/cert-expired.md) için ilgili müdahale adımlarına geçin.

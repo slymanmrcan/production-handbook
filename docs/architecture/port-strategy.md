@@ -1,81 +1,55 @@
-# Port Strategy and Isolation
+# Port dağılımı ve yalıtım
 
-This policy keeps port usage predictable, avoids accidental exposure, and makes firewall rules easier to reason about.
+Bir portu ayırırken servis adını, sahibi olan ekibi, protokolü, dinleme adresini ve erişmesi gereken istemcileri kaydedin. Aynı sunucuda aynı adres ve protokol için çakışan eşleme tanımlamayın. Port numarasını değiştirmek erişimi kısıtlamaz.
 
-## Policy
+## Önerilen aralıklar
 
-1. Public internet traffic should use only the edge ports: usually `80` and `443`.
-2. App services should bind to `127.0.0.1` or a private interface unless they are intentionally public.
-3. Databases and caches should not listen on public interfaces.
-4. Host ports should be intentionally assigned, not chosen ad hoc.
-5. Port numbers are operational identifiers, not security boundaries.
+| Aralık | Amaç | Örnek |
+| --- | --- | --- |
+| `3000–3999` | Arayüz | Yönetim paneli |
+| `4000–4999` | Uygulama | HTTP API |
+| `5000–5999` | Veri servisleri | PostgreSQL |
+| `6000–6999` | İç araçlar | Tanılama |
+| `8000–8999` | Operasyon | İzleme ve ölçüm |
 
-## Recommended Ranges
+Bunlar kurum içi planlama aralıklarıdır. Kullandığınız uygulamanın standart portu farklı olabilir. İnternete yalnızca giriş proxy’sinin `80/443` portlarını açın. SSH yönetim erişimini izinli kaynaklarla sınırlandırın.
 
-| Range | Purpose | Notes |
-| :-- | :-- | :-- |
-| `3000-3999` | Frontend / UI | Next.js, React admin panels, preview services |
-| `4000-4999` | API / app services | Backend APIs, workers with HTTP listeners |
-| `5000-5999` | Data services | Internal database or auxiliary services |
-| `6000-6999` | Internal tools | Admin endpoints, diagnostics, private dashboards |
-| `8000-8999` | Ops services | Monitoring, exporters, temporary admin interfaces |
+## Sunucu ve konteyner portları
 
-Keep the ranges consistent inside one environment. Do not reuse the same port for unrelated services on the same host.
-
-## Host vs Container Port
-
-Use distinct host and container ports when a container must be reachable through the host network stack.
+Proxy aynı Docker ağında çalışıyorsa uygulamaya servis adıyla ve konteyner portuyla ulaşır. Bu durumda host portu yayımlamanız gerekmez. Sunucuda çalışan Nginx için ise aşağıdaki örnekte istek `127.0.0.1:4000` üzerinden konteynerin `8080` portuna gider.
 
 ```yaml
 ports:
-  - "127.0.0.1:54321:5432"
+  - "127.0.0.1:4000:8080"
 ```
 
-This means:
+[Docker port yayımlama belgesine](https://docs.docker.com/engine/network/port-publishing/) göre 28.0.0 öncesi sürümlerde aynı yerel ağdaki makineler loopback’e yayımlanan portlara erişebilir. Bu düzen için güncel ve en az 28.0.0 olan bir Engine kullanın. UFW durumunu tek başına kanıt saymayın.
 
-- the host listens on `54321`
-- the container still runs on `5432`
-- the service is not reachable from the public network unless the firewall allows it
+## Eşlemeyi doğrulayın
 
-For private services, prefer `expose` or private networking over public port publishing.
-
-## Exposure Rules
-
-- Public: edge proxy only.
-- Private: app, database, cache, admin tools.
-- Temporary: debugging ports only during controlled incidents or staging tests.
-
-If a service must be reachable from the internet, add an explicit reason in the deployment notes and pair it with firewall rules.
-
-## Anti-Patterns
-
-1. Publishing a database directly on `5432`.
-2. Binding every service to `0.0.0.0` by default.
-3. Using high random ports without a naming policy.
-4. Assuming a different port number makes a service safe.
-5. Leaving temporary debug listeners open after the incident.
-
-## Example Allocation
-
-| Service | Binding | Host Port | Comment |
-| :-- | :-- | :-- | :-- |
-| Edge proxy | `0.0.0.0` | `80/443` | Only public entry point |
-| App API | `127.0.0.1` | `4000` | Reached through proxy |
-| Admin panel | `127.0.0.1` | `3001` | Private UI |
-| PostgreSQL | `127.0.0.1` | `54321` -> container `5432` | Private database access |
-| Redis | `127.0.0.1` | `63790` -> container `6379` | Private cache access |
-
-## Verification
+**Dene** içinde `orders` örneği çalışıyor. Sürüm ve adresler örnektir. Önce işletim sistemi ve Docker tarafını karşılaştırın.
 
 ```bash
-ss -lntup
-ufw status verbose
+docker version --format '{{.Server.Version}}'
+sudo ss -lntup
+sudo ufw status verbose
 ip route
+docker compose ps
+docker compose port web 8080
+docker inspect -f '{{json .HostConfig.PortBindings}}' orders-db-1
+curl -fsS http://127.0.0.1:4000/healthz
 ```
 
-What to check:
+`web` için `127.0.0.1:4000`, veritabanı için boş eşleme beklenir. Gerçek sistemde Docker paket yönlendirmesi ayrı bir dinleyici olmadan da çalışabilir. Dışarıdaki yetkili bir istemciden iç portların erişilemediğini ayrıca doğrulayın.
 
-- only expected ports are listening
-- public exposure matches the deployment intent
-- loopback-only services are not bound to external interfaces
-- firewall rules match the documented port map
+## Çakışmayı ve geri dönüşü deneyin
+
+Yalnız sanal oturumda aynı sabit host portunu üç kopyaya vermeyi deneyin.
+
+```bash
+docker compose up -d --scale web=3
+docker compose ps
+docker compose port web 8080
+```
+
+Dene çakışmayı algıladığında değişikliği uygulamaz. Gerçekte kısmen oluşturulmuş konteynerleri kontrol edin. Tek kopyaya ve önceki doğrulanmış eşlemeye dönün. Yatay ölçekleme gerekiyorsa [özel ağ ve giriş proxy’si](overview.md) kullanın. Geçici hata ayıklama izinlerini kaldırıp dış erişimi yeniden denetleyin.

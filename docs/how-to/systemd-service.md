@@ -1,250 +1,131 @@
-# Systemd Servis Tanimi
+# systemd ile uygulama servisi yönetme
 
-Bu rehber, Linux host üzerinde çalışan uygulamayı `systemd` ile yönetilebilir ve izlenebilir hale getirmeyi anlatır. Servis dosyası sadece "çalıştırma komutu" değildir; restart, logs, hardening ve lifecycle burada tanımlanır.
+Bir dosyayı kaydetmek, systemd'nin o dosyayı okuması, servisin açılışta etkin olması ve sürecin şu an çalışması farklı durumlardır. Önce her biri için ayrı bir kanıt toplayın.
 
-## 1. Systemd Bir Serviste Neleri Çözer?
+## 1. Başlangıç durumunu okuyun
 
-- servis boot sırasında otomatik başlar
-- beklenmedik şekilde kapanırsa yeniden ayağa kalkar
-- log'lar `journalctl` ile takip edilir
-- bağımlılıklar ve çalışma sırası kontrol altına alınır
-- servis hardening seçenekleriyle host saldırı yüzeyi azaltılır
+**Dene** içinde `app` adlı kısıtlı uygulama hesabı ve çalıştırılabilir `/opt/app/start.sh` hazırdır. Bu hesap dağıtım yetkisine sahip değildir. `app.service` kayıtlıdır ancak açılışta etkin değildir ve çalışmıyordur.
 
-## 2. Birim Dosyası Anatomisi
+```bash
+id app
+sudo -u app test -x /opt/app/start.sh
+cat /etc/systemd/system/app.service
+systemctl is-enabled app
+systemctl is-active app
+systemctl show -p MainPID -p Restart -p NRestarts app
+```
 
-Temel bölümler:
+İlk durumda `disabled`, `inactive`, `MainPID=0` ve `Restart=no` beklenir. Gerçekte `systemctl cat app` ile ek ayar dosyalarını da kontrol edin. Dene yalnız aşağıdaki ana birimin başlangıç ve hedef hâlini tanır.
 
-- `[Unit]`: açıklama, bağımlılıklar, start sırası
-- `[Service]`: nasıl çalışacağı, hangi kullanıcıyla çalışacağı, restart politikası
-- `[Install]`: hangi target altında enable edileceği
+## 2. Birim dosyasını hazırlayın
 
-Örnek servis:
+```bash
+sudo cp -n /etc/systemd/system/app.service /root/app.service.before
+sudo cat /root/app.service.before
+sudo nano /etc/systemd/system/app.service
+```
 
-`/etc/systemd/system/app.service`:
+Yedeğin güncel olduğundan emin olun. [Servis ayarları](https://manpages.debian.org/bookworm/systemd/systemd.service.5.en.html) içinde `Restart=no` satırını değiştirip bekleme süresi ile ayrıcalık kısıtını ekleyin.
 
 ```ini
 [Unit]
 Description=App Service
-After=network-online.target
-Wants=network-online.target
 
 [Service]
-Type=simple
-User=deployer
-Group=deployer
-WorkingDirectory=/opt/app
-EnvironmentFile=-/etc/default/app
-ExecStartPre=/usr/bin/test -x /opt/app/start.sh
+User=app
+Group=app
 ExecStart=/opt/app/start.sh
 Restart=on-failure
-RestartSec=5
-TimeoutStopSec=30
-KillSignal=SIGTERM
+RestartSec=5s
 NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=full
-ProtectHome=true
-ReadWritePaths=/opt/app /var/log/app
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-## 3. Alanların Anlamı
+- `ExecStart` çalıştırılacak programı seçer. Betik çalıştırılabilir olmalı ve geçerli bir yorumlayıcı belirtmelidir. Program ön planda çalışmalı.
+- `Restart=on-failure` hata sonrası yeniden başlatmayı, `RestartSec` beklemeyi belirler. Yönetici tarafından durdurulan servisi bu kural tekrar başlatmaz. Gerçek serviste başlatma sıklığı sınırlarını da inceleyin.
+- `NoNewPrivileges=true` programın çalıştırdığı süreçlerin yeni ayrıcalık kazanmasını engeller. Uygulamanın kendi kullanıcı yetkilerini ayrıca sınırlandırın.
+- `WantedBy` etkinleştirme bağlantısının hedefini tanımlar.
 
-### `[Unit]`
-
-- `After=network-online.target`: servis ağ hazır olduktan sonra başlar.
-- `Wants=network-online.target`: ağ hedefini istemesi için ek sinyal.
-
-### `[Service]`
-
-- `Type=simple`: çoğu web uygulaması için yeterli.
-- `User` / `Group`: root ile çalışmayı önler.
-- `WorkingDirectory`: relative path kullanan uygulamalar için önemlidir.
-- `EnvironmentFile`: secret veya runtime config için temiz bir giriş noktasıdır.
-- `ExecStartPre`: servis başlamadan önce kontrol veya hazırlık adımı.
-- `Restart=on-failure`: sadece hata durumunda yeniden başlatır.
-- `TimeoutStopSec`: düzgün shutdown için süre verir.
-- `NoNewPrivileges`, `ProtectSystem`, `ProtectHome`, `PrivateTmp`: temel hardening sağlar.
-
-### `[Install]`
-
-- `WantedBy=multi-user.target`: servis normal server boot akışında enable edilebilir.
-
-## 4. Restart Politikası
-
-Servis türüne göre restart davranışı farklı olmalıdır:
-
-- `Restart=on-failure`: genel web servisleri için en güvenli başlangıç
-- `Restart=always`: sürekli daemon veya kendi kendine kapanması istenmeyen servisler için
-- `Restart=no`: kısa ömürlü job'lar için
-
-Önerilen başlangıç:
-
-```ini
-Restart=on-failure
-RestartSec=5
-StartLimitIntervalSec=60
-StartLimitBurst=5
-```
-
-Bu ayar yanlış binary veya sürekli crash eden servislerin sonsuz döngüye girmesini azaltır.
-
-## 5. Log ve Çalıştırma Akışı
-
-Servis logları journal'a düşer:
+## 3. Dosyayı denetleyin ve yükleyin
 
 ```bash
-journalctl -u app -f
+systemd-analyze verify /etc/systemd/system/app.service
+systemctl show -p MainPID -p Restart -p NRestarts app
+sudo systemctl daemon-reload
+systemctl show -p MainPID -p Restart -p NRestarts app
 ```
 
-İlk kurulum sonrası bakılacaklar:
+Denetimden sonra eski politika, [`daemon-reload`](https://manpages.debian.org/bookworm/systemd/systemctl.1.en.html) sonrasında `Restart=on-failure` görünür. Süreç hâlâ başlamamıştır. Dene son kaydı doğrulamadan yüklemeyi durdurur. Gerçek systemd bu alıştırma sırasını zorunlu kılmaz.
+
+## 4. Açılış ve anlık çalışma
 
 ```bash
+sudo systemctl enable app
+systemctl is-enabled app
+systemctl is-active app
+sudo systemctl start app
 systemctl status app --no-pager
 systemctl show -p MainPID -p Restart -p NRestarts app
-journalctl -u app -n 50 --no-pager
+sudo ss -lntp | grep 8080
+curl -fsS http://127.0.0.1:8080/healthz
+sudo journalctl -u app -n 20 --no-pager
 ```
 
-İşletme sırasında log seviyesini uygulama tarafında da kontrollü tutun. Systemd sadece taşıyıcıdır; gerçek uygulama log formatı ayrı standarda sahip olmalıdır.
+`enable` sonrasında servis açılışa eklenir. `start` sonrasında süreç, dinleyici ve sağlık yanıtı görülmelidir. İki işlem için `sudo systemctl enable --now app` kullanılabilir. PID ve günlük zamanı örnektir. `NRestarts` otomatik yeniden başlatma sayacıdır.
 
-## 6. Reload, Restart ve Daemon-Reexec
+### Hangi değişiklik hangi işlemi ister?
 
-### `daemon-reload`
-
-Unit dosyası değiştiğinde systemd'ye yeniden okutmanız gerekir:
-
-```bash
-sudo systemctl daemon-reload
-```
-
-### `reload`
-
-Uygulama config'i değişti ama proses kapanmadan yeniden yüklenebiliyorsa `reload` kullanın.
-
-### `restart`
-
-Binary değiştiyse, environment değiştiyse veya uygulama reload desteklemiyorsa `restart` kullanın.
-
-Güvenli işletim akışı:
+| Değişiklik | İşlem |
+| --- | --- |
+| Birim dosyası veya ek ayar | Dosyayı denetleyip `daemon-reload` yapın. Çalışan sürecin yeni kullanıcı veya ortamla başlaması gerekiyorsa bakımda yeniden başlatın. |
+| Uygulamanın kendi ayarı | Uygulama destekliyorsa `reload` kullanın. Örnek birim `ExecReload` veya başka bir yükleme yöntemi tanımlamaz. |
+| Uygulama ikili dosyası | Sürüm ve geri dönüşü doğruladıktan sonra `restart` uygulayın. |
+| systemd yöneticisi | `daemon-reexec` yöneticiyi yeniden çalıştırır. Olağan birim düzenlemesinde gerekmez. |
 
 ```bash
 sudo systemctl reload app
+systemctl is-active app
 sudo systemctl restart app
-sudo systemctl reload-or-restart app
+curl -fsS http://127.0.0.1:8080/healthz
 ```
 
-`reload-or-restart`, uygulama reload destekliyorsa onu kullanır; değilse restart eder.
+Örnekte ilk komut başarısız olmalı. Gerçekte yeniden başlatma kesinti yaratabilir. Trafiği boşaltmadan veya planlı bakım penceresi olmadan denemeyin.
 
-## 7. Enable ve Disable
+## 5. Gerçek servisi sıkılaştırın
 
-Servisi boot'ta açmak:
-
-```bash
-sudo systemctl enable --now app
-```
-
-Boot'tan kaldırmak:
-
-```bash
-sudo systemctl disable --now app
-```
-
-Üretimde servis dosyası hazır olmadan `enable` etmeyin. Önce `systemd-analyze verify` çalıştırın.
-
-## 8. Hardening Drop-In
-
-Unit dosyasını kirletmek istemiyorsanız drop-in kullanın:
-
-```bash
-sudo systemctl edit app
-```
-
-Örnek override:
+`sudo systemctl edit app` ile oluşturulan ek dosyada yalnız gerekli yolları yazılabilir bırakın. Aşağıdaki kesiti uygulamanızın yazma gereksinimleriyle karşılaştırın. Gerçek ortamda `systemd-analyze verify app.service` ve `systemctl cat app` ile birleşik tanımı inceleyin.
 
 ```ini
 [Service]
-NoNewPrivileges=true
 PrivateTmp=true
-ProtectSystem=full
+ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/opt/app /var/log/app
-```
-
-Bu yöntem güncelleme sırasında vendor unit'i korur.
-
-## 9. Uygulama Çalıştırma Örnekleri
-
-Başlatma scripti yerine doğrudan binary de çalıştırabilirsiniz:
-
-```ini
-ExecStart=/usr/local/bin/myapp --config /etc/app/app.yml
-```
-
-Environment file ile:
-
-```ini
+StateDirectory=app
 EnvironmentFile=/etc/default/app
-ExecStart=/usr/local/bin/myapp --port ${APP_PORT}
 ```
 
-`EnvironmentFile` içeriği:
+`/etc/default/app` için hassas olmayan örnek değerler aşağıdadır. Dosya zorunlu tanımlandıysa yokluğunda servis başlayamaz. Gizli bilgileri ayrı korumalı dosyalardan okuyun.
 
-```bash
+```ini
 APP_PORT=8080
 APP_LOG_LEVEL=info
 ```
 
-## 10. Troubleshooting
+`203/EXEC` veya `Permission denied` hatasında `namei -l /opt/app/start.sh` ile üst dizinleri ve yorumlayıcı yolunu kontrol edin. [Dosya izinlerini](file-permissions.md) servis hesabıyla doğrulayın. Geçerli bir sözdizimi çalışma izinlerini kanıtlamaz.
 
-### Servis başlamıyor
+## 6. Geri dönüş
 
-```bash
-systemctl status app --no-pager
-journalctl -u app -b --no-pager
-systemd-analyze verify /etc/systemd/system/app.service
-```
-
-### Port başka bir proses tarafından kullanılıyor
+Aşağıdaki adımlar yalnız başlangıçta devre dışı olan sanal örneği geri alır. Gerçekte servisin önceki etkinlik ve çalışma durumunu kaydedin. Yalnız bu değişiklikte eklediğiniz dosyaları geri alın.
 
 ```bash
-ss -tulpn | grep 8080
+sudo systemctl disable --now app
+sudo cp /root/app.service.before /etc/systemd/system/app.service
+systemd-analyze verify /etc/systemd/system/app.service && sudo systemctl daemon-reload
+systemctl is-enabled app
+systemctl is-active app
+systemctl show -p MainPID -p Restart -p NRestarts app
 ```
 
-### Servis sürekli yeniden başlıyor
-
-```bash
-systemctl show -p NRestarts -p Restart app
-journalctl -u app -n 100 --no-pager
-```
-
-### Reload işlemiyor
-
-Uygulama reload sinyali desteklemiyor olabilir. O durumda `restart` kullanın veya `ExecReload` tanımlayın.
-
-## 11. Verify Matrix
-
-`203/EXEC` ve `Permission denied` birlikte görülüyorsa `systemctl show app -p User -p Group -p ExecStart` ile çalıştırma kimliğini bulun. `namei -l /opt/app/start.sh` ile üst dizinleri kontrol edin. Onaylı `root:app` betiğinde `0750` modu, `app` grubuna okuma ve çalıştırma sağlar. Dosya modu değiştiğinde birim tanımı aynı kalır. Başlatma onayından sonra `sudo systemctl start app && systemctl is-active app` çalıştırın ve hazır olma yanıtını sınayın.
-
-| Kontrol | Komut | Beklenen Sonuç |
-| :------ | :---- | :------------- |
-| Unit syntax doğru mu | `systemd-analyze verify /etc/systemd/system/app.service` | Hata dönmemeli |
-| Daemon okundu mu | `sudo systemctl daemon-reload` | Hata dönmemeli |
-| Enable edildi mi | `systemctl is-enabled app` | `enabled` dönmeli |
-| Servis çalışıyor mu | `systemctl status app --no-pager` | `active (running)` olmalı |
-| Loglar görünür mü | `journalctl -u app -n 20 --no-pager` | Uygulama logları görünmeli |
-| Restart politikası | `systemctl show -p Restart -p RestartSec app` | Beklenen değerler görünmeli |
-| PID yaşıyor mu | `systemctl show -p MainPID app` | MainPID sıfır olmamalı |
-
-## 12. Pratik Kural
-
-Servis dosyası deploy edildiğinde şu sıra uygulanmalı:
-
-1. `systemd-analyze verify`
-2. `systemctl daemon-reload`
-3. `systemctl enable --now app`
-4. `systemctl status app`
-5. `journalctl -u app`
-
-Bu sıra atlanırsa hatayı unit dosyasından mı uygulamadan mı kaynaklandığını ayırmak zorlaşır.
+Başlangıçtaki `disabled`, `inactive` ve `Restart=no` değerlerini yeniden kontrol edin. Daha kapsamlı birim için [systemd şablonuna](../file-templates/systemd.md) bakın.

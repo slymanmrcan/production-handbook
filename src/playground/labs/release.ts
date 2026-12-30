@@ -2,15 +2,31 @@ import { fail, goal, guard, type Lab } from './common.ts';
 
 export function siteLab(): Lab {
   const file = '/etc/nginx/sites-available/status.conf';
+  const approved = `server {
+    listen 80;
+    server_name status.example.com;
+    return 308 https://status.example.com$request_uri;
+}
+server {
+    listen 443 ssl;
+    server_name status.example.com;
+    ssl_certificate /etc/letsencrypt/live/status.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/status.example.com/privkey.pem;
+    location = /healthz { return 200 "ok"; }
+}
+`;
+  const files = new Map([[file,approved]]);
+  const valid = () => files.get(file) === approved;
   const directoryLink = 'sudo ln -s ' + file + ' /etc/nginx/sites-enabled/';
   const link = directoryLink + 'status.conf';
   const http = 'curl -I http://status.example.com/healthz';
   const https = 'curl -fsS https://status.example.com/healthz';
-  let inspected = false, linked = false, tested = false, live = false, redirect = false, ready = false;
+  let inspected = false, linked = false, live = false, redirect = false, ready = false;
+  let tested: boolean | undefined;
   return {
     title: 'Hazır Nginx sitesini yayına al',
     intro: 'DNS ve sertifika hazır. status.example.com için onaylı site dosyasını denetle, etkinleştir ve kesintisiz yükle. HTTP yönlendirmesini ve HTTPS yanıtını ayrı ayrı doğrula.',
-    files: new Map(),
+    files,
     help: `grep server_name ${file}
 ${link}
 sudo nginx -t
@@ -20,30 +36,39 @@ ${https}`,
     goals: () => [
       goal('Alan adı', inspected, 'grep server_name ' + file),
       goal('Bağlantı', linked, link),
-      goal('Denetle', tested, 'Bağlantıyı oluşturduktan sonra sudo nginx -t çalıştır.'),
+      goal('Denetle', tested === true, 'Bağlantıyı oluşturduktan sonra sudo nginx -t çalıştır.'),
       goal('Yükle', live, 'sudo systemctl reload nginx'),
       goal('Yönlendirme', redirect, http),
       goal('HTTPS', ready, https),
     ],
     run(cmd) {
       if (cmd === 'grep server_name ' + file || cmd === 'sudo grep server_name ' + file) {
-        inspected = true;
-        return '    server_name status.example.com;\n    server_name status.example.com;';
+        const config = files.get(file);
+        inspected = valid();
+        if (config === undefined) return fail('grep: ' + file + ': No such file or directory',2);
+        return config.split('\n').filter(line => line.includes('server_name')).join('\n') || fail('grep · Eşleşme yok (çıkış kodu 1).');
       }
       if (cmd === link || cmd === directoryLink) {
-        if (!inspected) return guard('Etkinleştirmeden önce iki server_name satırını da kontrol et.');
+        if (!inspected || !valid()) return guard('Etkinleştirmeden önce iki server_name satırını da kontrol et.');
         if (linked) return fail('ln: failed to create symbolic link: File exists');
         linked = true;
-        tested = false;
+        tested = undefined;
+        return '';
+      }
+      if (cmd === 'sudo rm /etc/nginx/sites-enabled/status.conf') {
+        if (!linked) return fail('rm: status.conf: No such file or directory');
+        linked = false;
+        tested = undefined;
         return '';
       }
       if (cmd === 'sudo nginx -t') {
+        if (linked && !valid()) return guard('Yalnız onaylı status.conf dosyası destekleniyor. Dosyayı geri yükle.');
         tested = linked;
         return 'nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\nnginx: configuration file /etc/nginx/nginx.conf test is successful';
       }
       if (/^sudo systemctl reload nginx(\.service)?$/.test(cmd)) {
-        if (!tested) return guard('Siteyi etkinleştirdikten sonra sudo nginx -t çalıştır.');
-        live = true;
+        if (tested !== linked || (linked && !valid())) return guard('Önce son değişikliği sudo nginx -t ile sınayın.');
+        live = linked;
         redirect = ready = false;
         return '';
       }
@@ -53,7 +78,7 @@ ${https}`,
       }
       if (cmd === https) {
         ready = live;
-        return live ? 'ok' : fail('curl: (60) SSL: no alternative certificate subject name matches target host name');
+        return live ? 'ok' : fail('curl: (60) SSL: no alternative certificate subject name matches target host name',60);
       }
     },
   };
@@ -85,7 +110,7 @@ systemctl list-timers certbot.timer`,
     run(cmd) {
       if (cmd === 'systemctl status certbot.timer' || cmd === 'systemctl is-active certbot.timer') {
         const short = cmd.includes('is-active');
-        if (!active) return fail(short ? 'inactive' : 'Loaded: loaded (disabled)\nActive: inactive (dead)');
+        if (!active) return fail(short ? 'inactive' : 'Loaded: loaded (disabled)\nActive: inactive (dead)',3);
         return short ? 'active' : 'Loaded: loaded (enabled)\nActive: active (waiting)';
       }
       if (cmd === 'sudo certbot certificates')
@@ -101,6 +126,10 @@ systemctl list-timers certbot.timer`,
         return 'Congratulations, all simulated renewals succeeded.';
       }
       if (cmd.startsWith('sudo certbot renew')) return guard('Bu oturumda yalnız --dry-run ile prova yap.');
+      if (cmd === 'sudo systemctl disable --now certbot.timer') {
+        active = scheduled = false;
+        return '';
+      }
       if (cmd === 'sudo systemctl enable --now certbot.timer') {
         if (!rehearsed) return guard('Önce yenilemeyi --dry-run ile prova et.');
         active = true;
