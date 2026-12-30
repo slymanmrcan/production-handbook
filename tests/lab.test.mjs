@@ -47,6 +47,112 @@ test('failed checks stop && chains before they can change files or rules', () =>
   assert.match(swap.run('sudo fallocate -l 2G /swapfile && cat /etc/fstab'), /cloudimg-rootfs/);
 });
 
+test('permissions keep the script root-owned and separate file mode from process state', () => {
+  const { run, failed, finished } = session('how-to/file-permissions');
+  const file = '/opt/app/start.sh';
+  const start = 'sudo systemctl start app';
+  const ready = 'curl -fsS http://127.0.0.1:4000/readyz';
+  assert.match(run('journalctl -u app -n 20 --no-pager'), /Permission denied/);
+  assert.match(run('namei -l ' + file), /-rw-r----- root root start.sh/);
+  failed('sudo chmod 777 ' + file);
+  failed('sudo chown app:app ' + file);
+  failed('chmod 750 ' + file);
+  run('sudo chmod u+x ' + file);
+  assert.match(run('ls -l ' + file), /^-rwxr-----/);
+  failed(start);
+  run('sudo chmod g+x ' + file);
+  failed(start);
+  run('sudo chown root:app ' + file);
+  assert.equal(run("stat -c '%U:%G %a' " + file), 'root:app 750');
+  failed(ready);
+  assert.equal(run(start + ' && systemctl is-active app'), 'active');
+  assert.equal(finished(), false);
+  assert.equal(JSON.parse(run(ready)).ready, true);
+  assert.equal(finished(), true);
+  run('sudo chmod 0640 ' + file);
+  assert.equal(finished(), false);
+  assert.equal(run('systemctl is-active app'), 'active');
+  run('sudo chmod 0750 ' + file);
+  assert.equal(finished(), true);
+});
+
+test('Docker validates JSON, checks the saved settings and applies log limits to replacements only', () => {
+  const { run, failed, edit, finished } = session('how-to/docker');
+  const path = '/etc/docker/daemon.json';
+  const jq = `sudo jq -se 'length == 1 and (.[0] | type == "object")' ${path} > /dev/null`;
+  const validate = 'sudo dockerd --validate --config-file=' + path;
+  const restart = 'sudo systemctl restart docker';
+  const inspect = "docker inspect -f '{{json .HostConfig.LogConfig}}' orders-api-1";
+  const recreate = 'docker compose up -d --no-deps --force-recreate api';
+  const original = JSON.parse(run('cat ' + path));
+  const options = { 'max-size': '10m', 'max-file': '3' };
+  const body = JSON.stringify({ ...original, 'log-opts': options });
+  for (const invalid of ['', '{', '[]', 'null', '{} {}']) {
+    edit(path, invalid);
+    failed(jq);
+    failed(validate);
+  }
+  for (const invalid of [body.replace('"3"', '3'), body.replace('10m', '0m'), body.replace('"icc":false', '"icc":true')]) {
+    edit(path, invalid);
+    run(jq);
+    failed(validate);
+  }
+  edit(path, body.replace('10m', '5m'));
+  run(validate);
+  failed(restart);
+  edit(path, body);
+  failed(restart);
+  assert.equal(run(jq + ' && ' + validate + ' && echo OK'), 'configuration OK\nOK');
+  run('sudo systemctl daemon-reload');
+  failed(recreate);
+  run(restart);
+  assert.equal(run('systemctl is-active docker'), 'active');
+  assert.deepEqual(JSON.parse(run(inspect)).Config, {});
+  run('docker compose restart api');
+  assert.deepEqual(JSON.parse(run(inspect)).Config, {});
+  failed(recreate);
+  run('docker compose config --quiet');
+  failed('docker compose up -d --force-recreate');
+  run(recreate);
+  assert.deepEqual(JSON.parse(run(inspect)), { Type: 'json-file', Config: options });
+  assert.equal(finished(), false);
+  assert.match(run('docker compose ps api'), /healthy/);
+  assert.equal(finished(), true);
+  edit(path, '{');
+  failed(validate + ' && ' + restart);
+  assert.equal(finished(), false);
+  assert.deepEqual(JSON.parse(run(inspect)).Config, options);
+  assert.deepEqual(JSON.parse(session('how-to/docker').run(inspect)).Config, {});
+});
+
+test('disk recovery frees an unlinked log and requires a new measurement and a fresh write', () => {
+  const { run, failed, finished } = session('runbooks/disk-full');
+  const df = 'df -h /var/log';
+  const du = 'sudo du -xsh /var/log';
+  const fd = 'sudo readlink /proc/2431/fd/7';
+  const tail = 'sudo tail -n 1 /var/log/shipper/events.log';
+  const reload = 'sudo systemctl reload shipper.service';
+  assert.match(run(df), /30G.*97%/);
+  assert.match(run('df -i /var/log'), /6%/);
+  assert.match(run(du), /6\.0G/);
+  failed('sudo rm /var/log/shipper/events.log');
+  failed('sudo docker system prune');
+  failed(reload);
+  assert.match(run('sudo lsof +L1'), /shipper 2431.*25769803776.*deleted/);
+  assert.match(run(fd), /deleted/);
+  assert.equal(run(tail), '');
+  assert.equal(run('systemctl show shipper.service -p CanReload --value'), 'yes');
+  run(reload);
+  failed('sudo lsof +L1 | grep /var/log/');
+  assert.equal(run(fd), '/var/log/shipper/events.log');
+  assert.match(run(du), /6\.0G/);
+  assert.match(run(df), /6\.0G.*20%/);
+  assert.equal(finished(), false);
+  assert.match(run(tail), /written/);
+  assert.equal(finished(), true);
+  assert.match(session('runbooks/disk-full').run(df), /97%/);
+});
+
 test('swap state, permissions and boot configuration are independent', () => {
   const { run, failed, edit, finished } = session('how-to/swap');
   assert.match(run('free -h'), /Swap:\s+0B/);

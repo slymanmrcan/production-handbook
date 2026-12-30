@@ -540,13 +540,260 @@ sudo systemctl disable --now app`,
   };
 }
 
+function permissionsLab(): Lab {
+  const path = '/opt/app/start.sh';
+  let group = 'root', mode = '640';
+  let inspected = false, active = false, ready = false;
+  const approved = () => group === 'app' && mode === '750';
+  const permissions = () => '-' + [...mode].map(digit =>
+    ['---', '--x', '-w-', '-wx', 'r--', 'r-x', 'rw-', 'rwx'][Number(digit)]).join('');
+  return {
+    title: 'Başlangıç betiğinin izinlerini düzelt',
+    intro: 'app.service dağıtımdan sonra başlamıyor. Onaylı betik root:app sahipliğinde olmalı. Sahibi tüm izinlere, app grubu yalnızca okuma ve çalıştırma iznine sahip olsun. Diğerlerine erişim verme.',
+    files: new Map(),
+    help: `systemctl status app --no-pager
+journalctl -u app -n 20 --no-pager
+systemctl show app -p User -p Group -p ExecStart
+namei -l ${path}
+ls -l ${path}
+sudo chown root:app ${path}
+sudo chmod 750 ${path}
+stat -c '%U:%G %a' ${path}
+sudo systemctl start app
+systemctl is-active app
+curl -fsS http://127.0.0.1:4000/readyz`,
+    goals: () => [
+      goal('Hata kaydı', inspected, 'journalctl -u app -n 20 --no-pager ile çalıştırılamayan dosyayı bul.'),
+      goal('Grup', group === 'app', `namei -l ${path} ile yolu incele. sudo chown root:app ${path} ile grubu düzelt.`),
+      goal('İzinler', mode === '750', `sudo chmod 750 ${path} ile izinleri rwxr-x--- yap.`),
+      goal('Servis', active, 'sudo systemctl start app ile servisi başlat.'),
+      goal('Hazır olma', ready, 'curl -fsS http://127.0.0.1:4000/readyz ile uygulamanın hazır olduğunu doğrula.'),
+    ],
+    run(command) {
+      const cmd = command.replace(/^sudo /, '');
+      if (/^systemctl status app(\.service)?( --no-pager)?$/.test(cmd))
+        return active ? '● app.service\n   Active: active (running)' : fail('× app.service\n   Active: failed\n   ExecStart=' + path + ' (status=203/EXEC)');
+      if (/^journalctl -u app(\.service)? -n 20( --no-pager)?$/.test(cmd)) {
+        inspected = true;
+        return `web-01 systemd[1]: app.service: Failed to execute ${path}: Permission denied` +
+          (active ? '\nweb-01 systemd[1]: Started App Service.' : '');
+      }
+      if (cmd === 'systemctl show app -p User -p Group -p ExecStart')
+        return 'User=app\nGroup=app\nExecStart={ path=' + path + ' ; argv[]=' + path + ' ; ... }';
+      if (cmd === 'namei -l ' + path)
+        return `f: ${path}\ndrwxr-xr-x root root /\ndrwxr-xr-x root root opt\ndrwxr-xr-x root root app\n${permissions()} root ${group} start.sh`;
+      if (/^ls -l[ahd]? \/opt\/app\/start\.sh$/.test(cmd))
+        return `${permissions()} 1 root ${group} 328 May 12 09:12 ${path}`;
+      if (cmd === `stat -c '%U:%G %a' ${path}` || cmd === `stat -c "%U:%G %a" ${path}`) return `root:${group} ${mode}`;
+      if (/^sudo (chown (root)?:app|chgrp app) \/opt\/app\/start\.sh$/.test(command)) {
+        group = 'app';
+        return '';
+      }
+      const change = command.match(/^sudo chmod (0?[0-7]{3}|(?:u|g|ug)\+x) \/opt\/app\/start\.sh$/);
+      if (change) {
+        const arg = change[1];
+        const next = arg.includes('+') ?
+          (arg.includes('u') ? '7' : mode[0]) + (arg.includes('g') ? '5' : mode[1]) + '0' : arg.slice(-3);
+        if (!/^[67][45]0$/.test(next)) return guard('Sahibin okuma ve yazma, grubun okuma iznini koru. Gruba yazma veya diğerlerine erişim verme.');
+        mode = next;
+        return '';
+      }
+      if (/^sudo systemctl start app(\.service)?$/.test(command)) {
+        if (!approved()) return guard('Başlatmadan önce sahipliği ve çalıştırma bitlerini stat ile incele. Onaylı değer root:app 750.');
+        active = true;
+        return '';
+      }
+      if (/^systemctl is-active app(\.service)?$/.test(cmd)) return active ? 'active' : fail('failed');
+      if (cmd === 'curl -fsS http://127.0.0.1:4000/readyz') {
+        ready = active;
+        return ready ? '{"ready":true}' : fail('curl: (7) Connection refused');
+      }
+    },
+  };
+}
+
+function dockerLab(): Lab {
+  const path = '/etc/docker/daemon.json';
+  const defaults = { 'log-driver': 'json-file', 'live-restore': true, 'no-new-privileges': true, icc: false };
+  const files = new Map([[path, JSON.stringify({ ...defaults, 'log-opts': {} }, null, 2) + '\n']]);
+  const config = () => files.get(path)!;
+  const validate = 'sudo dockerd --validate --config-file=' + path;
+  const jq = `jq -se 'length == 1 and (.[0] | type == "object")' ${path} > /dev/null`;
+  const inspect = "docker inspect -f '{{json .HostConfig.LogConfig}}' orders-api-1";
+  const recreate = 'docker compose up -d --no-deps --force-recreate api';
+  let tested = '', loaded = '', container = '';
+  let composeChecked = false, inspected = false, healthy = false, restarted = false;
+
+  function readObject() {
+    try {
+      const value = JSON.parse(config());
+      if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+    } catch { return; }
+  }
+
+  function readConfig() {
+    const data = readObject();
+    if (!data) return { error: 'Dosyada tek bir geçerli JSON nesnesi olmalı. Çift tırnakları ve virgülleri kontrol et.' };
+    if (Object.entries(defaults).some(([key, value]) => data[key] !== value) ||
+        Object.keys(data).some(key => !Object.hasOwn(defaults, key) && key !== 'log-opts'))
+      return { error: 'Bu alıştırmada mevcut daemon ayarlarını koru. Yalnız log-opts alanını düzenle.' };
+    const options = data['log-opts'];
+    if (!options || typeof options !== 'object' || Array.isArray(options) ||
+        Object.entries(options).some(([key, value]) => !['max-size', 'max-file'].includes(key) || typeof value !== 'string'))
+      return { error: 'log-opts bir nesne olmalı. max-size ve max-file değerlerini çift tırnak içinde yaz.' };
+    if (('max-size' in options && !/^[1-9]\d*m$/.test(options['max-size'])) ||
+        ('max-file' in options && !/^[1-9]\d*$/.test(options['max-file'])))
+      return { error: 'Bu örnekte boyutu m birimiyle, dosya sayısını pozitif tam sayı olarak belirt.' };
+    return { correct: options['max-size'] === '10m' && options['max-file'] === '3' };
+  }
+  return {
+    title: 'Docker günlüklerinin büyümesini sınırla',
+    intro: 'Bakım penceresi açık, yedek hazır. json-file için 10m boyut sınırı ve en fazla 3 dosya ayarla. orders projesinde yalnız api servisini yeniden oluşturup günlük ayarlarını ve sağlığını doğrula.',
+    files,
+    help: `${inspect}
+systemctl cat docker
+sudo ${jq}
+${validate}
+sudo systemctl restart docker
+systemctl is-active docker
+docker info | grep -E 'Logging Driver|Live Restore Enabled'
+docker compose config --quiet
+${recreate}
+docker compose ps api`,
+    goals() {
+      const state = readConfig();
+      return [
+        goal('Rotasyon', !!state.correct, state.error ?? `sudo nano ${path} ile boş log-opts nesnesini doldur.\n"log-opts": { "max-size": "10m", "max-file": "3" }`),
+        goal('Denetle', !!tested && tested === config(), `Başlatma seçeneklerini systemctl cat docker ile incele. Ardından dosyayı denetle.\n${validate}`),
+        goal('Daemon', !!loaded && loaded === config(), 'Planlı bakımda sudo systemctl restart docker ile yeni varsayılanları yükle.'),
+        goal('API', !!container && container === loaded, `Mevcut konteyner eski ayarlarını korur.\ndocker compose config --quiet\n${recreate}`),
+        goal('Sınırlar', inspected, `Yeni konteynerde günlük ayarlarını doğrula.\n${inspect}`),
+        goal('Sağlık', healthy, 'docker compose ps api ile healthy durumunu kontrol et.'),
+      ];
+    },
+    run(command) {
+      const cmd = command.replace(/^sudo /, '');
+      if (cmd === 'systemctl cat docker') return '# /lib/systemd/system/docker.service\n[Service]\nExecStart=/usr/bin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock';
+      if (cmd === jq || cmd === jq.replace('-se ', '-es '))
+        return readObject() ? '' : fail('jq · Tek ve geçerli bir JSON nesnesi bekleniyor.');
+      if (command === validate || command === validate.replace('=', ' ')) {
+        const { error } = readConfig();
+        if (error) return guard(error);
+        tested = config();
+        return 'configuration OK';
+      }
+      if (cmd === 'echo OK') return 'OK';
+      // Reloading systemd units alone leaves the running Docker daemon unchanged.
+      if (command === 'sudo systemctl daemon-reload') return '';
+      if (/^sudo systemctl restart docker(\.service)?$/.test(command)) {
+        if (!tested || tested !== config()) return guard('Önce son kaydı dockerd --validate ile kontrol et.');
+        if (!readConfig().correct) return guard('Bakım öncesinde 10m ve 3 dosya sınırını tamamla.');
+        loaded = tested;
+        return '';
+      }
+      if (/^systemctl is-active docker(\.service)?$/.test(cmd)) return 'active';
+      if (cmd === "docker info | grep -E 'Logging Driver|Live Restore Enabled'") return ' Logging Driver: json-file\n Live Restore Enabled: true';
+      if (cmd === 'docker compose config --quiet' || cmd === 'docker compose config -q') {
+        composeChecked = true;
+        return '';
+      }
+      if (cmd === 'docker compose restart api') {
+        restarted = true;
+        healthy = false;
+        return 'Container orders-api-1 Started';
+      }
+      if (cmd === recreate || cmd === 'docker compose up -d --force-recreate --no-deps api') {
+        if (!loaded || loaded !== config()) return guard('Önce doğrulanmış daemon ayarını bakımda yükle.');
+        if (!composeChecked) return guard('Önce docker compose config --quiet ile Compose dosyasını denetle.');
+        container = loaded;
+        inspected = healthy = false;
+        return 'Container orders-api-1 Recreated\nContainer orders-api-1 Started';
+      }
+      if (cmd === inspect || cmd === inspect.replace(' -f ', ' --format ')) {
+        inspected = !!container;
+        return JSON.stringify({ Type: 'json-file', Config: container ? JSON.parse(container)['log-opts'] : {} });
+      }
+      if (cmd === 'docker compose ps api' || cmd === 'docker compose ps') {
+        healthy = !!container;
+        return 'NAME           SERVICE   STATUS\norders-api-1   api       Up ' + (container || restarted ? '10 seconds' : '2 days') + ' (healthy)';
+      }
+    },
+  };
+}
+
+function diskLab(): Lab {
+  let measured = false, compared = false, found = false, reopened = false;
+  let released = false, writing = false;
+  const log = '/var/log/shipper/events.log';
+  return {
+    title: 'Dolu günlük bölümünde yer aç',
+    intro: '/var/log ayrı bir bölüm. Rotasyondan sonra doluluk alarmı sürüyor. Kanıtlar arşivlendi. Bu sunucuda shipper günlüklerini reload ile yeniden açabiliyor. Dosya silmeden alanı geri kazan.',
+    files: new Map(),
+    help: `df -h /var/log
+df -i /var/log
+sudo du -xsh /var/log
+sudo lsof +L1
+sudo readlink /proc/2431/fd/7
+systemctl show shipper.service -p CanReload --value
+sudo systemctl reload shipper.service
+sudo tail -n 1 ${log}`,
+    goals: () => [
+      goal('Doluluk', measured, 'df -h /var/log ile bölüm kullanımını ölç. df -i /var/log ile inode kullanımına bak.'),
+      goal('Dizin boyutu', compared, 'sudo du -xsh /var/log ile dosya toplamını bul. df çıktısındaki Used ile karşılaştır.'),
+      goal('Açık dosya', found, 'sudo lsof +L1 ile silinmiş dosyayı açık tutan süreci bul.'),
+      goal('Günlüğü aç', reopened, 'Bu örnekte shipper için onaylı yöntemi uygula.\nsudo systemctl reload shipper.service'),
+      goal('Boş alan', released, 'df -h /var/log ile bölüm kullanımını yeniden ölç.'),
+      goal('Yeni kayıt', writing, `sudo tail -n 1 ${log} ile güncel dosyaya yeni kayıt geldiğini doğrula.`),
+    ],
+    run(command) {
+      const cmd = command.replace(/^sudo /, '');
+      if (/^df (-h|-hT|-Th|--human-readable)( \/var\/log)?$/.test(cmd)) {
+        measured = true;
+        released = reopened;
+        const type = cmd.includes('T');
+        const usage = reopened ? ' 6.0G   25G  20%' : '  30G  1.0G  97%';
+        return 'Filesystem     ' + (type ? 'Type ' : '') + ' Size  Used Avail Use% Mounted on\n' +
+          '/dev/vdb1      ' + (type ? 'ext4 ' : '') + '  32G ' + usage + ' /var/log';
+      }
+      if (cmd === 'df -i /var/log') return 'Filesystem     Inodes  IUsed   IFree IUse% Mounted on\n/dev/vdb1     2097152 120000 1977152    6% /var/log';
+      if (/^sudo du -(xsh|sxh|shx|sh) \/var\/log$/.test(command)) {
+        compared = true;
+        return '6.0G\t/var/log';
+      }
+      if (/^sudo lsof \+L1( \| grep (?:-F )?(?:\/var\/log\/|'\/var\/log\/'))?$/.test(command)) {
+        if (reopened) return cmd.includes('grep') ? noMatch : fail('lsof · Açık kalan silinmiş dosya yok.');
+        found = true;
+        const row = `shipper 2431 logs 7w REG 252,17 25769803776 0 8614 ${log}.1 (deleted)`;
+        return cmd.includes('grep') ? row : 'COMMAND PID USER FD TYPE DEVICE SIZE/OFF NLINK NODE NAME\n' + row;
+      }
+      if (/^sudo readlink (?:-- )?\/proc\/2431\/fd\/7$/.test(command)) return reopened ? log : log + '.1 (deleted)';
+      if (/^systemctl show shipper(\.service)? -p CanReload --value$/.test(cmd)) return 'yes';
+      if (/^sudo systemctl reload shipper(\.service)?$/.test(command)) {
+        if (!measured || !compared || !found) return guard('Önce df, du ve lsof ile doluluğun kaynağını doğrula.');
+        reopened = true;
+        released = writing = false;
+        return '';
+      }
+      if (command === 'sudo tail -n 1 ' + log) {
+        writing = reopened;
+        return writing ? 'shipper[2431]: log reopened, batch=1842 written' : '';
+      }
+      if (/^(rm |truncate |docker system prune|systemctl restart )/.test(cmd))
+        return guard('Bu olayda silme veya yeniden başlatma gerekmiyor. Açık dosya tanıtıcısını kontrol et.');
+    },
+  };
+}
+
 export const labs = {
+  'how-to/file-permissions': { label: 'Dosya izinleri', create: permissionsLab },
   'how-to/swap': { label: 'Swap', create: swapLab },
   'security/firewall': { label: 'UFW', create: () => networkLab(false) },
   'security/updates': { label: 'Otomatik güncellemeler', create: updatesLab },
   'security/ssh': { label: 'SSH', create: () => networkLab(true) },
+  'how-to/docker': { label: 'Docker', create: dockerLab },
   'how-to/reverse-proxy': { label: 'Nginx', create: proxyLab },
   'how-to/systemd-service': { label: 'systemd', create: serviceLab },
+  'runbooks/disk-full': { label: 'Disk dolu', create: diskLab },
 };
 
 export function createLab(guide: keyof typeof labs) {
@@ -587,7 +834,7 @@ export function createLab(guide: keyof typeof labs) {
       if (result) output.push(result);
     }
     const text = output.join('\n');
-    return { text, table: /^( +total |NAME +TYPE |State +Recv-Q|Status: active)/.test(text) };
+    return { text, table: /^( +total |NAME +(TYPE|SERVICE) |State +Recv-Q|Status: active|Filesystem |COMMAND PID )/.test(text) };
   }
   return { ...lab, commands, run };
 }
