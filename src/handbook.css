@@ -342,12 +342,12 @@ mobile-starlight-toc nav {
   margin-inline: auto;
 }
 
-/* Play controls stay outside the highlighted source and the copy payload. */
+/* Keep the practice button outside the highlighted source and the copy payload. */
 .expressive-code .runnable .header .title {
   font: 550 0.8rem var(--__sl-font);
   color: var(--sl-color-gray-2);
 }
-.expressive-code .runnable :is(.run-line, .run-block) {
+.expressive-code .runnable .run-block {
   color: var(--sl-color-accent-high);
   background: transparent;
   border: 0;
@@ -356,34 +356,18 @@ mobile-starlight-toc nav {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0;
-}
-.expressive-code .runnable :is(.run-line, .run-block)::before {
-  content: '';
-  border-block: 0.35rem solid transparent;
-  border-left: 0.55rem solid currentColor;
-}
-.expressive-code .runnable .run-block {
   margin-inline-start: auto;
-  gap: 0.46rem;
-  padding-inline: 0.65rem;
+  padding: 0 0.75rem;
   min-height: 1.95rem;
   font: 610 0.8rem var(--__sl-font);
 }
-.expressive-code .runnable .run-line {
-  grid-area: gutter;
-  width: 1.75rem;
-  margin-left: 0.4rem;
-}
-.expressive-code .runnable .line-controls .ec-line { grid-template-columns: 2.15rem 1fr; }
-.expressive-code .runnable .line-controls .code { padding-inline-start: 0.3rem; }
-.expressive-code .runnable :is(.run-line, .run-block):hover { background: var(--sl-color-accent-low); }
-.expressive-code .runnable :is(.run-line, .run-block):focus-visible {
+.expressive-code .runnable .run-block:hover { background: var(--sl-color-accent-low); }
+.expressive-code .runnable .run-block:focus-visible {
   outline: 2px solid var(--sl-color-accent);
   outline-offset: -2px;
 }
 .expressive-code .runnable:has(+ .console:not([hidden])) pre { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .expressive-code .console[hidden] { display: none; }
 @media print {
-  .expressive-code .runnable :is(.run-line, .run-block) { display: none; }
+  .expressive-code .runnable .run-block { display: none; }
 }

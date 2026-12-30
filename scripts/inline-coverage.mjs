@@ -1,0 +1,59 @@
+// Count the same rendered shell blocks and runnable rows as the guide UI.
+import { readFileSync, readdirSync } from 'node:fs';
+import { parse } from 'parse5';
+import { ubuntu } from '../src/playground/ubuntu.ts';
+import { runnableLines } from '../src/playground/inline-lines.ts';
+
+function* nodes(node, tag) {
+  if (node.tagName === tag) yield node;
+  for (const child of node.childNodes ?? []) yield* nodes(child, tag);
+}
+const attr = (node, key) => node.attrs?.find(a => a.name === key)?.value;
+const text = node => node.value ?? (node.childNodes ?? []).map(text).join('');
+// Exact command names only. Ignore printed output, config directives and placeholder snippets.
+const tools = new Set((
+  'apt apt-get apt-cache apt-mark dpkg adduser useradd usermod passwd chage deluser su id getent hostnamectl ' +
+  'systemctl journalctl systemd-analyze docker dockerd nginx ssh sshd ufw curl wget git chmod chown chgrp stat ' +
+  'install mkdir ls cat cp mv cd find rm tar grep rg sed echo bash shellcheck test ps top htop du df ss ip ' +
+  'getfacl setfacl chronyc sysctl dig openssl jq trivy aws oci gcloud psql redis-cli mysql certbot mount'
+).split(' '));
+const missing = new Map();
+let full = 0, partial = 0, none = 0, supported = 0;
+for (const file of readdirSync('dist', { recursive: true })) {
+  if (!file.endsWith('/index.html') || file.startsWith('android/')) continue;
+  const doc = parse(readFileSync('dist/' + file, 'utf8'));
+  const template = [...nodes(doc, 'template')].find(el => attr(el, 'id') === 'inline-terminal');
+  if (!template) continue;
+  const available = new Set(JSON.parse(attr(template, 'data-commands')));
+  const guide = attr(template, 'data-guide');
+  const machine = process.argv.includes('--check') ? ubuntu(guide, JSON.parse(attr(template, 'data-examples')), available) : null;
+  for (const figure of nodes(doc, 'figure')) {
+    if (!attr(figure, 'class')?.split(' ').includes('is-terminal')) continue;
+    const pre = [...nodes(figure, 'pre')].find(p => ['bash','sh','shell'].includes(attr(p, 'data-language')));
+    if (!pre) continue;
+    const rows = [...nodes(pre, 'div')].filter(e => attr(e, 'class')?.split(' ').includes('code')).map(text);
+    const { lines, actions } = runnableLines(rows, available);
+    supported += actions.length;
+    if (!actions.length) none++;
+    else if (actions.length === lines.length) full++;
+    else partial++;
+    if (machine) for (const { text: command } of actions) {
+      // A modeled error is a valid result. Unhandled inputs and exceptions are failures.
+      if (!machine.supports(command)) throw new Error(guide + ' · ' + command);
+      const result = machine.run(command);
+      if (typeof result.text !== 'string') throw new Error(guide + ' · ' + command);
+    }
+    if (process.argv.includes('--missing')) for (const line of lines) {
+      if (actions.includes(line)) continue;
+      const tool = line.text.replace(/^sudo /, '').split(' ')[0];
+      if (!tools.has(tool)) continue;
+      const guides = missing.get(line.text) ?? new Set();
+      guides.add(guide);
+      missing.set(line.text,guides);
+    }
+  }
+}
+for (const [command,guides] of [...missing].sort(([a],[b]) => a.localeCompare(b))) {
+  console.log([...guides].join(', '), '·', command);
+}
+console.log({ total: full + partial + none, full, partial, none, supported });

@@ -1,3 +1,4 @@
+import { runnableLines } from './inline-lines';
 import type { ubuntu } from './ubuntu';
 
 export function setupInline(template: HTMLTemplateElement) {
@@ -17,23 +18,25 @@ export function setupInline(template: HTMLTemplateElement) {
     history.length = 0;
   }
 
-  function attach(frame: HTMLElement, machine: ReturnType<typeof ubuntu>, opener: HTMLButtonElement) {
+  function attach(frame: HTMLElement, opener: HTMLButtonElement) {
     const panel = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
     const find = <T extends HTMLElement = HTMLElement>(selector: string) => panel.querySelector<T>(selector)!;
     const log = find('[role="log"]');
     const screen = find('.screen');
+    const form = find<HTMLFormElement>('form');
     const input = find<HTMLInputElement>('input');
     const prefix = find('.prefix');
     const edit = find('.edit');
     const area = find<HTMLTextAreaElement>('textarea');
-    let path = '';
+    let machine: ReturnType<typeof ubuntu> | undefined;
+    let path = '', editorCommand = '';
     let cursor = history.length;
     let draft = '';
 
     function focus() {
       const field = path ? area : input;
       screen.scrollTop = screen.scrollHeight;
-      if (matchMedia('(pointer: fine)').matches) field.focus({ preventScroll: true });
+      field.focus({ preventScroll: true });
       field.scrollIntoView({ block: 'nearest' });
     }
 
@@ -46,9 +49,14 @@ export function setupInline(template: HTMLTemplateElement) {
       if (result.scrollWidth > result.clientWidth) result.tabIndex = 0;
     }
 
-    function run(command: string) {
-      if (!command || path) return;
-      command = machine.expand(command);
+    async function submit(event: SubmitEvent) {
+      event.preventDefault();
+      await ready;
+      if (!machine || !panel.isConnected || panel.hidden) return;
+      if (editing && editing !== panel) return showEditor();
+      const commandText = input.value.trim();
+      if (!commandText || path) return;
+      const command = machine.expand(commandText);
       history.push(command);
       if (history.length > 100) history.shift();
       cursor = history.length;
@@ -62,6 +70,7 @@ export function setupInline(template: HTMLTemplateElement) {
       if (result.clear) log.replaceChildren();
       else if (result.edit) {
         path = result.edit;
+        editorCommand = command;
         editing = panel;
         area.value = machine.files.get(path) ?? '';
         find('.filename').textContent = 'nano  ' + path;
@@ -69,13 +78,15 @@ export function setupInline(template: HTMLTemplateElement) {
         screen.hidden = true;
       } else if (result.text) print(result.text, result.error ? 'error' : '');
       else print('✓ Çıkış kodu 0 · Çıktı yok', 'quiet');
-      for (const p of panels.values()) p.querySelector('form .prefix')!.textContent = 'ops@' + machine.host() + ':~$';
-      return !result.error && !result.edit;
+      for (const p of panels.values()) p.querySelector('form .prefix')!.textContent = machine.prompt();
+      focus();
     }
 
     function closeEditor(save: boolean) {
+      if (!machine || !path) return;
       if (save) {
-        machine.files.set(path, area.value);
+        const error = machine.save(path, area.value, editorCommand);
+        if (error) { find('.filename').textContent = error.text; return; }
         print(path + ' kaydedildi.', 'quiet');
       } else if (area.value !== machine.files.get(path) && !confirm('Kaydedilmeyen düzenlemeler silinsin mi?')) return;
       editing = undefined;
@@ -100,12 +111,7 @@ export function setupInline(template: HTMLTemplateElement) {
         closeEditor(true);
       }
     });
-    find('form').addEventListener('submit', event => {
-      event.preventDefault();
-      if (editing && editing !== panel) return showEditor();
-      run(input.value.trim());
-      focus();
-    });
+    form.addEventListener('submit', submit);
     input.addEventListener('focus', () => { cursor = history.length; });
     input.addEventListener('keydown', event => {
       if (event.isComposing || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
@@ -115,10 +121,20 @@ export function setupInline(template: HTMLTemplateElement) {
       input.value = history[cursor] ?? draft;
       input.setSelectionRange(input.value.length, input.value.length);
     });
-    prefix.textContent = 'ops@' + machine.host() + ':~$';
+    // Focus during the tap so touch keyboards can open while the simulator loads.
     frame.after(panel);
     panels.set(frame, panel);
-    return { panel, run, focus };
+    session ??= import('./ubuntu').then(({ ubuntu }) => ubuntu(guide, examples, available));
+    const loading = session;
+    const ready = loading.then(value => {
+      machine = value;
+      prefix.textContent = value.prompt();
+    }).catch(() => {
+      if (session === loading) session = undefined;
+      print('Terminal yüklenemedi. Yeniden dene.', 'error');
+      form.hidden = true;
+    });
+    return { panel, focus, form };
   }
 
   function showEditor() {
@@ -132,66 +148,30 @@ export function setupInline(template: HTMLTemplateElement) {
     const code = frame.querySelector<HTMLElement>('pre[data-language="bash"], pre[data-language="sh"], pre[data-language="shell"]');
     const header = frame.querySelector<HTMLElement>('.header');
     if (!code || !header) continue;
-    const source = [...code.querySelectorAll<HTMLElement>('.ec-line')].map(row => ({
-      row, text: row.querySelector('.code')!.textContent!.trim().replace(/\s+#.*$/, ''),
-    })).filter(({ text }) => text && !text.startsWith('#'));
-    const lines: typeof source = [];
-    for (const line of source) {
-      const previous = lines.at(-1);
-      if (previous?.text.endsWith('&&')) previous.text += ' ' + line.text;
-      else lines.push(line);
-    }
-    // Stop at control flow or a heredoc. Never offer a partial command from a script.
-    if (code.textContent?.trimStart().startsWith('#!')) continue;
-    const stop = lines.findIndex(({ text }) =>
-      /^(if |for |while |case |function |\w+\(\))|<<|(?:\\|&&|\|)$/.test(text));
-    const actions = (stop < 0 ? lines : lines.slice(0, stop)).filter(({ text }) => available.has(text));
+    const rows = [...code.querySelectorAll<HTMLElement>('.ec-line')];
+    const { actions } = runnableLines(rows.map(row => row.querySelector('.code')!.textContent!), available);
     if (!actions.length) continue;
 
-    let terminal: ReturnType<typeof attach> | undefined;
-    async function open(commands: string[], button: HTMLButtonElement) {
-      if (editing) return showEditor();
-      session ??= import('./ubuntu').then(({ ubuntu }) => ubuntu(guide, examples, available));
-      let machine;
-      try {
-        machine = await session;
-      } catch {
-        session = undefined;
-        button.title = 'Terminal yüklenemedi. Yeniden dene.';
-        return;
-      }
-      if (editing) return showEditor();
-      if (!terminal?.panel.isConnected) terminal = attach(frame, machine, button);
-      terminal.panel.hidden = false;
-      for (const command of commands) if (!terminal.run(command)) break;
-      terminal.focus();
-    }
-
-    function control(commands: string[], label: string, iconOnly = false) {
-      const button = document.createElement('button');
-      button.className = iconOnly ? 'run-line' : 'run-block';
-      button.type = 'button';
-      button.dataset.pagefindIgnore = '';
-      button.title = label;
-      button.setAttribute('aria-label', label);
-      if (!iconOnly) button.textContent = label;
-      button.addEventListener('click', () => open(commands, button));
-      return button;
-    }
-
-    const complete = actions.length === lines.length;
     frame.classList.add('runnable');
     const title = header.querySelector('.title');
     if (title && !title.textContent?.trim()) title.textContent = 'Simülasyon';
-    const batch = complete && !actions.some(({ text }) => /^(sudo )?nano /.test(text) && actions.length > 1);
-    const play = control(batch ? actions.map(a => a.text) : [actions[0].text],
-      actions.length === 1 ? 'Çalıştır' : batch ? 'Tümünü çalıştır' : 'İlkini çalıştır');
-    if (!complete) play.title = 'Çalıştır · ' + actions[0].text;
-    header.append(play);
-    if (lines.length > 1) {
-      code.classList.add('line-controls');
-      for (const { row, text } of actions) row.prepend(control([text], 'Çalıştır · ' + text, true));
-    }
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'run-block';
+    button.dataset.pagefindIgnore = '';
+    button.textContent = 'Dene';
+    button.title = 'Komutu kendin yaz';
+    let terminal: ReturnType<typeof attach> | undefined;
+    button.addEventListener('click', () => {
+      if (editing) return showEditor();
+      if (!terminal?.panel.isConnected || terminal.form.hidden) {
+        terminal?.panel.remove();
+        terminal = attach(frame, button);
+      }
+      terminal.panel.hidden = false;
+      terminal.focus();
+    });
+    header.append(button);
   }
 
   const jump = document.querySelector<HTMLButtonElement>('#jump-command');

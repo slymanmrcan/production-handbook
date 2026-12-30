@@ -73,11 +73,24 @@ Dokümanlarda, reçetelerde ve şablonlarda tutarlılık için aşağıdaki hede
 
 **Kendini dene**
 
-Rehberde **Komutlara git** ilk çalıştırılabilir Bash örneğine odaklanır. **Çalıştır** komutu, satır başındaki üçgen o satırı, **Tümünü çalıştır** ise desteklenen bloğu sırayla çalıştırır. Hata alındığında sıra durur. Karma bloklarda yalnızca işaretli satırlar etkindir. Çıktı komutun altında açılır. Kopyala düğmesi özgün metni kopyalar.
+Rehberde **Komutlara git** ilk desteklenen Bash örneğine odaklanır. **Dene** düğmesi kod bloğunun altında boş bir komut satırı açar. Komutu kendiniz yazıp **Enter** veya **↵** ile gönderin. Örnekler otomatik çalışmaz. Terminali kapatıp açtığınızda o bloktaki taslak korunur. Kopyala düğmesi özgün metni kopyalar.
 
 [Kod blokları](src/playground/inline.ts) aynı sayfada bir [Ubuntu simülasyonunu](src/playground/ubuntu.ts) paylaşır. Komutları, dosyaları ve geçmişi yalnızca tarayıcı belleğinde tutar. Girdiler bir kabuğa veya sunucuya iletilmez. Çıktıyı kapatmak oturumu korur. **Sıfırla** veya sayfayı yenilemek o sayfadaki tüm komut bloklarını temizler. Komut satırında `help` örnekleri listeler, `clear` yalnızca açık bloğun çıktısını siler. Yukarı ve aşağı oklar geçmişte gezinir.
 
 Değişen çıktılar için komutun etkisini ve hata durumlarını [ubuntu.ts](src/playground/ubuntu.ts) içinde tanımlayın. Sabit örnekler için [ubuntu-outputs.ts](src/playground/ubuntu-outputs.ts) dosyasını kullanın. Derleme, rehberle eşleşen senaryolardan yalnızca tek bir sonucu olan komut örneklerini alır. Tanımsız komutlara başarı döndürmeyin. [Testlerde](tests/ubuntu.test.mjs) işlem öncesi ve sonrasını, yanlış sırayı ve yeni oturumu sınayın.
+
+**Kod bloklarındaki Ubuntu oturumu**
+
+[Dosya ve hesap işlemleri](src/playground/ubuntu-files.ts) dizinleri, sahipliği, izinleri, ACL kayıtlarını ve oturum kullanıcısını aynı bellekte tutar. `nano` değişiklikleri kaydedilince diğer bloklardan okunabilir. [Paket ve servis işlemleri](src/playground/ubuntu.ts) kurulum, etkinleştirme ve çalışma durumlarını ayrı izler. [Docker modeli](src/playground/ubuntu-docker.ts) bu kayıtlardan istemciyi, Compose eklentisini ve daemon durumunu kontrol eder. Simülasyon örnek bir Ubuntu 24.04 makinesini temsil eder. Canlı paket deposu, gerçek anahtar doğrulaması, sınırsız Bash ve interaktif konteyner kabuğu yoktur.
+
+- İlk kurulum, paket yönetimi ve kullanıcı yönetimi rehberleri, `sudo` yazılmayan yönetim adımları için sanal `root` konsolunda başlar. Diğerlerinde ilk kullanıcı `ops` olur. İstemde kullanıcıyı ve dizini kontrol edin. Hesap veya grup değişiklikleri simülasyona hemen yansır.
+- Docker kurulumunda önce `sudo docker version` deneyin. Anahtar, depo kaydı, dizin güncellemesi ve paket kurulumundan sonra aynı komutu yineleyin. Bu sayfadaki `ops` sanal Docker erişimine önceden yetkilidir. `orders-api-1` ancak Compose projesi başlatıldıktan sonra incelenebilir.
+- Compose rehberinde örnek `orders` projesi çalışır durumdadır. `docker compose stop web`, `docker compose ps -a`, `docker compose start web` ve `docker compose down` sırasını deneyin. Son adımın ardından `start` ile `up -d` arasındaki farkı görün. `down -v` sanal veriyi de kaldırır. Yalnızca örnek projenin yapılandırması modellenir.
+
+Derlemeden sonra `node scripts/inline-coverage.mjs --check` ile ekrandaki kabuk bloklarını sayın. Komut satırları arayüzle [aynı kurallarla](src/playground/inline-lines.ts) birleştirilir. Tüm satırları desteklenen blok tam, yalnızca bazı satırları desteklenen blok kısmi sayılır. Önkoşul ve yetki hataları desteklenen sonuçlardır. Denetim desteklenen her satırı rehber sırasıyla simüle eder. `--missing` seçeneği sık kullanılan komut ailelerindeki desteklenmeyen satırları rehberleriyle listeler. Bazıları betik gövdelerindedir veya yer tutucu içerir.
+
+Davranışları karşılaştırmak için Ubuntu 24.04 [chmod](https://manpages.ubuntu.com/manpages/noble/man1/chmod.1.html), [acl](https://manpages.ubuntu.com/manpages/noble/man5/acl.5.html), [usermod](https://manpages.ubuntu.com/manpages/noble/man8/usermod.8.html), [apt-get](https://manpages.ubuntu.com/manpages/noble/man8/apt-get.8.html), [apt-mark](https://manpages.ubuntu.com/manpages/noble/man8/apt-mark.8.html), [systemctl](https://manpages.ubuntu.com/manpages/noble/man1/systemctl.1.html) ve Docker [kurulum](https://docs.docker.com/engine/install/ubuntu/), [start](https://docs.docker.com/reference/cli/docker/compose/start/), [up](https://docs.docker.com/reference/cli/docker/compose/up/) ve [down](https://docs.docker.com/reference/cli/docker/compose/down/) belgelerine bakın.
+
 
 Ana sayfadaki **Kendini dene** bağlantıları rehber başlığının altındaki bağımsız alıştırmayı açar. Arama, öne çıkanlar dahil tüm alıştırmalarda rehber adını, görev başlığını, komutları ve dosya yollarını tarar. Rehber veya görevle eşleşen sonuçlar önce gelir. **Adım adım** aynı panelde dersleri gösterir. Paneli kapatıp açtığınızda veya dersle alıştırma arasında geçiş yaptığınızda taslağınız korunur. **Baştan başla** alıştırmayı temizler. Sağdaki içindekiler listesi yerinde kalır.
 
