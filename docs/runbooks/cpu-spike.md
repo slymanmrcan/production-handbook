@@ -1,97 +1,72 @@
-# CPU Spike
+# CPU kullanımında ani artış
 
-Bu runbook, CPU kullanimi aniden arttiginda uygulanir. CPU spike bazen deploy bug'i, bazen de log, retry veya worker patlamasidir.
+İstek gecikmesi artarken sunucu yükü yükseliyor. Trafik, dağıtım ve zamanlanmış işleri aynı UTC aralığında karşılaştırın. Tanımadığınız süreç, başarılı giriş veya dış bağlantı varsa işlem durdurmadan [şüpheli sunucu](suspected-compromise.md) akışına geçin.
 
-:::caution[Beklenmeyen süreç veya erişim]
-Tanımadığınız bir süreç, servis, dış bağlantı veya başarılı giriş de görülüyorsa önce [Şüpheli Sunucu ve Yetkisiz Erişim](suspected-compromise.md) rehberine geçin. Süreç ve bağlantı bilgilerini restart veya durdurma öncesinde kaydedin.
-:::
-
-## 1. Etki ve Belirtiler
-
-- Load average yukselir.
-- Uygulama response time uzar.
-- Request timeout, retry storm veya 5xx artis gorulur.
-- Tek core veya tum core'lar dolu olabilir.
-
-## 2. Immediate Containment
-
-- Son deploy ile zamanlama uyusuyorsa traffic'i azalt veya rollback planla.
-- Batch job, cron ve background worker'lari durdur.
-- Gerekirse node'u load balancer'dan cikar.
-- Tek bir process CPU'yu yutuyorsa onceligini dusur veya kontrollu restart et.
+## Kullanımı ve beklemeyi ayırın
 
 ```bash
-systemctl stop <batch-job>
-renice +10 -p <pid>
-```
-
-## 3. Likely Failure Modes
-
-- Sonsuz loop veya hot path bug'i
-- Yuksek retry / thundering herd
-- Agir JSON, compression, encryption veya regex islemleri
-- Log rotation, backup veya data transform
-- Cok fazla worker / thread
-- Runaway query veya CPU-bound job
-
-## 4. Triage
-
-```bash
+date -u
+nproc
 uptime
-top -H -o %CPU
-ps -eo pid,ppid,cmd,%cpu,%mem --sort=-%cpu | head -20
-pidstat -u 1 5
-journalctl -u <service> --since "30 min ago" --no-pager
-dmesg -T | rg -i 'soft lockup|hung task|rcu'
-systemctl status <service> --no-pager
-```
-
-Bakilacak sinyaller:
-
-- CPU tek process'te mi toplanmis?
-- Bir worker havuzu mu sisiyor?
-- IO bekleme artmis mi? Eger `wa` yuksekse `disk-io` runbook'una gec.
-- Son deploy veya config degisimi ile zamanlama uyusuyor mu?
-
-## 5. Safe Cleanup / Recovery
-
-- Problemli batch job'u durdur.
-- Son degisiklige denk geliyorsa rollback uygula.
-- Worker sayisini veya concurrency'yi gecici olarak azalt.
-- Gerekirse `renice` ile batch islerini arkaya at.
-- Tek bir servis anormal davranıyorsa kontrollu restart yap.
-
-```bash
-systemctl restart <service>
-```
-
-Rapor işçisinin eşzamanlılığını azaltırken eşit istek hızında ölçün. `ps aux --sort=-%cpu | head -n 4` süreç ömrü boyunca ortalamayı verir. `vmstat 1 3` çıktısında son iki aralığın `r`, `id` ve `wa` değerlerini p95 ve kuyruk yaşıyla karşılaştırın. API hızlanırken kuyruk hedefi aşılırsa pilotu sonlandırın ve raporları yoğun saatlerin dışına alın.
-
-## 6. Escalation Criteria
-
-- CPU, traffic azalmasina ve job durdurulmasina ragmen dusmuyorsa.
-- Soft lockup, hung task veya kernel uyarisi varsa.
-- Host idle gorunurken belirli bir process CPU'yu tuketmeye devam ediyorsa.
-- Sorun rollback sonrasinda da devam ediyorsa.
-
-Bu durumda performans profili, recent deploy diff'i veya platform issue incelemesi gerekir.
-
-## 7. Verification
-
-```bash
-uptime
+vmstat 1 3
 ps -eo pid,ppid,cmd,%cpu,%mem --sort=-%cpu | head -10
-journalctl -u <service> --since "30 min ago" --no-pager
-curl -fsS http://127.0.0.1:<port>/healthz
+pidstat -u 1 5
 ```
 
-Beklenen sonuclar:
+**Dene** içinde dört işlemci ve `sysstat` hazırdır. `ps` süreç ömrünün ortalamasını, `pidstat` aralık ölçümlerini gösterir. Çok iş parçacıklı süreçler %100'ü aşabilir. Komut satırlarını paylaşmadan önce gizli değerleri çıkarın.
 
-- Load average dusmeli.
-- En ustteki CPU tuketen process normal seviyeye inmis olmali.
-- Alarm tekrar etmeyecek sekilde stabilize olmali.
+`vmstat` son aralıklarında `r` yüksek, `id` düşükse çalışabilir işlerin sayısını CPU kapasitesiyle karşılaştırın. `b` ve `wa` artıyorsa [disk beklemesini](disk-io.md), `st` yükseliyorsa sanallaştırma katmanını araştırın. Yük ortalaması müdahaleden sonra gecikmeli değişir.
 
-## 8. Ilgili Runbook
+```bash
+systemctl status export-worker --no-pager
+cat /etc/systemd/system/export-worker.service.d/50-local.conf
+systemctl show export-worker -p CPUQuotaPerSecUSec
+tail -n 1 worker.tsv
+```
 
-- IO ile birlikte yavasliyorsa: [Disk IO Krizi](disk-io.md)
-- Servis ayaga kalkmiyorsa: [Servis Kesintisi](service-down.md)
+Örnek yükte dört işçi %352 CPU kullanıyor. Kullanıcı isteği p95 değeri 920 ms, kuyruk yaşı 4 saniye. İş sahibiyle tekrar işleme riskini değerlendirin. Devam eden işi güvenli noktaya getirmeden yeniden başlatmayın.
+
+## Pilot işçiyi sınırlayın
+
+[CPUQuota=200%](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html) iki CPU süresine karşılık gelen toplam üst sınırdır. Belirli çekirdekleri ayırmaz. `WORKERS` uygulamanın kendi ayarıdır. Yalnız sanal pilotta ikisini birlikte uyguluyoruz. Gerçek ölçümde her değişkenin etkisini ayrı sınayın.
+
+```bash
+sudo cp -n /etc/systemd/system/export-worker.service.d/50-local.conf /etc/systemd/system/export-worker.before
+sudo nano /etc/systemd/system/export-worker.service.d/50-local.conf
+```
+
+```ini
+[Service]
+CPUQuota=200%
+Environment=WORKERS=2
+```
+
+```bash
+sudo systemd-analyze verify export-worker.service
+sudo systemctl daemon-reload
+sudo systemctl restart export-worker
+```
+
+## Sonucu doğrulayın
+
+```bash
+systemctl is-active export-worker
+systemctl show export-worker -p CPUQuotaPerSecUSec
+cat worker.tsv
+```
+
+
+## Geri dönüş provası
+
+Aşağıdaki adımlar yalnız sanal oturumda ilk ayarı geri getirir. Gerçekte önce yedeğin bu olaya ait olduğunu ve yük altında geri dönmenin güvenli olduğunu doğrulayın. Her adımda hata varsa durun.
+
+```bash
+sudo cp /etc/systemd/system/export-worker.before /etc/systemd/system/export-worker.service.d/50-local.conf
+sudo systemd-analyze verify export-worker.service
+sudo systemctl daemon-reload
+sudo systemctl restart export-worker
+systemctl show export-worker -p CPUQuotaPerSecUSec
+cat worker.tsv
+```
+
+Eğitim kaydında p95 180 ms'ye inerken kuyruk yaşı 18 saniyeye çıkar. Geri dönüşte ilk ayar ve ölçüm görülür. Bu değerler hazır örneklerdir. Gerçekte eşit trafik altında tamamlanan iş sayısı, hata oranı, p95 ve en eski işin yaşını karşılaştırın. Kuyruk hedefi aşılıyorsa işi yoğun saatlerin dışına alın. Yük diğer düğümlere yayılıyorsa [olay yönetimini](incident-response.md) başlatın.

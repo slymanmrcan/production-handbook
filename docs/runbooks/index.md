@@ -1,86 +1,57 @@
-# Runbooks
+# Olay müdahalesine başlangıç
 
-Bu bölüm, production ortamda "break-glass" müdahale akışlarını toplar. Amaç teori anlatmak değil; semptom görüldüğünde hangi komutla neye bakılacağını standartlaştırmaktır.
+Kullanıcı işlemi aksadığında veya güvenilir bir alarm geldiğinde ilk hedef etkiyi sınırlamaktır. Olay sorumlusunu, teknik müdahaleyi yapan kişiyi ve iletişim sorumlusunu belirleyin. UTC başlangıç saatini, etkilenen bölgeyi, sürümü ve işlem türünü kaydedin. İlgili otomatik dağıtımı duraklatın.
 
-## Ne Zaman Runbook Açılır?
+**Dene** her sayfada bağımsız bir eğitim ortamı açar. Adresler, PID'ler, saatler ve ölçümler örnektir. Komutları sırayla çalıştırın. Beklenen hata dışında bir adım başarısızsa durun. Düzenleyicideki örnekler yalnız belirtilen sanal dosyalar içindir. Gerçek ortamda yetkiyi, hedefi, etkiyi ve geri dönüş planını ayrıca doğrulayın.
 
-Şu durumlardan biri varsa doğrudan runbook açın:
+## İlk kaydı alın
 
-- kullanıcı etkisi başladıysa
-- hata oranı veya latency alarmı geldiyse
-- deploy sonrası sistem davranışı bozulduysa
-- DB, TLS, disk veya network tarafında servis kesintisi varsa
+```bash
+date -u
+hostname
+whoami
+systemctl --failed
+uptime
+free -h
+df -h
+df -i
+```
 
-İlk hedef root cause bulmak değil, **etkiyi sınırlandırmak ve doğru veriyi toplamak** olmalıdır.
+Örnekte `orders.service` hata durumunda. Aynı anda başka hizmetler de etkileniyorsa ortak disk, bağımlılık ve ağ yoluna bakın. Çalışan bir süreç de başarısız kullanıcı isteği üretebilir.
 
-## Kritik Başlangıç Seti
+Yeni sanal oturumda `incident.txt` yoktur. Gerçekte her olay için erişimi kısıtlı, yeni bir dosya seçin. `>` mevcut dosyayı kısaltır. `umask` önceden var olan bir dosyanın izinlerini değiştirmez.
 
-En yüksek değerli ilk runbook'lar:
+```bash
+umask
+umask 077
+date -u > incident.txt
+hostname >> incident.txt
+systemctl --failed >> incident.txt
+stat -c '%a %n' incident.txt
+cat incident.txt
+umask 022
+```
 
-- [Olay Yonetimi](incident-response.md)
-- [Şüpheli Sunucu ve Yetkisiz Erişim](suspected-compromise.md)
-- [Servis Kesintisi](service-down.md)
-- [Veritabani Down](db-down.md)
-- [Deploy Geri Alma](deploy-rollback.md)
-- [Backup Restore Basarisiz](backup-restore-fail.md)
-- [TLS Yenileme Sorunu](tls-renewal.md)
-- [Sertifika Suresi Doldu](cert-expired.md)
-- [SSH Erisim Kesildi](ssh-lockout.md)
+Örnekte dosya izni `600` olmalı. Son komut eğitim oturumunun ilk maskesine döner. Gerçekte kendi ilk değerinizi kullanın. Kayıtları yetkili olay alanına aktarın. Parolaları, anahtarları ve müşteri verilerini ayıklayın.
 
-## Kategori Bazlı Navigasyon
+## Hangi müdahale akışını açmalıyım?
 
-### Uygulama ve Deploy
+| Belirti | İzlenecek yol |
+| --- | --- |
+| Kapsam geniş veya neden belirsiz | [Olay yönetimi](incident-response.md) |
+| Beklenmeyen erişim ya da bütünlük kaybı | [Şüpheli sunucu](suspected-compromise.md) |
+| Süreç başlamıyor veya hazır olmuyor | [Servis kesintisi](service-down.md) |
+| Yeni sürüm ya da ayar hatalı | [Sürüm geri alma](deploy-rollback.md) · [Yapılandırma](config-deploy-fail.md) |
+| Yönetim erişimi kesildi | [SSH kurtarma](ssh-lockout.md) |
+| Yazma başarısız veya çok yavaş | [Disk alanı](disk-full.md) · [Inode](inode-full.md) · [G/Ç](disk-io.md) |
+| Süreç kayboluyor veya yük artıyor | [OOM](oom-kill.md) · [CPU](cpu-spike.md) |
+| TLS uyarısı | [Yenileme başarısız](tls-renewal.md) · [Geçersiz sertifika](cert-expired.md) |
+| İstemciler farklı yanıtlar alıyor | [DNS](dns-issues.md) · [Ağ gecikmesi](network-latency.md) |
+| Hedefler devreden çıktı veya trafik taştı | [Yük dengeleyici](lb-healthcheck.md) · [DDoS ve istek sınırı](ddos-rate-limit.md) |
+| Sorgu başarısız, veri eski veya yedek açılamıyor | [Veritabanı](db-down.md) · [Replika](replication-lag.md) · [Geri yükleme](backup-restore-fail.md) |
 
-- [Servis Kesintisi](service-down.md)
-- [Deploy Geri Alma](deploy-rollback.md)
-- [Config Deploy Hatasi](config-deploy-fail.md)
-- [LB Healthcheck](lb-healthcheck.md)
+## Kapatma ölçütleri
 
-### Database ve Veri Güvenliği
+Değişiklikten önceki ve sonraki aynı kullanıcı yolunu [RED ve USE ölçümleriyle](../troubleshooting/index.md) karşılaştırın. Beklenen sürüm, sağlıklı bağımlılıklar, normal hata oranı ve gecikme, azalan kuyruk ve tutarlı iş kaydı arayın. Bir kaynağı düzeltirken başka bir hizmet bozulduysa trafiği artırmayın.
 
-- [Veritabani Down](db-down.md)
-- [Replication Lag](replication-lag.md)
-- [Backup Restore Basarisiz](backup-restore-fail.md)
-
-### TLS, DNS ve Network
-
-- [TLS Yenileme Sorunu](tls-renewal.md)
-- [Sertifika Suresi Doldu](cert-expired.md)
-- [DNS Sorunlari](dns-issues.md)
-- [Network Latency](network-latency.md)
-- [DDoS / Rate Limit](ddos-rate-limit.md)
-
-### Host Kaynak ve Sistem Sağlığı
-
-- [Disk Dolu](disk-full.md)
-- [Inode Dolu](inode-full.md)
-- [Disk IO](disk-io.md)
-- [CPU Spike](cpu-spike.md)
-- [OOM Kill / Memory Leak](oom-kill.md)
-
-### Erişim ve Güvenlik
-
-- [Şüpheli Sunucu ve Yetkisiz Erişim](suspected-compromise.md)
-- [SSH Erisim Kesildi](ssh-lockout.md)
-- [Olay Yonetimi](incident-response.md)
-
-## Runbook Kullanım Kuralı
-
-Bir runbook uygularken şu bilgileri mutlaka kaydedin:
-
-- olayın başlangıç zamanı
-- etkilenen servis / domain / host
-- uygulanan komutlar
-- görülen error mesajları
-- rollback veya containment adımları
-
-Bu veri postmortem ve tekrar önleme için gereklidir.
-
-## Verify Matrix
-
-| Kontrol | Komut / İşlem | Beklenen Sonuç |
-| :------ | :------------ | :------------- |
-| Doğru runbook seçildi mi | Semptoma göre uygun sayfa açıldı mı | Yanlış problem tipi için yanlış runbook kullanılmamalı |
-| Etki kaydı alındı mı | `date -u` ve incident notu | Başlangıç zamanı ve etki alanı kayda geçmiş olmalı |
-| Evidence toplandı mı | Log / status / health çıktıları | Sonraki analiz için veri korunmuş olmalı |
-| Çıkış kriteri net mi | Runbook doğrulama adımları | Servis geri dönüşü ölçülebilir olmalı |
+Veri kaybı, yetkisiz erişim, birden fazla bölgenin etkilenmesi veya güvenli geri dönüşün bulunmaması halinde hemen ilgili nöbetçi ekibi çağırın. Bir sonraki bilgilendirme zamanını ve kalıcı düzeltmenin sahibini kaydedin.

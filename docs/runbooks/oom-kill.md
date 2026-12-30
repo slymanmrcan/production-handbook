@@ -1,100 +1,62 @@
-# OOM Kill / Memory Leak
+# Bellek baskısı ve OOM sonlandırması
 
-Bu runbook, process veya container bellek limitini astiginda uygulanir. Kernel OOM killer bir process'i oldurebilir ya da container 137 ile cikabilir.
+İşçi süreci kayboluyor veya sürekli yeniden başlıyor. Yeni işleri yavaşlatın ve yarıda kalan işlerin yeniden denenebilir olduğunu doğrulayın. İşletim sisteminin, hizmetin veya konteynerin hangi sınırı uyguladığını bulun. Bir OOM kaydı tek başına bellek sızıntısı kanıtı değildir.
 
-## 1. Etki ve Belirtiler
-
-- Servis beklenmedik sekilde restart olur.
-- Loglarda `Killed process`, `Out of memory` veya exit code `137` gorulur.
-- Uygulama yavaslar, swap artar veya node genelinde bellek baskisi olusur.
-- Tekrar eden OOM'lar servis stabilitesini bozabilir.
-
-## 2. Immediate Containment
-
-- Problemli servisi restart loop'tan cikar.
-- Yeni deploy veya batch isleri durdur.
-- Eger trafik etkileniyorsa saglam replica'ya yonlendir.
-- Yuksek bellek kullanan komsu process'leri de kontrol et.
+## Sonlandırma kanıtını bulun
 
 ```bash
-systemctl stop <service>
-```
-
-## 3. Likely Failure Modes
-
-- Memory leak
-- Kisa sureli peak traffic veya concurrency patlamasi
-- Container memory limitinin fazla dusuk olmasi
-- Cache / queue / batch worker sayisinin fazla olmasi
-- Swap yok veya cok az
-- Yakinda yapilan deploy ile memory footprint artisi
-
-## 4. Triage
-
-```bash
+date -u
 free -h
-ps -eo pid,ppid,cmd,%mem,rss --sort=-rss | head -20
-top -o %MEM
-journalctl -k -b --no-pager | rg -i 'oom|out of memory|killed process'
-systemctl status <service> --no-pager
-systemctl show <service> -p MemoryCurrent -p MemoryMax -p OOMPolicy -p Restart
-docker stats --no-stream
+swapon --show
+vmstat 1 3
+sudo journalctl -k -b --no-pager | grep 'Killed process'
 ```
 
-Bakilacak sinyaller:
-
-- OOM tek bir process'i mi vurdu, yoksa node genelinde mi oldu?
-- Servis memory limitine sistematik olarak mi carpiyor?
-- RSS surekli buyuyor mu?
-- Son deploy ile baslangic noktasi eslesiyor mu?
-
-Container kullaniyorsan ilgili container limitini de dogrula:
+**Dene** seçilmiş bir çekirdek kaydını gösterir. `render` hizmeti kendi cgroup sınırına ulaşıyor. Sunucuda hâlâ bellek bulunabilir. Gerçekte olayın aynı açılışta olduğunu doğrulayın. Eşleşme yoksa erişim hatalarını, önceki açılışı, kullanıcı alanındaki bellek yöneticisini ve konteyner olaylarını inceleyin.
 
 ```bash
-docker inspect <container> --format '{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}'
+systemctl is-active render
+systemctl show render -p MemoryCurrent -p MemoryMax
+grep '^oom_kill ' /sys/fs/cgroup/system.slice/render.service/memory.events
+cat /etc/systemd/system/render.service.d/50-local.conf
 ```
 
-## 5. Safe Cleanup / Recovery
+[Cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html) için gerçek yolu `systemctl show render -p ControlGroup --value` ile bulun. `memory.events` sayaçları alt grupları da kapsayabilir. Başlangıç değerini, süreç grubu kimliğini ve gözlem süresini kaydedin.
 
-- Yalnizca bir kez restart et; tekrar OOM oluyorsa root cause olmadan loop'a alma.
-- Memory leak supheliyse son deploy'u rollback et.
-- Gerekirse gecici olarak concurrency dusur veya worker sayisini azalt.
-- Systemd unit icin gecici runtime limit koyabilirsin.
+## Sınırı koruyarak eşzamanlılığı azaltın
+
+Sanal uygulamada dört işçi var. Bir işçi yaklaşık 180 MiB kullanabiliyor. Ortak bellek, ek süreçler ve önbellek nedeniyle toplamı ayrıca ölçün. [MemoryMax](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html) örnekte 512 MiB. Sınırı kaldırmadan iki işçiyi deneyin.
+
+Yalnız provada işleri güvenli noktada durdurun. Her doğrulama başarısızlığında işlemi kesin.
 
 ```bash
-systemctl set-property --runtime <service> MemoryMax=1G
-systemctl restart <service>
+sudo cp -n /etc/systemd/system/render.service.d/50-local.conf /etc/systemd/system/render.before
+sudo nano /etc/systemd/system/render.service.d/50-local.conf
 ```
 
-- Container tarafinda limit gerekiyorsa compose veya deploy spec ile duzelt.
-- `echo 3 > /proc/sys/vm/drop_caches` kullanma; bu OOM'u cozmeye calisirken sistemi gereksiz oynatir.
-
-## 6. Escalation Criteria
-
-- Ayni servis 15-30 dakika icinde tekrar OOM oluyorsa.
-- Node uzerinde birden fazla servis etkileniyorsa.
-- Swap thrash veya cgroup OOM devam ediyorsa.
-- Son deploy ile baslayan ve rollback sonrasinda da devam eden memory growth varsa.
-
-Bu durumda uygulama owner'i ile birlikte heap profile, concurrency ve limit ayari incelenmeli.
-
-## 7. Verification
+```ini
+[Service]
+Environment=WORKERS=2
+MemoryMax=512M
+```
 
 ```bash
-journalctl -k -b --no-pager | rg -i 'oom|out of memory|killed process'
-free -h
-ps -eo pid,ppid,cmd,%mem,rss --sort=-rss | head -10
-systemctl status <service> --no-pager
-curl -fsS http://127.0.0.1:<port>/healthz
+sudo systemd-analyze verify render.service
+sudo systemctl daemon-reload
+sudo systemctl restart render
 ```
 
-Beklenen sonuclar:
+## Sonucu doğrulayın
 
-- Yeni OOM kaydi olmamali.
-- RSS stabil kalmali.
-- Servis saglik kontrolunu gecmeli.
+```bash
+systemctl is-active render
+systemctl show render -p MemoryCurrent -p MemoryMax
+grep '^oom_kill ' /sys/fs/cgroup/system.slice/render.service/memory.events
+sudo journalctl -k -b --no-pager | grep 'Killed process'
+```
 
-## 8. Ilgili Runbook
+Eğitimde yeni grubun sayacı 0, eski sonlandırma hâlâ günlükte. Gerçekte yeniden başlatma sayacı her zaman sıfırlamaz. Aynı grubun sayacında artış, belleğin yük bittikten sonra geri düşüp düşmediği, iş başarısı ve kuyruk yaşı önemlidir.
 
-- Genel servis geri kazanimi icin: [Servis Kesintisi](service-down.md)
-- CPU ile birlikte artiyorsa: [CPU Spike](cpu-spike.md)
+## Geri dönüş ve devir
+
+İş teslim süresi bozulursa yükü başka sağlıklı işçilere aktarın. Önceki çalışan kesiti güvenli kapasitede geri yükleyip doğrulama sırasını tekrar edin. Aynı yükte dört işçiye dönmek arızayı tekrarlayabilir. Devam eden büyümede sürüm, yük ve zaman serisini uygulama ekibine verin. [Servis kesintisi](service-down.md) veya [geri alma](deploy-rollback.md) akışını başlatın.

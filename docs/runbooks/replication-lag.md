@@ -1,137 +1,59 @@
-# Replication Lag
+# Replika gecikmesi
 
-Bu runbook, replication lag artisinda okuma tutarsizligi ve failover riskini azaltmak icin kullanilir. Amaç önce lag'i ölçmek, sonra lag yapan nedeni izole etmektir.
+Sipariş kaydı bir uçta güncel, diğerinde eski görünüyor. Tutarlılık isteyen okumaları geciken hedeften çıkarın. Ana sunucunun kapasitesini doğrulamadan tüm okumaları ona taşımayın. Yazma hedefini değiştirmeyin.
 
-## Etki
+## PostgreSQL'de aktarım ve uygulamayı ayırın
 
-- Replica stale veri döndürür.
-- Read-only traffic yanlış sonuç alabilir.
-- Failover kararı riskli hale gelir.
-- Backup veya analytics job'ları gecikir.
-
-## Tipik Failure Mode'lar
-
-- Uzun süren transaction
-- IO bottleneck
-- Disk doluluğu
-- Network gecikmesi
-- Replika uygulamasi paused / broken
-- WAL / binlog birikmesi
-- Schema migration veya lock baskısı
-
-## 1. Hemen Etkiyi Sinirla
-
-- Lagli replica'ya giden read traffic'i kes.
-- Failover'a acele etme; lag varken promote etmek veri kaybı üretebilir.
-- Write-heavy job'ları geçici olarak durdur.
-
-## 2. Postgres Triage
-
-Primary tarafında:
+**Dene** içindeki PostgreSQL 17 oturumu yalnız eğitim replikasına bağlıdır. Bakım tamamlanmış ve WAL uygulamasına devam izni verilmiştir. Gerçekte küme kimliğini, sunucu rolünü, bakım kaydını ve veri sahibinin kararını doğrulayın.
 
 ```bash
-psql -c "select application_name, state, sync_state, write_lag, flush_lag, replay_lag from pg_stat_replication;"
+date -u
+psql -XAtc 'SELECT pg_is_in_recovery();'
+psql -XAtc 'SELECT pg_get_wal_replay_pause_state();'
+psql -XAtc 'SELECT pg_wal_lsn_diff(pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn());'
 ```
 
-Replica tarafında:
+[PostgreSQL kurtarma işlevlerinde](https://www.postgresql.org/docs/17/functions-admin.html) `t` kurtarma halinde olunduğunu gösterir. `paused` gerçekten duraklatılmış, `pause requested` isteğin henüz tamamlanmadığı anlamına gelir. Noktasal kurtarma, planlı gecikme veya inceleme nedeniyle bekletiliyorsa devam ettirmeyin.
+
+Örnekte alınan ve uygulanan WAL konumlarının farkı 4.451.680 bayttır. Bu sayı yalıtılmış denemeden alınmıştır. Saniye cinsinden gecikmeyi veya ana sunucuda henüz gönderilmeyen veriyi göstermez. Boş değer ölçümün kullanılamadığı anlamına gelebilir.
 
 ```bash
-psql -c "select pg_is_in_recovery();"
-psql -c "select now() - pg_last_xact_replay_timestamp() as lag;"
-psql -c "select pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();"
-journalctl -u postgresql --since "30 min ago" --no-pager
-```
-
-## 3. MySQL / MariaDB Triage
-
-```bash
-mysql -e "SHOW REPLICA STATUS\\G"
-mysql -e "SHOW SLAVE STATUS\\G"
-journalctl -u mysql --since "30 min ago" --no-pager
-```
-
-Aranacak alanlar:
-
-- `Seconds_Behind_Master`
-- IO / SQL thread status
-- Last error
-- Relay log / binlog position
-
-## 4. Host ve IO Kontrolu
-
-```bash
-uptime
-free -h
 df -h
 df -i
-top -b -n1 | head -n 30
+vmstat 1 3
 ```
 
-IO sorunu şüphesi varsa:
+Gerçekte ana sunucuda `pg_stat_replication` içindeki gönderme, yazma, kalıcılaştırma ve uygulama konumlarını karşılaştırın. Replikada `pg_stat_wal_receiver` ve günlükleri inceleyin. Sessiz bir sistemde son işlemin yaşı artabilir. Bağlantı kesikken de yerel WAL farkı sıfır olabilir.
+
+## Yalnız onaylı beklemeyi kaldırın
+
+:::caution[Veri durumunu ilerleten işlem]
+Aşağıdaki komut yalnız örnekteki yetkili replika içindir. Uygulanan WAL, yeniden duraklatarak geri alınamaz. Hedef, izin veya kurtarma noktası belirsizse durun.
+:::
 
 ```bash
-iostat -xz 1 3 2>/dev/null || true
+psql -XAt -v ON_ERROR_STOP=1 -c 'SELECT pg_wal_replay_resume();'
+echo $?
 ```
-
-## 5. Hızlı Recovery
-
-### Replica yeniden baglanma
-
-Postgres'te replika bağlantısı düştüyse servis ve replication config kontrolü yap:
 
 ```bash
-systemctl restart postgresql
+psql -XAtc 'SELECT pg_is_in_recovery();'
+psql -XAtc 'SELECT pg_get_wal_replay_pause_state();'
+psql -XAtc 'SELECT pg_wal_lsn_diff(pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn());'
 ```
 
-MySQL'de:
+Sanal örnek bir sonraki ölçüme geçer. Rol `t` kalır, durum `not paused` ve fark 0 olur. Gerçekte uygulama zaman alır. Düzenli ölçümlerde farkın azaldığını, aktarımın sürdüğünü ve bilinen bir iş kaydının doğru sürümde olduğunu doğrulayın.
 
-```bash
-mysql -e "START REPLICA;"
-mysql -e "STOP REPLICA; START REPLICA;"
-```
+## MySQL ve MariaDB için ayrı yol
 
-### Read traffic'i koru
+Gerçek sistemde sürümün ve kanalın desteklediği durum komutunu kullanın. [MySQL 8.4](https://dev.mysql.com/doc/refman/8.4/en/show-replica-status.html) için `SHOW REPLICA STATUS\G` çıktısında alıcı ve uygulayıcı durumunu, son hatayı ve kanal adını inceleyin. `Seconds_Behind_Source` tek başına yeterli değildir. MariaDB sürümünüzün alan adlarını kullanın.
 
-Lag yüksekse kullanıcıya stale veri servis etmeyi durdurmak daha doğrudur. Read replica yerine primary kullanmayı geçici olarak düşün.
-
-### Büyük backlog varsa yeniden kur
-
-Lag saatler seviyesindeyse veya replication bozulmuşsa replica'yı yeniden seed etmek daha güvenli olabilir.
-
-## 6. Dogrulama
-
-MySQL 8.4 tek kanallı kurulumunda aşağıdaki sorguyu `worker-errors.sql` olarak inceleyip `mysql -NB < worker-errors.sql` ile çalıştırın. Birden fazla kanalda `CHANNEL_NAME` alanını da seçin.
+MySQL 8.4'te yetkili, salt okunur oturumla işçi hatalarını kanal bazında inceleyin.
 
 ```sql
-SELECT WORKER_ID, LAST_ERROR_NUMBER
+SELECT CHANNEL_NAME, WORKER_ID, LAST_ERROR_NUMBER
 FROM performance_schema.replication_applier_status_by_worker
 WHERE LAST_ERROR_NUMBER <> 0;
 ```
 
-PostgreSQL için `SELECT pg_get_wal_replay_pause_state();` sonucu `paused` ise [duraklatma nedenini](https://www.postgresql.org/docs/16/functions-admin.html) ve kurtarma planını doğrulayın. Onay öncesinde uygulamayı sürdürmeyin. MySQL tarafında `SHOW REPLICA STATUS\G` çıktısında alıcı çalışırken SQL işçisi 1062 ile durmuşsa çakışan satırı kaynakla karşılaştırın. İşlemi atlamayın. Her iki durumda da okuma trafiğini ancak örnek iş verisi güncel olduğunda açın.
-
-| Kontrol | Komut | Beklenen Sonuç |
-| :------ | :---- | :------------- |
-| Replica recovery | `psql -c "select pg_is_in_recovery();"` | `t` dönmeli |
-| Postgres lag | `psql -c "select now() - pg_last_xact_replay_timestamp();"` | Kabul edilebilir seviyede olmalı |
-| MySQL lag | `mysql -e "SHOW REPLICA STATUS\\G"` | `Seconds_Behind_Master` düşük olmalı |
-| Thread status | `mysql -e "SHOW REPLICA STATUS\\G" \| rg 'Replica_IO_Running\|Replica_SQL_Running'` | İki thread de çalışmalı |
-| Host sağlığı | `df -h && free -h` | Disk ve memory pressure olmamalı |
-
-## 7. Escalation Kriterleri
-
-- Lag sürekli artıyorsa
-- Replica error state'e girdiyse
-- Primary tarafında yoğun lock / IO varsa
-- WAL / binlog birikimi beklenmedik şekilde büyüyorsa
-- Failover kararı veri kaybı riski taşıyorsa
-
-## 8. Evidence Toplama
-
-```bash
-mkdir -p /tmp/incident-evidence
-psql -c "select application_name, state, sync_state, write_lag, flush_lag, replay_lag from pg_stat_replication;" > /tmp/incident-evidence/pg-stat-replication.txt 2>&1
-psql -c "select now() - pg_last_xact_replay_timestamp() as lag;" > /tmp/incident-evidence/pg-lag.txt 2>&1
-mysql -e "SHOW REPLICA STATUS\\G" > /tmp/incident-evidence/mysql-replica-status.txt 2>&1
-journalctl -u postgresql --since "1 hour ago" --no-pager > /tmp/incident-evidence/postgresql-journal.txt 2>&1
-```
+1062 hatasında çakışan satırı kaynakla karşılaştırın. İşlem atlamayın. Biriken WAL veya binlog alanı tehdit ediyorsa, gerekli günlükler artık yoksa ya da doğrulama tutmuyorsa replikayı trafik dışında bırakın. Veritabanı ekibiyle [doğrulanmış yedekten](backup-restore-fail.md) yeniden kurulum planlayın. Son sağlam konumu, zaman aralığını ve etkilenen okumaları kaydedin.

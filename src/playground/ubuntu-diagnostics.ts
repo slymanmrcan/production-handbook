@@ -116,11 +116,11 @@ function lookupAction(raw: string, cmd: string, fs: Files, packages: Set<string>
 }
 
 export function diagnosticSession(guide: string, files: Map<string,string>, fs: Files, packages: Set<string>, running: Set<string>) {
-  if (guide !== 'reference' && !guide.startsWith('reference/commands/') &&
+  if (guide !== 'runbooks/disk-full' && guide !== 'reference' && !guide.startsWith('reference/commands/') &&
       guide !== 'troubleshooting' && !guide.startsWith('troubleshooting/')) return;
   const task = workshops[guide];
   const file = guide === 'reference/commands/file';
-  const disk = guide === 'reference/commands/disk' ? createLab('runbooks/disk-full') : undefined;
+  const disk = guide === 'reference/commands/disk' || guide === 'runbooks/disk-full' ? createLab('runbooks/disk-full') : undefined;
   const network = guide === 'reference/commands/network';
   const dns = guide === 'troubleshooting/network';
   const batch = guide === 'reference/commands/system';

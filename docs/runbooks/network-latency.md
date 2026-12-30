@@ -1,139 +1,66 @@
-# Network Latency Spike
+# Ağ gecikmesi artışı
 
-Bu runbook, network gecikmesi ve packet loss artisinda uygulanacak teshis ve azaltma akisini standardize eder. Amac "internet yavas" demek yerine hangi hop'ta sorun oldugunu bulmaktir.
+Aynı rotayı aynı istemci bölgesinden, benzer trafik altında ölçün. DNS, TCP, TLS, ilk bayt ve yanıtın tamamlanması için süreleri ayrı kaydedin. Belirti tek bir bölgeye özgüyse sağlıklı bölgeyle karşılaştırın. Erişimi riske atacak ağ servisi yeniden başlatmalarından kaçının.
 
-## Etki
-
-- Uygulama timeout verir.
-- LB healthcheck fail olabilir.
-- DB baglantilari yavaslar.
-- SSH oturumlari takilabilir.
-
-## Tipik Failure Mode'lar
-
-- Upstream router / provider impairment
-- Host NIC saturation
-- Packet loss
-- MTU mismatch
-- DNS degil ama DNS gibi gorunen network timeout
-- Cloud security group / NACL / firewall sorunlari
-- Ayni hostta CPU pressure veya IO bottleneck
-
-## 1. Hemen Etkiyi Sinirla
-
-- Batch job ve yüksek hacimli trafik üretimini durdur.
-- Gerekirse ilgili host veya node'u trafikten çıkar.
-- Sorun tek bir servisle sınırlıysa o servisin concurrency'sini düşür.
-
-## 2. Gecikmeyi ve Loss'u Olc
-
-Önce referans veriyi topla:
+## Bekleme nerede başlıyor?
 
 ```bash
 date -u
-hostname
-uptime
-ping -c 20 1.1.1.1
-ping -c 20 8.8.8.8
-mtr -rw example.com
-curl -o /dev/null -s -w 'connect=%{time_connect} ttfb=%{time_starttransfer} total=%{time_total}\n' https://example.com
-```
-
-`mtr` yoksa:
-
-```bash
-traceroute example.com
-```
-
-## 3. Host Tarafini Kontrol Et
-
-Network problemi gibi görünen şey bazen host kaynak problemidir.
-
-```bash
-ip -s link
+ip -br a
 ip route
-ss -s
-top -b -n1 | head -n 20
-journalctl -k --since "30 min ago" --no-pager | rg -i 'link|mtu|reset|timeout|drop'
+resolvectl status
+vmstat 1 3
 ```
 
-Aranacak işaretler:
-
-- NIC error / drop sayıları
-- route değişimi
-- aşırı bağlantı sayısı
-- kernel log'unda reset veya MTU uyarısı
-
-## 4. Uzak Noktayi Ayir
-
-Kendi host'una mi, yoksa karşı servise mi problem var ayır:
+Doygun CPU veya disk varsa [kaynak analizini](../troubleshooting/performance.md) izleyin. Gerçek olayda [istemciden süreleri ölçün](../troubleshooting/network.md). Sadece bir ara yönlendiricinin yanıt vermemesi son hedefte paket kaybını kanıtlamaz.
 
 ```bash
-ping -c 5 127.0.0.1
-ping -c 5 <gateway-ip>
-ping -c 5 1.1.1.1
-curl -fsS http://127.0.0.1/healthz
-curl -fsS https://<upstream>/healthz
+systemctl is-active nginx
+tail -n 1 upstream.log
+tail -n 1 latency.tsv
 ```
 
-Eger lokal health geçiyor ama disari çıkışta sorun varsa network path'te problem vardır.
+**Dene** içinde `upstream.log` olay öncesindeki bağlantı, başlık ve yanıt sürelerini saniye cinsinden gösteren örnek kesittir. `latency.tsv` iki farklı ayar için hazırlanmış ilk bayt örneklerini içerir. Bu dosyalar gerçek bir ağ ölçümü yapmaz.
 
-## 5. Hızlı Recovery
+| Bulgu | Karar |
+| --- | --- |
+| DNS süresi yüksek | Aynı ağda [çözümleyici ve yetkili kaydı](dns-issues.md) karşılaştırın. |
+| TCP veya TLS uzuyor | Rota, yeni bağlantı sayısı, yeniden iletimler ve [sertifika zincirini](cert-expired.md) inceleyin. |
+| Bağlantı hızlı, başlık gecikiyor | Uygulama sırası, sorgular, uzak servisler ve kilitlere bakın. |
+| Yalnız büyük yanıtlar yavaş | Yanıt boyutunu, aktarım hızını ve ağ sınırlarını karşılaştırın. |
 
-### Interface reset
+## Bağlantı kullanımını tek rotada sınayın
+
+Örnekte Nginx 1.28 üzerindeki [upstream keepalive havuzu](https://nginx.org/en/docs/http/ngx_http_upstream_module.html) hazır ve backend HTTP/1.1 destekliyor. Konum kesiti her istekte bağlantıyı kapatıyor. Bu değişikliği WebSocket konumuna taşımayın. Mevcut `Host` ve iletim başlıklarını koruyun.
 
 ```bash
-sudo ip link set <iface> down
-sudo ip link set <iface> up
+cat /etc/nginx/snippets/keepalive.conf
+sudo cp -n /etc/nginx/snippets/keepalive.conf /etc/nginx/keepalive.before
+sudo nano /etc/nginx/snippets/keepalive.conf
 ```
 
-### Network service restart
+```nginx
+proxy_http_version 1.1;
+proxy_set_header Connection "";
+```
 
 ```bash
-sudo systemctl restart systemd-networkd 2>/dev/null || true
-sudo systemctl restart NetworkManager 2>/dev/null || true
+sudo nginx -t && sudo systemctl reload nginx
+systemctl is-active nginx
+cat latency.tsv
 ```
 
-### Problemli upstream veya route'u bypass et
 
-Eger özel bir route kötüleştiyse geçici olarak çalışır rotaya dönün ve değişikliği kaydedin.
+## Geri dönüş provası
 
-## 6. Dogrulama
-
-Aynı hedefte iki yolu karşılaştırırken TCP bağlantısı, TLS, ilk bayt ve toplam süreyi aynı sırada kaydedin. DNS için `dig`, yol ölçümü için `mtr` kurulu olmalı.
+Yalnız sanal ortamda ilk davranışı yeniden üretin. Gerçekte önce yedeğin bu değişikliğe ait olduğunu ve geri dönüşün güvenli olduğunu doğrulayın.
 
 ```bash
-TIMINGS='%{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}\n'
-curl -sS -o /dev/null -w "$TIMINGS" https://orders.example.com/reports
-curl -sS -o /dev/null -w "$TIMINGS" https://orders.example.com/healthz
+sudo cp /etc/nginx/keepalive.before /etc/nginx/snippets/keepalive.conf
+sudo nginx -t && sudo systemctl reload nginx
+cat latency.tsv
 ```
 
-Süreler saniyedir ve başlangıçtan itibaren ölçülür. TCP ve TLS benzerken yalnız raporda ilk bayt gecikiyorsa uygulama ve bağımlılık sürelerini inceleyin.
+Pilot yükünde ilk bayt örneği yaklaşık 420 ms'den 94 ms'ye iner. Geri dönüşte ilk örnek yeniden görünür. Gerçekte yeni bağlantı sayısı, p95, hata oranı, açık bağlantılar ve backend kapasitesini aynı aralıkta inceleyin. Boş bağlantı havuzu toplam bağlantı sınırı koymaz.
 
-| Kontrol | Komut | Beklenen Sonuç |
-| :------ | :---- | :------------- |
-| RTT sabit mi | `ping -c 20 1.1.1.1` | Ortalama gecikme normale dönmeli |
-| Route doğru mu | `ip route get 1.1.1.1` | Beklenen gateway görünmeli |
-| Packet loss var mı | `mtr -rw example.com` | Loss yüzde düşük olmalı |
-| Host yükü normal mi | `uptime` ve `top -b -n1` | CPU spike olmamalı |
-| Uygulama cevap veriyor mu | `curl -fsS https://<app>/healthz` | Timeout olmamalı |
-
-## 7. Escalation Kriterleri
-
-- Paket kaybı yüzde 1-2 üzerinde kalıyorsa
-- 10 dakikada düzelme yoksa
-- Sorun provider / upstream ISP tarafına işaret ediyorsa
-- Aynı anda birden fazla host etkileniyorsa
-- MTR ilk hop'tan itibaren kötüleşiyorsa
-
-## 8. Evidence Toplama
-
-```bash
-mkdir -p /tmp/incident-evidence
-date -u > /tmp/incident-evidence/time.txt
-hostname > /tmp/incident-evidence/hostname.txt
-ip -s link > /tmp/incident-evidence/ip-link.txt
-ip route > /tmp/incident-evidence/ip-route.txt
-ping -c 20 1.1.1.1 > /tmp/incident-evidence/ping-1.1.1.1.txt
-mtr -rw example.com > /tmp/incident-evidence/mtr-example.txt
-```
+Gecikme devam ederse uçtan uca ölçümleri, bölgeyi, kaynak ve hedefi, değişiklik saatini kayıt altına alın. Birden çok serviste aynı yol etkileniyorsa ağ sağlayıcısına devredin.

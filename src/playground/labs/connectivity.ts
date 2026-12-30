@@ -51,7 +51,7 @@ curl -fsS ${url}`,
       }
       if (command === 'curl -fsS ' + url) {
         healthy = expired;
-        return healthy ? '{"status":"ok","node":"edge-02"}' : fail('curl: (22) The requested URL returned error: 503');
+        return healthy ? '{"status":"ok","node":"edge-02"}' : fail('curl: (22) The requested URL returned error: 503',22);
       }
     },
   };
@@ -119,7 +119,7 @@ sudo nginx -t && sudo systemctl reload nginx`,
       }
       if (/^curl -(I|sI|fsSI) https:\/\/shop\.example\.com\/?$/.test(command)) {
         healthy = updated;
-        return healthy ? 'HTTP/2 200\nserver: nginx' : fail('curl: (60) SSL certificate problem: unable to get local issuer certificate');
+        return healthy ? 'HTTP/2 200\nserver: nginx' : fail('curl: (60) SSL certificate problem: unable to get local issuer certificate',60);
       }
       if (/^curl .*-(?:\w*k|\-insecure)/.test(command)) return guard('TLS doğrulamasını açık tut.');
     },

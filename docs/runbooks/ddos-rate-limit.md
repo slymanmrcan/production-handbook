@@ -1,112 +1,59 @@
-# DDoS / Rate Limit
+# Trafik taşması ve istek sınırı
 
-Bu runbook, L7 trafik patlamasi veya rate-limit ihtiyaci oldugunda uygulanacak ilk savunma katmanini tanimlar. Amaç önce servisi ayakta tutmak, sonra kötü trafik kaynagini sinirlendirmektir.
+Ani yükü önce kapsamına göre ayırın. Kampanya, istemci tekrarları, yavaş bağımlılık ve kötüye kullanım benzer belirtiler verebilir. Bağlantı kapasitesi veya sağlayıcı hattı doluyorsa gecikmeden CDN, ağ sağlayıcısı ve güvenlik ekibini devreye alın. Sunucudaki HTTP sınırı doymuş bir hattın kapasitesini geri getirmez.
 
-## Etki
-
-- CPU ve bağlantı sayısı artar.
-- Nginx / app 429, 499, 502 veya timeout üretir.
-- Legit trafik yavaşlar.
-- Load balancer healthcheck fail olabilir.
-
-## Tipik Failure Mode'lar
-
-- Gercek saldırı
-- Bot / scraper trafiği
-- Hatalı client retry loop
-- Bir endpoint'in pahalı hale gelmesi
-- Cache devre dışı kalması
-
-## 1. Hemen Etkiyi Sinirla
-
-Öncelik sırası:
-
-1. CDN / WAF / edge rate limit aç
-2. En pahalı endpointleri kısıtla
-3. Abusive IP'leri blokla
-4. Gerekirse geçici bakım sayfasına dön
-
-## 2. Trafik Kaynagini Bul
-
-Nginx access log'dan top source IP'leri çıkar:
+## Etkilenen rotayı belirleyin
 
 ```bash
-awk '{print $1}' /var/log/nginx/access.log | sort | uniq -c | sort -nr | head -n 20
-tail -n 100 /var/log/nginx/access.log
-journalctl -u nginx --since "10 min ago" --no-pager
-```
-
-Bağlantı sayisini gör:
-
-```bash
-ss -Htan state established '( sport = :80 or sport = :443 )' | wc -l
-ss -Htan state syn-recv '( sport = :80 or sport = :443 )' | wc -l
-```
-
-## 3. Hızlı Savunma
-
-### Abusive IP blokla
-
-```bash
-sudo ufw deny from 203.0.113.0/24 to any port 80 proto tcp
-sudo ufw deny from 203.0.113.0/24 to any port 443 proto tcp
-```
-
-### Nginx rate limit devreye al
-
-Eger config hazirsa:
-
-```bash
-sudo nginx -t
-sudo systemctl reload nginx
-```
-
-Örnek yaklaşım:
-
-- `/login`, `/api/auth`, `/search` gibi pahalı endpointlere limit uygula
-- statik dosyalar için cache açık tut
-- agresif botlara 429 dön
-
-### Cahilce değil, kontrollü kısıtla
-
-Sadece SSH'ye `ufw limit ssh` uygulamak bu sorunu çözmez; bu, yalnızca SSH brute-force için kullanılır. DDoS / rate-limit için asıl karar uygulama katmanında veya edge'de verilmelidir.
-
-## 4. Host Sagligini Kontrol Et
-
-```bash
+date -u
 uptime
-top -b -n1 | head -n 20
-free -h
-ss -s
+vmstat 1 3
+sudo ss -lntup
+systemctl is-active nginx
+tail -n 1 replay.tsv
+curl -I https://app.example.com/healthz
 ```
 
-CPU veya connection backlog host seviyesinde eriyor mu kontrol edin.
+Dinleyici listesi istek hızı vermez. Dakika başına istekleri, durum kodlarını, p95'i ve upstream kuyruğunu rota bazında karşılaştırın. Yalnız yetkili kişilerin erişebildiği kayıtlarda çalışın. Sorgu dizilerini ve kişisel verileri paylaşmayın.
 
-## 5. Dogrulama
+**Dene** içinde aynı 100 arama isteği için hazırlanmış iki eğitim kaydı var. Canlı trafik üretilmez. İlk örnekte 40 istek aşırı yük nedeniyle sonuçlanamıyor.
 
-| Kontrol | Komut / İşlem | Beklenen Sonuç |
-| :------ | :------------ | :------------- |
-| Legit trafik çalışıyor mu | `curl -fsS https://<app>/healthz` | 200 dönmeli |
-| Abusive IP bloklu mu | `sudo ufw status numbered` | Beklenen deny kuralı görünmeli |
-| Nginx rate limit aktif mi | `nginx -T \| rg -n 'limit_req\|limit_conn'` | Limit kuralları görünmeli |
-| Bağlantı sayısı normale döndü mü | `ss -Htan state established '( sport = :80 or sport = :443 )' \| wc -l` | Sayı düşmeli |
-| Uygulama hala ayakta mı | `systemctl status nginx` | `active` olmalı |
+## Dar kapsamlı koruma uygulayın
 
-## 6. Escalation Kriterleri
+Örnekte `http` bağlamında `search` bölgesi, hız ve güvenilir istemci adresi seçimi önceden doğrulanmış. Kesit yalnız `/search` konumundadır. CDN arkasında keyfi istemci başlıklarına güvenmeyin. Çok sayıda kullanıcı aynı kurumsal IP'yi paylaşabilir. Mevcut genel kuralların miras alınmasını denetleyin.
 
-- Trafik edge / WAF olmadan sürdürülemiyorsa
-- Legit kullanıcılar da ciddi etkileniyorsa
-- Attack CPU, bandwidth veya connection limitlerini aşıyorsa
-- Aynı anda başka bir incident'i tetikliyorsa
-
-Bu durumda provider, CDN veya upstream WAF ekibi ile birlikte çalışın.
-
-## 7. Evidence Toplama
+Gerçekte [Nginx limit_req](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html) için önce ölçüm kipinde etkilenecek meşru istekleri inceleyin. `burst=10` izin verilen ek istek kapasitesidir. `nodelay` bu kapasite içindeki istekleri bekletmeden geçirir. Hız mevcut bölgeden gelir.
 
 ```bash
-mkdir -p /tmp/incident-evidence
-awk '{print $1}' /var/log/nginx/access.log | sort | uniq -c | sort -nr | head -n 20 > /tmp/incident-evidence/top-ips.txt
-tail -n 100 /var/log/nginx/access.log > /tmp/incident-evidence/nginx-access-tail.txt
-journalctl -u nginx --since "30 min ago" --no-pager > /tmp/incident-evidence/nginx-journal.txt
-ss -s > /tmp/incident-evidence/ss-summary.txt
+cat /etc/nginx/snippets/search-limit.conf
+sudo cp -n /etc/nginx/snippets/search-limit.conf /etc/nginx/search-limit.before
+sudo nano /etc/nginx/snippets/search-limit.conf
 ```
+
+```nginx
+limit_req zone=search burst=10 nodelay;
+limit_req_status 429;
+```
+
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+systemctl is-active nginx
+tail -n 1 replay.tsv
+curl -I https://app.example.com/healthz
+```
+
+
+## Geri dönüş provası
+
+Yalnız sanal ortamda ilk davranışı yeniden üretin. Gerçekte önce yedeğin bu değişikliğe ait olduğunu ve geri dönüşün güvenli olduğunu doğrulayın.
+
+```bash
+sudo cp /etc/nginx/search-limit.before /etc/nginx/snippets/search-limit.conf
+sudo nginx -t && sudo systemctl reload nginx
+tail -n 1 replay.tsv
+curl -I https://app.example.com/healthz
+```
+
+Eğitim pilotunda 90 istek tamamlanır, 10 istek 429 alır. Sağlık yolu 200 kalır. Geri dönüşte başlangıç kaydı görülür. Gerçekte 429 sayısının tek başına düşmesi başarı ölçütü değildir. Meşru kullanıcıların tamamlayabildiği işlem sayısını, 5xx oranını ve gecikmeyi birlikte değerlendirin.
+
+Yanlış engelleme artarsa önceki dar kapsamlı ayara dönün. Ağ korumasını topluca kapatmayın. Doygunluk veya kimlik bilgisi ihlali şüphesi sürüyorsa zaman aralığı, etkilenen rotalar ve kimliksizleştirilmiş ölçümlerle [olay ekibine](incident-response.md) devredin.

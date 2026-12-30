@@ -13,7 +13,8 @@ const restic = 'restic --repository-file /etc/restic/repository --password-file 
 const denied = () => fail('Permission denied');
 
 export function recoverySession(guide: string, files: Map<string,string>, fs: Files, packages: Set<string>, running: Set<string>) {
-  const backup = guide === 'how-to/backups', drill = guide === 'how-to/disaster-recovery-drill';
+  const restoreIncident = guide === 'runbooks/backup-restore-fail';
+  const backup = guide === 'how-to/backups', drill = guide === 'how-to/disaster-recovery-drill' || restoreIncident;
   const timeshift = guide === 'how-to/snapshots', clone = guide === 'how-to/system-clone';
   if (!backup && !drill && !timeshift && !clone) return;
   const password = '/etc/restic/password', repo = '/etc/restic/repository';
@@ -22,6 +23,7 @@ export function recoverySession(guide: string, files: Map<string,string>, fs: Fi
   const key = 'SIMULATION ONLY\n';
   const trusted = digest + '  ' + dump + '\n';
   let snapshot = '', passed = false, checksum = false, ready = false, restored = false;
+  let targetChecked = !restoreIncident;
   if (backup || drill) {
     fs.fixture(dump,sample,0o600);
     fs.entries.get(dir)!.mode = 0o750;
@@ -33,6 +35,7 @@ export function recoverySession(guide: string, files: Map<string,string>, fs: Fi
     fs.entries.get('/etc/restic')!.mode = 0o700;
   }
   if (drill) {
+    if (restoreIncident) fs.fixture(dir + '/bad.sql.gz','broken',0o600);
     fs.fixture(manifest,trusted,0o600);
     fs.fixture('/home/ops/timeline.log','09:48 DATA_CUTOFF\n10:00 OUTAGE\n10:22 RESTORE_DONE\n10:34 ORDER_OK\n',0o644,'ops');
   }
@@ -101,6 +104,12 @@ export function recoverySession(guide: string, files: Map<string,string>, fs: Fi
       };
     }
     if (drill) {
+      if (restoreIncident && cmd === 'gzip -t ' + dir + '/bad.sql.gz') return () => {
+        if (!root()) return denied();
+        const path = dir + '/bad.sql.gz';
+        if (files.get(path) !== 'broken') return guard('Yalnız bozuk başlangıç örneği destekleniyor.');
+        return fail('gzip: ' + path + ': not in gzip format');
+      };
       if (cmd === 'sha256sum -c ' + manifest) return () => {
         if (!root()) return denied();
         if (files.get(manifest) !== trusted) return guard('Bağımsız manifest değişmiş veya eksik.');
@@ -112,14 +121,20 @@ export function recoverySession(guide: string, files: Map<string,string>, fs: Fi
       const probe = 'docker exec staging-db pg_isready -q -U drill -d drill_db';
       const restore = 'gzip -dc ' + dump + ' | docker exec -i staging-db psql -X -q -v ON_ERROR_STOP=1 -1 -f - -U drill -d drill_db';
       const query = "docker exec staging-db psql -X -At -U drill -d drill_db -c 'SELECT count(*) FROM orders;'";
-      if ([probe,restore,query].includes(cmd)) return () => {
+      const target = "docker exec staging-db psql -X -At -U drill -d drill_db -c 'SELECT current_database(), current_user, count(*) FROM pg_tables WHERE schemaname = $$public$$;'";
+      if ([probe,restore,query].includes(cmd) || (restoreIncident && cmd === target)) return () => {
         if (!packages.has('docker-ce-cli') || !running.has('docker')) return guard('Docker erişimini kontrol et.');
         // sudo on gzip does not grant access to the Docker socket on the right side of the pipe.
         const user = cmd === restore ? fs.user() : fs.actor(raw);
         if (user !== 'root' && !fs.member(user,'docker')) return denied();
         if (cmd === probe) { ready = true; return ''; }
+        if (cmd === target) {
+          targetChecked = !restored;
+          return 'drill_db|drill|' + (restored ? '1' : '0');
+        }
         if (cmd === query) return restored ? '2' : fail('ERROR:  relation "orders" does not exist');
         if (!root()) return denied();
+        if (!targetChecked) return guard('Önce yalıtılmış test hedefini ve boş public şemasını kontrol edin.');
         if (!passed || !checksum || !ready || files.get(dump) !== sample || files.get(manifest) !== trusted)
           return guard('Önce gzip, bağımsız SHA-256 kaydı ve staging-db bağlantısını denetle.');
         if (restored) return fail('psql:<stdin>:1: ERROR:  relation "orders" already exists',3);

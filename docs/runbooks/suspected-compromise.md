@@ -8,7 +8,9 @@ Yetkisiz erişime veya devam eden veri aktarımına dair güçlü bulgu varsa, g
 İlk incelemede süreç öldürme, restart, reboot, paket veya tarayıcı kurulumu, log temizliği ve bütünlük referansını yenileme işlemlerini erteleyin. Ağ izolasyonu mümkün değilse ve aktif zarar sürüyorsa, olay sorumlusu müdahalenin etkisini ve uçucu kanıt kaybını birlikte değerlendirmelidir.
 :::
 
-## 1. Giriş Kayıtları ve Yetkiler
+**Dene** içinde günlükler ve oturumlar eğitim verisidir. Şüpheli bir ana makinede çalıştırılan yerel komutların doğru sonuç vereceğini varsaymayın. Gerçek kimlik, dosya ve süreç kanıtı gerektiren örnekler ayrıca işaretlidir.
+
+## 1. Giriş kayıtları ve yetkiler
 
 Örnek son 48 saati kapsar. İlk şüpheli olay daha eskiyse aralığı genişletin.
 
@@ -25,14 +27,17 @@ sudo journalctl --utc -t sudo --since '48 hours ago' --no-pager
 - Cloud konsolu, IAM, instance erişim araçları, CI deploy ve uygulama girişleri ayrı kayıtlar üretir. Şüpheli erişim SSH dışında başlamış olabilir.
 
 ```bash
-getent passwd | awk -F: '$3 == 0 {print $1, $6}'
 getent group sudo
+```
+
+```bash title="Gerçek sunucuda yetkili hesap ve SSH ayarları" frame="code"
+getent passwd | awk -F: '$3 == 0 {print $1, $6}'
 sudo sshd -T | grep -E '^(authorizedkeysfile|authorizedkeyscommand|trustedusercakeys) '
 ```
 
 UID 0 hesaplarını, yetkili kullanıcıları ve `sudoers` değişikliklerini onaylı envanterle karşılaştırın. SSH yapılandırmasında `Match` blokları varsa gerçek bağlantı bağlamıyla `sshd -T -C` kullanın. Şüpheli hesabın etkin `AuthorizedKeysFile` yolunda anahtarları parmak iziyle inceleyin. Örnek varsayılan yolu kullanır.
 
-```bash
+```bash title="Onaylı hesap ve anahtar yolu ile" frame="code"
 sudo ssh-keygen -lf /home/deployer/.ssh/authorized_keys
 ```
 
@@ -41,9 +46,12 @@ sudo ssh-keygen -lf /home/deployer/.ssh/authorized_keys
 ```bash
 uptime
 vmstat 1 6
+sudo ss -lntup
+```
+
+```bash title="Gerçek süreç ve bağlantı kayıtları" frame="code"
 ps -eo pid,ppid,user,stat,etime,pcpu,comm --sort=-pcpu | head -n 20
 ps -eo pid,ppid,stat,comm | awk 'NR == 1 || $3 ~ /^Z/'
-sudo ss -lntup
 sudo ss -Htnp state established
 ```
 
@@ -53,7 +61,7 @@ sudo ss -Htnp state established
 
 Bir PID tanınmıyorsa örnekteki numarayı gerçek PID ile değiştirin. Sahibi, ebeveyni, dosya yolu ve cgroup bilgilerini kayıt altına alın. Bir süreç güncelleme sonrası da silinmiş bir dosyayı kullanmaya devam edebilir. Yol ve zaman bilgilerini deploy kaydıyla karşılaştırın.
 
-```bash
+```bash title="Gerçek süreç kimliğini doğruladıktan sonra" frame="code"
 pid=1234
 ps -p "$pid" -o pid,ppid,user,lstart,stat,comm
 sudo readlink "/proc/$pid/exe"
@@ -72,14 +80,44 @@ sudo docker stats --no-stream
 
 ```bash
 systemctl list-unit-files --type=service --no-pager
-systemctl list-timers --all --no-pager
-sudo ls -la /etc/systemd/system /etc/cron.d /var/spool/cron/crontabs
-sudo crontab -u root -l
+sudo ls -la /etc/systemd/system
+sudo ls -la /etc/cron.d
+sudo ls -la /var/spool/cron/crontabs
+echo $?
 ```
+
+Sanal makinede son dizin yoktur. `ls` bu durumda 2 döner. Buradan zamanlanmış iş olmadığı sonucu çıkmaz. Gerçek sunucuda `systemctl list-timers --all --no-pager` ve `sudo crontab -u root -l` ile zamanlanmış işleri inceleyin.
 
 Service ve timer listesini bilinen kurulumla karşılaştırın. Şüpheli unit için `systemctl cat UNIT` ile kaynak dosyayı ve drop-in'leri görün. Varsa şüpheli kullanıcının crontab'ını ve kullanıcı seviyesindeki systemd unit'lerini de kontrol edin. Eksik dizin, crontab veya log için komutun döndürdüğü durumu kaydedin. Önceden kurulmuş [AIDE](../security/fim.md) için güvenilir sunucu dışı referans kullanın.
 
-## 4. Kanıt, İzolasyon ve Kurtarma
+## 4. Kanıt kopyalarını doğrulayın
+
+Bu adımı **yalnız yalıtılmış inceleme ortamında** çalışın. Eğitimde iki kısa örnek dosya hazırdır. Gerçekte kaynak medyayı salt okunur koruyun. Adli kopyayı yetkili ekibin onaylı yöntemiyle alın. Basit `cp` bütün üst verileri ve gözetim zincirini korumaz.
+
+```bash
+umask 077
+mkdir evidence
+stat -c '%a' evidence
+```
+
+Dizin önceden varsa durun. Yeni olay için boş, erişimi kısıtlı bir hedef kullanın. Örnekte izin `700` olmalı.
+
+```bash
+cp ssh.log evidence/ssh.log
+cp sudo.log evidence/sudo.log
+sha256sum evidence/ssh.log evidence/sudo.log > evidence/SHA256SUMS
+stat -c '%a' evidence/SHA256SUMS
+```
+
+```bash
+sha256sum -c evidence/SHA256SUMS
+echo $?
+umask 022
+```
+
+İki dosya da doğrulanmalı. Dene yalnız bilinen iki eğitim kopyasının özetini tanır. Son komut sanal oturumun ilk maskesine döner. Eşleşme, dosyanın özet alındıktan sonra aynı kaldığına dair kanıttır. Kaynağın güvenilirliğini ayrıca denetleyin. Bağımsız özet kaydını, kimden kime teslim edildiğini ve UTC zamanını koruyun. Uyuşmazlıkta dosyaları değiştirmeden inceleme ekibine devredin.
+
+## 5. İzolasyon ve kurtarma
 
 1. Zaman aralığını, host kimliğini, komutları, çıktıları, hata mesajlarını ve yapılan müdahaleleri kaydedin. Kopyaları yetkisi sınırlı, sunucu dışı depoda saklayın. Şifreleri, token'ları ve tam logları genel kanallara göndermeyin. Bulut disk snapshot'ının kimliğini kaydedin. Disk snapshot'ı RAM'deki uçucu veriyi içermez.
 2. Yerel kayıtları merkezi loglar, sağlayıcı denetim kayıtları ve bilinen deploy geçmişiyle karşılaştırın. Root yetkisine ulaşıldıysa yerel log ve araçlar değiştirilmiş olabilir. Tarama sonucu temiz görünse de bu olasılığı hesaba katın.
@@ -87,11 +125,11 @@ Service ve timer listesini bilinen kurulumla karşılaştırın. Şüpheli unit 
 
 [CISA olay müdahalesi kontrol listesi](https://www.cisa.gov/sites/default/files/2025-03/StopRansomware-Guide%20508.pdf) · [NIST olay müdahalesi önerileri](https://csrc.nist.gov/pubs/sp/800/61/r3/final)
 
-## 5. Doğrulama
+## 6. Doğrulama
 
 SSH ve sudo oturumlarını aynı host, UTC aralığı, kullanıcı ve süreç ilişkisiyle eşleştirin. PID tek başına yeterli değildir. Merkezi kopyayı salt okunur tutun. Beklenmeyen yönetici oturumu doğrulanırsa izolasyonu sürdürün ve olay sahibine zaman çizelgesiyle teslim edin. Tek anahtar değişikliği sistemin güvenilirliğini geri kazandırmaz.
 
-Yeni veya kurtarılan host'u trafiğe almadan önce:
+Yeni veya kurtarılan sunucuyu trafiğe almadan önce SSH ve dinleyicileri doğrulayın.
 
 ```bash
 sudo sshd -t

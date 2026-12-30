@@ -1,99 +1,57 @@
-# Inode Dolu
+# Boş alan varken inode tükenmesi
 
-Bu runbook, inode tukendiginde uygulanir. Diskte bos alan olsa bile inode kalmadiysa yeni dosya, log ve temp file olusturulamaz.
+Önizleme üreten servis yeni dosya oluşturamıyor. Üreticiyi duraklatın veya yeni işleri kuyrukta tutun. Kullanıcı yüklemelerini, iş kuyruklarını ve yeniden üretilebilir önbelleği birbirinden ayırın.
 
-## 1. Etki ve Belirtiler
-
-- `No space left on device` gorunur ama `df -h` bos alan gosterebilir.
-- Log rotate, package install, upload ve temp file isleri fail olur.
-- Yeni klasor veya dosya yaratilamaz.
-- Servisler gorunurde calisir ama yazma adiminda hata verir.
-
-## 2. Immediate Containment
-
-- Yeni dosya ureten job'lari durdur.
-- Log patlamasi varsa ilgili servis veya batch job'u kes.
-- Upload, cache veya export trafiklerini gecici olarak azalt.
+## Blok ve dosya sayısını karşılaştırın
 
 ```bash
-systemctl stop <churn-service>
+df -h /srv/previews
+df -i /srv/previews
+sudo du --inodes -xd1 /srv/previews
 ```
 
-## 3. Likely Failure Modes
+**Dene** içinde blokların %16'sı dolu, boş inode sayısı sıfır. `du --inodes` dosyalarla birlikte dizinleri de sayar. Örnek önbellekte 65.000 dosya ve dizinin kendisi bulunur. `-x` diğer dosya sistemlerine geçişi önler. Büyük ağaçları yoğun saatlerde tekrar tekrar taramayın.
 
-- Binlerce kucuk log dosyasi
-- Cache, tmp, spool ve upload klasorlerinde dosya patlamasi
-- Build artifact veya unpack edilen archive'lar
-- Docker overlay ve image layer sayisi
-- Deleted ama acik kalan dosyalar
+Inode varsa dosya sistemi kotasını, hesap yetkisini ve [blok kullanımını](disk-full.md) inceleyin. Dosyanın eski olması işin teslim edildiğini kanıtlamaz.
 
-## 4. Triage
-
-Inode dolan mount'u bul:
+## Yeni dosya üretimini sınırlayın
 
 ```bash
-df -iT
-sudo du --inodes -xhd1 /var /tmp /home /opt 2>/dev/null | sort -h
-sudo find /var/log -xdev -type f | wc -l
-sudo lsof +L1
-sudo journalctl --disk-usage
+systemctl is-active preview
+cat /etc/systemd/system/preview.service.d/50-local.conf
+journalctl -u preview -b -n 20 --no-pager
 ```
 
-Bir dizinde anormal dosya sayisi varsa netlestir:
+Sanal servis açılırken yalnız kendine ait, yeniden üretilebilir önizlemeleri sınıra indirir. Ayar ve yedek dizini dolu bölümün dışındadır. Bu davranış uygulamaya özeldir. Gerçekte üretici onayı, veri sınıfı ve geri yükleme yolu kesinleşmeden temizlik başlatmayın.
+
+**Yalnız Dene içinde** mevcut kesiti değiştirin. Doğrulama başarısızsa durun.
 
 ```bash
-sudo find /var/log -xdev -type f -mtime -2 | head -n 20
-sudo find /tmp -xdev -mindepth 1 -maxdepth 2 | head -n 50
+sudo cp -n /etc/systemd/system/preview.service.d/50-local.conf /etc/systemd/system/preview.before
+sudo nano /etc/systemd/system/preview.service.d/50-local.conf
 ```
 
-Bakilacak sinyaller:
-
-- Hangi mount'ta inode `%100`?
-- Sorun tek bir uygulama klasorunde mi?
-- Deleted-open file yüzünden inode serbest kalmiyor mu?
-
-## 5. Safe Cleanup / Recovery
-
-- Eski rotated loglari sil.
-- Uygulama cache ve tmp dosyalarini temizle.
-- Export, upload veya staging klasorlerinde biriken gecici dosyalari kaldir.
-- Deleted-open file varsa ilgili process'i kontrollu restart et.
+```ini
+[Service]
+Environment=PREVIEW_CACHE_MAX_FILES=5000
+```
 
 ```bash
-sudo find /var/log -xdev -type f -name '*.gz' -mtime +7 -delete
-sudo find /var/tmp -xdev -mindepth 1 -type f -mtime +2 -delete
-sudo systemctl restart <service>
+sudo systemd-analyze verify preview.service
+sudo systemctl daemon-reload
+sudo systemctl restart preview
 ```
 
-- `truncate` inode bosaltmaz; sorun dosya sayisiyse gercekten dosya silmelisin.
-- Uretim verisini tutan klasorlerde silme yapmadan once owner ile dogrula.
-
-## 6. Escalation Criteria
-
-- Cleanup sonrasi inode kullanimi hizla tekrar artiyorsa.
-- Sorun data dizininde ve hangi dosyalarin silinecegi belli degilse.
-- Birden fazla servis ayni anda yeni dosya yaratamiyorsa.
-- Dosya sistemi read-only olduysa veya kernel hata veriyorsa.
-
-Bu durumda uygulama sahibiyle birlikte file growth source'u bulun veya volume expansion planla.
-
-## 7. Verification
-
-`df -i /srv/previews` sıfır boş inode gösteriyorsa yeni iş üretimini sınırlayın. `sudo du --inodes -x -d 1 /srv/previews` ile birikimi bulun. Değişiklik zamanı teslim onayı sayılmaz. İş sahibiyle tamamlanmış kayıtları ayırın. Temizlikten sonra IFree artışını, deneme dosyasının oluşturulmasını ve işin tek kez tüketildiğini doğrulayın.
+## Sonucu doğrulayın
 
 ```bash
-df -iT
-sudo du --inodes -xhd1 /var /tmp /home /opt 2>/dev/null | sort -h
-systemctl status <service> --no-pager
+systemctl is-active preview
+df -i /srv/previews
+sudo du --inodes -xd1 /srv/previews
 ```
 
-Beklenen sonuclar:
+Örnekte `IFree` 60.000 olur. Önbellek diziniyle birlikte 5.001 inode kullanır. Gerçekte hizmet hesabıyla tek bir deneme önizlemesi üretin, işin bir kez tüketildiğini ve boş inode sayısının kararlı kaldığını doğrulayın.
 
-- Inode kullanimi kritik esigin altina inmeli.
-- Servis yeni dosya yazabiliyor olmali.
-- Yeni `No space left on device` logu gelmemeli.
+## Geri dönüş ve yardım çağrısı
 
-## 8. Ilgili Runbook
-
-- Disk doluluk sorunu icin: [Disk Dolu Mudahalesi](disk-full.md)
-- Servis yeniden ayağa alma icin: [Servis Kesintisi](service-down.md)
+Önbellek sınırı yeniden üretim yükünü artırıyorsa yeni işleri azaltın. Kapasite yeterliyse `preview.before` içindeki onaylı değere dönüp aynı doğrulama ve başlatma sırasını izleyin. Ayarı geri almak kaldırılmış dosyaları geri getirmez. Kaynağı belirsiz veri, azalmayan doluluk veya kök bölümde tahsis hatası varsa depolama ekibine devredin.

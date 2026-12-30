@@ -1,211 +1,63 @@
-# Backup Restore Basarisiz
+# Yedek geri yükleme başarısız
 
-Bu runbook, geri donus testinin veya acil restore operasyonunun basarisiz oldugu durumlar icindir. Ana hedef, backup arşivini bozmadan sorunu izole etmek ve güvenli bir alternatif restore yolu bulmaktir.
+Başarısız geri yüklemeyi durdurun ve hedefi doğrulayın. Üretime veri aktarmayın. İlk denemenin arşivini, hata kaydını ve kısmi tablolarını inceleme için koruyun. Yeni denemeyi boş, yalıtılmış bir hedefte yapın. Kaynağı doğrulanmamış SQL dosyası çalıştırmayın.
 
-## Etki
+**Dene** içinde bozuk yerel dosya, bağımsız doğrulanmış envantere sahip ikinci kopya ve yalnız test için ayrılmış `staging-db` var. Arşiv ve iki satırlık örnek [kurtarma provasıyla](../how-to/disaster-recovery-drill.md) aynıdır. Docker yetkisi ve servis hesabı hazırdır.
 
-- DR drill gecmez.
-- Gercek incident aninda restore gecikmesi olur.
-- Veri kaybi riskine dair güven azalir.
-- Backup job'larin "basarili" gorunmesi aldatıcı olabilir.
-
-## Tipik Failure Mode'lar
-
-- Archive bozuk veya eksik.
-- Yanlis format: gzip, tar, pg_dump custom format karisik.
-- DB versiyon uyumsuzlugu.
-- Sifre, kullanıcı veya container ismi hatali.
-- Restore hedefinde disk yetmiyor.
-- Dump dosyasi schema ile uyumsuz.
-
-## 1. İlk Kontrol
-
-Önce dosyanin gerçekten ne oldugunu dogrula:
+## İlk hatayı sınıflandırın
 
 ```bash
-ls -lh /var/backups/db
-file /var/backups/db/<latest>.sql.gz
-gzip -t /var/backups/db/<latest>.sql.gz
-sha256sum /var/backups/db/<latest>.sql.gz
-```
-
-Eger restore custom Postgres dump ise:
-
-```bash
-gunzip -c /var/backups/db/<latest>.sql.gz | head
-```
-
-Beklenen:
-
-- Dosya boyutu mantikli olmalı.
-- `gzip -t` hata vermemeli.
-- Dosya içeriği beklenen SQL / dump header'ını göstermeli.
-
-## 2. Hedef Ortami Dogrula
-
-Restore'u mümkünse prod üzerinde degil, staging veya scratch database üzerinde deneyin.
-
-```bash
+date -u
 df -h
-docker ps --format 'table {{.Names}}\t{{.Status}}'
-systemctl status postgresql --no-pager
+df -i
+sudo gzip -t /var/backups/db/bad.sql.gz
+echo $?
 ```
 
-Postgres container ise:
+İlk dosya geçerli gzip verisi içermiyor. Deneme 1 ile kesilir. Bozuk kopyayı değiştirmeyin. İkinci kaynağın zamanını, sürümünü ve kabul edilen veri kaybı aralığını kontrol edin.
+
+| Biçim | İzlenecek yol |
+| --- | --- |
+| Sıkıştırılmış düz PostgreSQL SQL dosyası | Güvenilir özet ve sıkıştırma kontrolünden sonra `psql` ile hatada duran yükleme |
+| PostgreSQL custom veya directory | Uyumlu [pg_restore](https://www.postgresql.org/docs/17/app-pgrestore.html) sürümüyle `pg_restore --list` incelemesi, gerekli roller ve eklentiler, boş test hedefi |
+| MySQL veya MariaDB SQL dosyası | Uyumlu istemci, karakter kümesi, `DEFINER` ve yetkiler. İçerideki `USE` ve veritabanı oluşturma komutlarını inceleyin. |
+| Fiziksel yedek | Motorun kendi sürüm, günlük zinciri ve kurtarma prosedürü. SQL istemcisine göndermeyin. |
+
+## İkinci kopyayı ve hedefi doğrulayın
 
 ```bash
-docker exec <db-container> pg_isready -U <db_user>
+sudo sha256sum -c /root/db.sha256
+sudo gzip -t /var/backups/db/db-2026-01-12_094800.sql.gz
+echo $?
 ```
 
-## 3. Restore Türünü Tespit Et
-
-### Postgres plain SQL
+Özet kaynağı arşivden bağımsız doğrulanmış olmalı. `gzip -t` içeriğin güvenli olduğunu veya doğru iş verisini içerdiğini göstermez. Bir adım hata verirse durun.
 
 ```bash
-gunzip -c backup.sql.gz | psql -U <db_user> -d <db_name>
+docker exec staging-db pg_isready -q -U drill -d drill_db
+docker exec staging-db psql -X -At -U drill -d drill_db -c 'SELECT current_database(), current_user, count(*) FROM pg_tables WHERE schemaname = $$public$$;'
 ```
 
-### Postgres custom / directory format
+Eğitimde `drill_db|drill|0` beklenir. Bu sorgu yalnız `public` şemasındaki tabloları sayar. Gerçekte ayrı küme kimliğini, boş hedefi, diğer nesneleri, yetkileri ve üretime ağ erişiminin kapalı olduğunu bağımsız doğrulayın. Hedef belirsizse devam etmeyin.
+
+## Yalnız test hedefine yükleyin
+
+Aşağıdaki küçük SQL örneği tek işlem içinde çalışmaya uygundur. [psql](https://www.postgresql.org/docs/17/app-psql.html) için `-X` kullanıcı başlangıç ayarlarını atlar, `ON_ERROR_STOP` SQL hatasında durdurur, `-1` ve `-f -` standart girdiyi tek işlemde yürütür. Kendi işlem sınırlarını yöneten dosyalar için bu güvenceyi varsaymayın.
 
 ```bash
-pg_restore -l backup.dump
-pg_restore -U <db_user> -d <db_name> backup.dump
+sudo gzip -dc /var/backups/db/db-2026-01-12_094800.sql.gz | docker exec -i staging-db psql -X -q -v ON_ERROR_STOP=1 -1 -f - -U drill -d drill_db
+echo $?
 ```
 
-### MySQL / MariaDB
+`sudo` yalnız sol komuta uygulanır. Gerçek otomasyonda `set -Eeuo pipefail` kullanın ve her iki programın durumunu kontrol edin. Açma işlemi yarıda kesilirse geçerli bir SQL öneki uygulanmış olabilir. Hatalı hedefi kullanıma açmayın.
+
+## Sonucu ve kurtarma süresini kontrol edin
 
 ```bash
-gunzip -c backup.sql.gz | mysql -u <db_user> -p <db_name>
+docker exec staging-db psql -X -At -U drill -d drill_db -c 'SELECT count(*) FROM orders;'
+cat timeline.log
 ```
 
-## 4. Güvenli Restore Akışı
+Örnekte iki kayıt beklenir. UTC çizelgesinde son veri 09:48, kesinti 10:00, ilk başarılı işlem 10:34. Olası veri boşluğu 12 dakika, hizmete dönüş 34 dakika. Bunları sözleşmedeki RPO ve RTO ile karşılaştırın.
 
-Önce veriyi ezmeden önce küçük bir doğrulama yapın:
-
-```bash
-gunzip -t /var/backups/db/<latest>.sql.gz
-```
-
-Sonra scratch DB oluşturun:
-
-```bash
-createdb -U <db_user> restore_test
-gunzip -c /var/backups/db/<latest>.sql.gz | psql -U <db_user> -d restore_test
-```
-
-Restored data'yı test edin:
-
-```bash
-psql -U <db_user> -d restore_test -c '\dt'
-psql -U <db_user> -d restore_test -c 'SELECT COUNT(*) FROM <critical_table>;'
-```
-
-## 5. Sık Gorulen Sorunlar ve Cozumleri
-
-### Corrupt archive
-
-Belirti:
-
-- `gzip -t` fail
-- `unexpected end of file`
-
-Yapılacaklar:
-
-- Farklı backup dosyasını dene.
-- Backup job log'unu incele.
-- Off-site kopya varsa ondan restore et.
-
-### Format uyumsuzlugu
-
-Belirti:
-
-- `psql` ile açılmıyor
-- `pg_restore` "custom format" bekliyor
-
-Yapılacaklar:
-
-```bash
-file backup.dump
-pg_restore -l backup.dump
-```
-
-### Yetki veya container sorunu
-
-Belirti:
-
-- `permission denied`
-- container bulunamıyor
-
-Yapılacaklar:
-
-```bash
-docker ps
-docker inspect <db-container>
-id
-```
-
-### Disk yetmiyor
-
-Belirti:
-
-- restore yarida kaliyor
-- `No space left on device`
-
-Yapılacaklar:
-
-```bash
-df -h
-du -sh /var/backups /tmp /var/lib/docker 2>/dev/null
-```
-
-## 6. Alternatif Backup'i Dene
-
-Restore basarisizsa bir onceki güvenli backup'a dön:
-
-```bash
-ls -1t /var/backups/db
-gzip -t /var/backups/db/<older>.sql.gz
-```
-
-Eger off-site kopya varsa önce onu retrieve et.
-
-## 7. Ne Zaman Durmalı
-
-Su durumda denemeyi durdur ve escalation et:
-
-- Son 2 backup da bozuksa.
-- Dump formatı bilinmiyorsa.
-- Restore için gerekli DB sürümü belirsizse.
-- Veriyi test etmek için staging ortam yoksa.
-- Prod DB üzerinde deneme yapmak zorunda kalındıysa.
-
-## 8. Verification
-
-`sha256sum -c offsite.sha256 && gzip -t offsite.sql.gz` ancak özet dosyası bağımsız doğrulanmışsa anlamlıdır. İlk yüklemenin kısmi tablolarını inceleme için ayrı tutun. Tekrar denemeyi yeni boş hedefte, ilk SQL hatasında duracak şekilde yürütün. Beklenen şema ve iş kayıtlarını karşılaştırın.
-
-| Kontrol | Komut | Beklenen Sonuç |
-| :------ | :---- | :------------- |
-| Archive sağlam mı | `gzip -t /var/backups/db/<latest>.sql.gz` | Hata olmamalı |
-| Dosya tipi ne | `file /var/backups/db/<latest>.sql.gz` | Beklenen compression/dump tipi görünmeli |
-| Restore calisti mi | `psql -U <db_user> -d restore_test -c '\dt'` | Tablolar görünmeli |
-| Veri var mı | `psql -U <db_user> -d restore_test -c 'SELECT COUNT(*) FROM <critical_table>;'` | Mantikli sayi dönmeli |
-| DB baglantisi | `pg_isready -U <db_user>` | `accepting connections` olmalı |
-
-## 9. Escalation Kriterleri
-
-Su durumda data recovery uzmanı veya platform owner devreye girmeli:
-
-- Backup zinciri kırık ise.
-- Restore testleri 2 kez arka arkaya başarısız olduysa.
-- Aynı hata farklı backup versiyonlarında da çıkıyorsa.
-- Prod verisine yanlış restore yapma riski oluştuysa.
-
-## 10. Not Al
-
-Kayda geçir:
-
-- Hangi backup dosyası denendi
-- Hangi komut fail oldu
-- Hata mesajı
-- Alternatif backup sonucu
-- Restore tamamlandıysa checksum / row count sonucu
+Gerçekte şemayı, kısıtları, bilinen siparişleri, en güncel işlem kimliğini ve uygulama okumasını sınayın. Tutarsızlıkta yönlendirmeyi değiştirmeyin. Son sağlıklı hedefi koruyun. Tekrarı yeni boş hedefte başlatın. Güvenilir kopya yoksa veya kayıp bütçesi aşılmışsa veri sahibiyle [olay yönetimine](incident-response.md) geçin.

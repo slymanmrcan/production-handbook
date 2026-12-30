@@ -1,122 +1,59 @@
-# Config Deploy Hatasi
+# Yapılandırma dağıtımı başarısız
 
-Bu runbook config, env veya template degisikligi deploy edildikten sonra uygulama bozuldugunda kullanilir.
+Staging ortamındaki API doğrulamadan geçemedi. Son çalışan üretim sürümünü koruyun. Ayar hatasını giderene kadar terfiyi durdurun. Kimlik bilgilerini olay kanalına, komut geçmişine veya Git'e yazmayın.
 
-## 1. Semptomlar
-
-Tipik belirtiler:
-
-- servis aciliyor ama hemen crash oluyor
-- 500 / 502 / 503 hatalari artiyor
-- sadece bir environment'ta bozulma var
-- yeni config ile eski config arasinda fark var
-
-## 2. Immediate Containment
-
-Etkiyi sinirlamak icin:
-
-- yeni deploy'u durdur
-- problemli config'i production'a yayma
-- gerekirse onceki config / env set'e geri don
+## Eksik anahtarı bulun
 
 ```bash
-systemctl stop <service>
+hostname
+systemctl is-active docker
+tail -n 1 validation.log
+cut -d= -f1 .env.example
+stat -c '%U:%G %a %n' .env.staging
 ```
 
-Container kullaniyorsaniz:
+Dene'deki `validation.log` ilk dağıtımın kaydıdır. Model `DB_PASSWORD_FILE` yolunu zorunlu tutuyor. [Compose config](https://docs.docker.com/reference/cli/docker/compose/config/) yalnız Compose modelini doğrular. Uygulamanın ihtiyaç duyduğu anahtarları kendi doğrulayıcısında veya zorunlu değişken ifadelerinde ayrıca tanımlayın.
 
 ```bash
-docker ps --format 'table {{.Names}}\t{{.Status}}'
-docker logs --tail 100 <container>
+docker compose --env-file .env.staging config --quiet
+curl -fsS http://127.0.0.1:4300/readyz
+echo $?
 ```
 
-## 3. Config Diff ve Triage
+Eksik anahtarla model reddedilir. Bu provada henüz çalışan staging API olmadığı için bağlantı hatası beklenir.
 
-Önce ne degistiğini netlestirin:
+## Yalnız dosya yolunu düzeltin
+
+**Yalnız sanal staging ortamında** parola dosyası konteynere bağlanmış ve uygulama hesabına okuma yetkisi verilmiş. Kesitte sır değeri bulunmuyor. Gerçekte dosyanın sahibini ve erişimini içerik yazdırmadan doğrulayın.
 
 ```bash
-git log --oneline -n 5
-git diff HEAD~1..HEAD -- .env* *.yml *.yaml *.conf
+umask 077
+cp -n .env.staging .env.before
+nano .env.staging
 ```
 
-Systemd unit kullaniyorsaniz:
+```text
+DB_HOST=orders-db
+DB_PASSWORD_FILE=/run/secrets/orders
+```
 
 ```bash
-systemctl cat <service>
-systemctl show <service> -p Environment -p EnvironmentFile -p ExecStart
+chmod 600 .env.staging
+stat -c '%a %n' .env.staging
+docker compose --env-file .env.staging config --quiet
+echo $?
 ```
 
-Nginx veya benzeri config varsa syntax kontrolu yapin:
+Başarıda doğrulama sessizdir. Dene yalnız örnekteki iki satırı ve dosya iznini kabul eder. `--env-file` değişkenlerin Compose modeline aktarılmasını sağlar. Uygulamanın ortamına geçmeleri için servis tanımındaki karşılıklarını ve `secrets` bağını denetleyin.
+
+## Uygulayın ve kontrol edin
 
 ```bash
-nginx -t
+docker compose --env-file .env.staging up -d --no-deps --wait api
+curl -fsS http://127.0.0.1:4300/readyz
+umask 022
 ```
 
-Environment degiskenlerini kontrol edin:
+Örnekte `ready` beklenir. Son komut sanal oturumun ilk maskesini geri getirir. Gerçekte uygulama hesabıyla salt okunur bir işlem ve olaydan sonraki hata oranını kontrol edin. Sadece `restart` değişen ortamı yüklemez.
 
-```bash
-env | rg '^(APP_|DB_|REDIS_|NODE_ENV|ASPNETCORE_ENVIRONMENT)'
-```
-
-## 4. Siklikla Gidilen Hata Noktalari
-
-- eksik `.env` veya EnvironmentFile
-- escape edilmemis karakterler
-- yanlis path veya mount
-- secret placeholder yerine gercek deger beklenmesi
-- prod / staging farkli config seti
-- syntax dogru ama semantik yanlis
-
-## 5. Geri Alma Karari
-
-Rollback'i seç:
-
-- config diff net ve riskliyse
-- uygulama config bagimliysa ve restart ile duzelmiyorsa
-- hata deploy'dan hemen sonra basladiysa
-
-```bash
-# Örnek: onceki git commit veya tag'e donus
-git checkout <stable-tag>
-systemctl restart <service>
-```
-
-## 6. Verify
-
-`DB_PASS_FILE` ile `DB_PASSWORD_FILE` arasındaki değişiklikte değerleri göstermeden anahtarları `cut -d= -f1 .env.staging` ile inceleyin. Onaylı dosya yolunu koruyun. `docker compose --env-file .env.staging config --quiet` ardından çalışma hesabından okuma denetimi ve uygulama sağlık kontrolü yapın.
-
-Geri donus veya fix sonrasinda:
-
-```bash
-systemctl status <service> --no-pager
-curl -fsS http://127.0.0.1:<port>/healthz
-journalctl -u <service> --since "15 min ago" --no-pager
-```
-
-Beklenen:
-
-- servis aktif
-- health endpoint 200 dönüyor
-- config-related error yok
-
-## 7. Evidence
-
-Sorun kaydı icin saklayin:
-
-```bash
-mkdir -p /tmp/config-deploy-evidence
-systemctl cat <service> > /tmp/config-deploy-evidence/systemd-unit.txt
-systemctl show <service> -p Environment -p EnvironmentFile -p ExecStart > /tmp/config-deploy-evidence/systemd-env.txt
-journalctl -u <service> --since "1 hour ago" --no-pager > /tmp/config-deploy-evidence/journal.txt
-git diff HEAD~1..HEAD -- .env* *.yml *.yaml *.conf > /tmp/config-deploy-evidence/config-diff.txt
-```
-
-## 8. Escalation Criteria
-
-Su durumda daha yukari escalete edin:
-
-- config syntax dogru ama hata devam ediyor
-- env/secret eksigi paylasilan bir config management problemine isaret ediyor
-- rollback yapildi ama eski config de calismiyor
-- uygulama source code degisimi olmadan sadece config ile bozuluyorsa
-
+Yeni model geçersizse dağıtımı durdurun. Başladıktan sonra hata veriyorsa düğümü trafikten çıkarın ve [son çalışan imaj ile ayar çiftini](deploy-rollback.md) geri yükleyin. `.env.before` eksik ilk kayıttır. Bu dosyayı çalışan sürüm sanmayın. Olay kaydına anahtar adlarını ve sürüm kimliklerini ekleyin.

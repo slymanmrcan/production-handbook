@@ -170,7 +170,7 @@ test('container list, Docker data directory and permissions follow actions', () 
 });
 
 test('guide index excludes answers, unrelated samples and conflicting readings', () => {
-  const guide = 'runbooks/cpu-spike';
+  const guide = 'how-to/nginx';
   const examples = [
     { relatedGuide: [guide], steps: [
       { acceptedCommands: ['probe', 'other'], expectedOutput: 'a', outputByCommand: { probe: 'b' } },
@@ -183,7 +183,7 @@ test('guide index excludes answers, unrelated samples and conflicting readings',
   const index = guideCommands(guide, 'uptime  # load\nprobe\nother\nwrong\nanswer', examples);
   assert.deepEqual(index, { commands: ['uptime', 'probe'], examples: { probe: 'b' } });
   const machine = ubuntu(guide, index.examples, index.commands);
-  assert.match(machine.run('uptime').text, /7.62/);
+  assert.match(machine.run('uptime').text, /load average/);
   assert.match(machine.run('help').text, /^probe$/m);
   assert.equal(machine.run('probe').text, 'b');
   assert.equal(machine.run('sudo systemctl daemon-reload').text, '');
@@ -200,6 +200,8 @@ test('runbook examples substitute host values and retain a failed service until 
   assert.equal(machine.run('sudo nano ' + file).edit, file);
   machine.files.set(file, '[Service]\nExecStart=\nExecStart=/opt/orders/current/start.sh\n');
   fails('systemctl restart <service>');
+  fails('sudo systemctl daemon-reload');
+  run('sudo systemd-analyze verify orders.service');
   run('sudo systemctl daemon-reload');
   run('systemctl restart <service>');
   assert.match(run(status), /active \(running\)/);

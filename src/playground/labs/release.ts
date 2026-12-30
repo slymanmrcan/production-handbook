@@ -181,7 +181,7 @@ export function rollbackLab(): Lab {
       }
       if (cmd === health) {
         ready = rolled;
-        return rolled ? '{"version":"v2.8.0","ready":true}' : fail('curl: (22) The requested URL returned error: 503');
+        return rolled ? '{"version":"v2.8.0","ready":true}' : fail('curl: (22) The requested URL returned error: 503',22);
       }
       if (cmd.includes('docker compose up') || cmd.includes('docker compose down'))
         return guard('Yalnız onaylı sürümle api servisini hedefle. Bağımlılıkları --no-deps ile koru.');
@@ -227,7 +227,7 @@ export function lockoutLab(): Lab {
       }
       if (cmd === mode) { checked = fixed; return fixed ? '600' : '664'; }
       if (cmd === login) {
-        if (!fixed) return fail('ops@web-01: Permission denied (publickey).');
+        if (!fixed) return fail('ops@web-01: Permission denied (publickey).',255);
         connected = true;
         return 'Simülasyon · Ayrı yönetim bilgisayarında ops@web-01 oturumu açıldı.';
       }

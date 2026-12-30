@@ -488,7 +488,7 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
           continue;
         }
         const err = access(path, who);
-        if (err) return fail(tool + ': ' + word + ': ' + err);
+        if (err) return fail(tool + ': ' + word + ': ' + err,tool === 'ls' ? 2 : undefined);
         if (tool === 'nano') {
           if (e && !can(e, who, 4)) return fail('nano: ' + word + ': Permission denied');
           return write(path, who, '', false, true) ?? { text: '', edit: path };
@@ -500,7 +500,7 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
           continue;
         }
         if (!e && op === 'rm -f') continue;
-        if (!e) return fail(tool + ": '" + word + "': No such file or directory");
+        if (!e) return fail(tool + ": '" + word + "': No such file or directory",tool === 'ls' ? 2 : undefined);
         const content = files.get(path) ?? '';
         const size = e.dir ? 4096 : new TextEncoder().encode(content).length;
         if (tool === 'test') {
@@ -527,7 +527,7 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
         } else if (tool === 'ls') {
           const flags = op.slice(4);
           const list = e.dir && !flags.includes('d');
-          if (list && (!can(e,who,4) || !can(e,who,1))) return fail('ls: ' + word + ': Permission denied');
+          if (list && (!can(e,who,4) || !can(e,who,1))) return fail('ls: ' + word + ': Permission denied',2);
           const children = list ? [...entries.keys()].filter(p => p !== path && parent(p) === path && (flags.includes('a') || !leaf(p).startsWith('.'))).sort() : [path];
           const rows = children.map(p => ({ p, name: list ? leaf(p) : word }));
           if (list && flags.includes('a')) rows.unshift({p:path,name:'.'}, {p:parent(path),name:'..'});

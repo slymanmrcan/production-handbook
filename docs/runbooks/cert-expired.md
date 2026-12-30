@@ -1,216 +1,63 @@
-# Sertifika Suresi Doldu
+# Süresi dolan sertifika veya eksik TLS zinciri
 
-Bu runbook, sertifika son kullanma tarihi geçmişse veya tarayıcı / client artık bağlantıyı kabul etmiyorsa uygulanır.
+İstemci sertifikayı reddediyorsa önce UTC saatini, hedef adı, SNI değerini ve TLS sonlandırma noktasını belirleyin. Doğrulanmış sağlıklı uç varsa trafiği kontrollü olarak oraya alın. Sertifika doğrulamasını kapatmayın. Özel anahtarı hiçbir olay kaydına eklemeyin.
 
-## Etki
+## Tarihi zincirden ayırın
 
-- HTTPS bağlantısı hata verir.
-- HSTS varsa kullanıcı siteye hiç giremeyebilir.
-- API client'lar TLS handshake hatası alabilir.
-- Browser "certificate expired" uyarısı gösterir.
-
-## Hızlı Karar
-
-| Durum | Karar |
-| :---- | :---- |
-| Süre dolmuş ama yenileme mümkün görünüyorsa | Hemen yenile |
-| Yenileme başarısız ve süre dolmuşsa | Fallback sertifika veya manuel replacement |
-| Public site kritikse | Eskalasyon aç |
-| İç sistem ise | Geçici self-signed ile servis içi erişimi geri getir |
-
-## 1. Durumu Doğrula
-
-Sertifikanın gerçekten bitip bitmediğini kontrol et:
+**Dene** içinde tarih 12 Mayıs 2026'dır. `shop.example.com` için yenileme yapılmış. Amaç geçerli tarihlere sahip bir sertifikanın neden reddedildiğini bulmak. OpenSSL ve HTTP çıktıları eğitim için kısaltılmıştır.
 
 ```bash
-openssl s_client -connect example.com:443 -servername example.com </dev/null 2>/dev/null | openssl x509 -noout -dates -subject -issuer
-sudo certbot certificates
+date -u
+curl -I https://shop.example.com
+echo $?
+openssl s_client -connect shop.example.com:443 -servername shop.example.com </dev/null 2>/dev/null | openssl x509 -noout -dates
 ```
 
-Beklenen:
+`curl` 60 döner. Tarihler bu sanal saati kapsıyor. Gerçekte `notAfter` geçmişse [yenileme akışına](tls-renewal.md) geçin. Henüz geçerli değilse saat kaymasını ve yüklenen sürümü inceleyin. Alan adı uyuşmazlığında SAN listesini ve sanal sunucu seçimini kontrol edin.
 
-- `notAfter` geçmişte olmalı
-- Hedef domain sertifikası listelenmeli
+```bash
+openssl s_client -connect shop.example.com:443 -servername shop.example.com </dev/null 2>/dev/null | grep -E 's:|i:|Verify return code'
+sudo grep -c 'BEGIN CERTIFICATE' /etc/letsencrypt/live/shop.example.com/cert.pem /etc/letsencrypt/live/shop.example.com/fullchain.pem
+```
 
-## 2. İlk Containment
+Örnekte ilk sorgu tek sertifika ve doğrulama kodu 21 gösteriyor. İki dosyadaki blok sayısı farklı. Sayı tek başına zinciri doğrulamaz. Boru hattı son komutun durumunu verir. Bu filtreler hata akışını gizler. Gerçek teşhiste tam hatayı güvenli biçimde saklayın.
 
-### Browser / client etkisini azalt
+## Doğru zinciri sunun
 
-- Önemli müşterilere ve iç ekiplere durum bildirimi geçin.
-- Eğer uygulama içinde maintenance page varsa onu aktif edin.
-- Yeni deploy yapmayın.
-- TLS sorunu çözülmeden cloud/WAF değişikliği yapmayın.
+[Nginx sertifika zincirinde](https://nginx.org/en/docs/http/configuring_https_servers.html) önce sunucu sertifikası, sonra gerekli ara sertifikalar gelir. Örnekte anahtar doğru ve `fullchain.pem` hazır. Certbot bağlantılarını elle değiştirmeyin.
 
-### Nginx / Apache tarafını kilitle
+```bash
+cat /etc/nginx/snippets/shop-tls.conf
+sudo cp -n /etc/nginx/snippets/shop-tls.conf /etc/nginx/shop-tls.before
+sudo nano /etc/nginx/snippets/shop-tls.conf
+```
 
-Yenileme sırasında config bozulduysa önce syntax test yapın:
-
-Nginx:
+```nginx
+ssl_certificate /etc/letsencrypt/live/shop.example.com/fullchain.pem;
+ssl_certificate_key /etc/letsencrypt/live/shop.example.com/privkey.pem;
+```
 
 ```bash
 sudo nginx -t
-sudo systemctl status nginx --no-pager
+curl -I https://shop.example.com
+echo $?
 ```
 
-Apache:
+Sözdizimi geçse de çalışan süreç henüz eski zinciri sunar. Hata devam eder. Yapılandırma testi başarısızsa durun.
 
 ```bash
-sudo apache2ctl configtest
-sudo systemctl status apache2 --no-pager
+sudo nginx -t && sudo systemctl reload nginx
+openssl s_client -connect shop.example.com:443 -servername shop.example.com </dev/null 2>/dev/null | grep -E 's:|i:|Verify return code'
+curl -I https://shop.example.com
 ```
 
-## 3. Yenileme Denemesi
+Örnekte zincir doğrulama kodu 0, HTTPS yanıtı 200 olmalı. Gerçek hedefte güven zinciriyle birlikte adı da [OpenSSL ile doğrulayın](https://docs.openssl.org/3.0/man1/openssl-s_client/). `HOST` yetkili DNS adı olmalıdır.
 
-Önce renewal yolunu deneyin:
-
-```bash
-sudo certbot renew
+```bash title="Gerçek istemcinin güven deposu ve hedefiyle" frame="code"
+: "${HOST:?DNS adı gerekli}"
+openssl s_client -connect "$HOST:443" -servername "$HOST" -verify_hostname "$HOST" -verify_return_error </dev/null
 ```
 
-Belirli sertifikayı yenilemek gerekirse:
+## Geri dönüş kararı
 
-```bash
-sudo certbot renew --cert-name example.com
-```
-
-Sonra servis reload:
-
-Nginx:
-
-```bash
-sudo systemctl reload nginx
-```
-
-Apache:
-
-```bash
-sudo systemctl reload apache2
-```
-
-## 4. Manual Replacement Seçenekleri
-
-### A. Geçerli yedek varsa
-
-Önceden alınmış sertifika yedeği, password manager notu veya backup varsa önce onu kullanın.
-
-Kontrol:
-
-```bash
-sudo ls -l /etc/letsencrypt/live/example.com/
-sudo ls -l /etc/letsencrypt/archive/example.com/
-```
-
-Symlink'leri bozmayın; mümkünse certbot üzerinden yeniden üretin. Eğer sadece eski archive varsa ve gerçekten güveniliyorsa, ilgili live path'i doğru sürüme döndürün.
-
-### B. Hızlı geçici çözüm
-
-Kritik iç servisler için kısa ömürlü self-signed sertifika üretilebilir.
-
-```bash
-sudo openssl req -x509 -nodes -newkey rsa:2048 \
-  -keyout /etc/ssl/private/temp.key \
-  -out /etc/ssl/certs/temp.crt \
-  -days 7 \
-  -subj "/CN=example.com"
-```
-
-Bu çözüm:
-
-- public browser trafiği için final çözüm değildir
-- servis-to-servis veya internal admin erişimi için geçicidir
-
-### C. DNS-01 veya yeni sertifika alma
-
-HTTP-01 challenge çalışmıyorsa, özellikle wildcard gerekiyorsa DNS-01 ile yeni sertifika alın.
-
-## 5. Reload Concern
-
-Sertifika yenilense bile uygulama yeni sertifikayı ancak reload sonrası görür.
-
-Doğrulayın:
-
-```bash
-sudo certbot certificates
-sudo nginx -t || sudo apache2ctl configtest
-```
-
-Reload sonrası servis hata veriyorsa:
-
-- config'te yanlış path olabilir
-- permission problemi olabilir
-- sertifika chain eksik olabilir
-
-## 6. Chain ve Hostname Mismatch Kontrolü
-
-Sertifika süresi geçmiş olsa bile başka problemler de olabilir. Aşağıdakileri kontrol edin:
-
-```bash
-openssl s_client -connect example.com:443 -servername example.com </dev/null
-```
-
-Kontrol listesi:
-
-- `subject` domain ile eşleşiyor mu
-- `issuer` beklenen CA mı
-- `subjectAltName` hedef hostname'i içeriyor mu
-- chain tam geliyor mu
-
-Nginx / Apache vhost içindeki `server_name` ve sertifika domain'i aynı olmalı.
-
-## 7. Escalation Criteria
-
-Şunlardan biri varsa eskalasyon açın:
-
-- HSTS yüzünden public erişim tamamen kesilmişse
-- Renew başarısız ve süre dolmuşsa
-- Domain DNS erişimi sizde değilse
-- Cloud/LB/WAF 80 veya 443 trafiğini engelliyorsa
-- Yeni sertifika alırken rate limit'e yaklaşılmışsa
-
-## 8. Doğrulama
-
-Yenileme veya replacement sonrası:
-
-```bash
-sudo certbot certificates
-sudo openssl x509 -in /etc/letsencrypt/live/example.com/fullchain.pem -noout -dates -subject -issuer
-curl -I https://example.com
-curl -I http://example.com
-```
-
-Beklenen:
-
-- `notAfter` gelecekte olmalı
-- HTTP beklenen redirect'i yapmalı
-- HTTPS client hatası vermemeli
-
-Ek kontrol:
-
-```bash
-openssl s_client -connect example.com:443 -servername example.com </dev/null
-```
-
-## 9. Olay Kaydı
-
-Not edilmesi gerekenler:
-
-- hangi domain etkilendi
-- sertifika hangi tarihte bitti
-- neden yenilenemedi
-- hangi fallback uygulandı
-- reload komutu ve sonucu
-- kalıcı düzeltme ne olacak
-
-## 10. Kalıcı Düzeltme
-
-Olay kapandıktan sonra şu işleri tamamlayın:
-
-- `certbot renew --dry-run` çıktısını düzeltin
-- `certbot.timer` durumunu doğrulayın
-- DNS ve firewall check-list ekleyin
-- expiry alarmını 30 gün öncesine çekin
-
-## 11. İlgili Dokümanlar
-
-- [TLS (Let's Encrypt)](../how-to/tls.md)
-- [TLS Yenileme Sorunu](tls-renewal.md)
+Diskteki sertifika ile her uçta sunulan sertifikanın SHA-256 parmak izini, SNI adını ve bitiş tarihini karşılaştırın. CDN ve origin farklı sertifikalar kullanabilir. Değişiklik başarısızsa yalnız süresi geçmemiş, adı ve anahtarı doğrulanmış önceki zincire dönün. Eğitimde ilk kesit eksik zincire işaret eder. Sağlıklı uç yoksa sağlayıcıyı ve [olay sorumlusunu](incident-response.md) çağırın. Yenileme kancasını ve dış izleme alarmını düzeltin.

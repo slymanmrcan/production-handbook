@@ -63,7 +63,7 @@ export const recovery = {
   'runbooks/inode-full': service('preview', 'Environment=PREVIEW_CACHE_MAX_FILES=5000', {
     title: 'Önizleme önbelleğinde dosya sayısını sınırla',
     intro: 'İzole görsel işçisi açılışta kendi yeniden üretilebilir önbelleğini yapılandırılan sınıra indiriyor. PREVIEW_CACHE_MAX_FILES değerini 5000 yap. Kullanıcı dosyalarına dokunma.',
-    prepare: [['df -h /srv/previews', '/dev/vdb1  20G  3G  16G  16% /srv/previews'], ['sudo du --inodes -xd1 /srv/previews', '65000 /srv/previews/cache\n65536 /srv/previews']],
+    prepare: [['df -h /srv/previews', '/dev/vdb1  20G  3G  16G  16% /srv/previews'], ['sudo du --inodes -xd1 /srv/previews', '65001 /srv/previews/cache\n65536 /srv/previews']],
     verify: [['df -i /srv/previews', '/dev/vdb1 65536 65536 0 100% /srv/previews', '/dev/vdb1 65536 5536 60000 9% /srv/previews']],
   }),
   'runbooks/disk-io': service('backup', 'IOReadBandwidthMax=/dev/vdb 20M', {
@@ -106,7 +106,7 @@ export const recovery = {
     prepare: [['tail -1 upstream.log', 'connect=0.310 header=0.420 response=0.490']],
     initial: 'proxy_http_version 1.0;\nproxy_set_header Connection close;\n',
     target: 'proxy_http_version 1.1;\nproxy_set_header Connection "";',
-    verify: [["curl -sS -o /dev/null -w '%{time_starttransfer}' https://orders.example.com/healthz", '0.420', '0.094']],
+    verify: [["curl -sS -o /dev/null -w '%{time_starttransfer}' https://orders.example.com/healthz", '0.420000', '0.094000']],
   }),
   'troubleshooting/network': script('latency', 'dig +short orders.example.com A > route.txt\ncurl -fsS -o /dev/null -w "%{time_connect} %{time_starttransfer}" https://orders.example.com/healthz >> route.txt', {
     title: 'DNS ve HTTP gecikmesini birlikte kaydet',
@@ -129,19 +129,19 @@ export const recovery = {
   'runbooks/db-down': service('exporter', 'Environment=PG_POOL_MAX=4', {
     title: 'PostgreSQL bağlantılarını tüketen havuzu daralt',
     intro: 'Yetkili yerel oturumda bağlantı dağılımına bak. exporter servisinin PG_POOL_MAX sınırını 4 yap. Veritabanını yeniden başlatmadan sipariş servisini kontrol et.',
-    prepare: [["psql -Atc 'SELECT application_name, count(*) FROM pg_stat_activity GROUP BY 1;'", 'exporter|82\norders|15']],
-    verify: [['curl -fsS http://127.0.0.1:4200/readyz', null, 'ready'], ["psql -Atc \"SELECT count(*) FROM pg_stat_activity WHERE application_name='exporter';\"", '82', '4']],
+    prepare: [["psql -XAtc \"SELECT application_name, count(*) FROM pg_stat_activity WHERE application_name IN ('exporter','orders') GROUP BY 1 ORDER BY 1;\"", 'exporter|82\norders|15']],
+    verify: [['curl -fsS http://127.0.0.1:4200/readyz', null, 'ready'], ["psql -XAtc \"SELECT count(*) FROM pg_stat_activity WHERE application_name='exporter';\"", '82', '4']],
   }),
-  'runbooks/replication-lag': script('resume', "test \"$(psql -XAtc 'SELECT pg_is_in_recovery();')\" = t\npsql -X -v ON_ERROR_STOP=1 -c 'SELECT pg_wal_replay_resume();'", {
+  'runbooks/replication-lag': script('resume', "test \"$(psql -XAtc 'SELECT pg_is_in_recovery();')\" = t\ntest \"$(psql -XAtc 'SELECT pg_get_wal_replay_pause_state();')\" = paused\npsql -XAt -v ON_ERROR_STOP=1 -c 'SELECT pg_wal_replay_resume();'", {
     title: 'Onaylı replikada WAL uygulamasını sürdür',
     intro: 'Bakım tamamlandı. Oturum yalnız izole replikaya bağlı ve devam izni verilmiş. Duraklamayı doğrula, replikayı yeniden kontrol eden betiği yaz. Terfi işlemi yapma.',
     prepare: [["psql -XAtc 'SELECT pg_get_wal_replay_pause_state();'", 'paused']],
-    verify: [["psql -XAtc 'SELECT pg_wal_lsn_diff(pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn());'", '33554432', '0']],
+    verify: [["psql -XAtc 'SELECT pg_wal_lsn_diff(pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn());'", '4451680', '0']],
   }),
-  'runbooks/backup-restore-fail': script('recover', 'sha256sum -c offsite.sha256\ngzip -t offsite.sql.gz\ngzip -dc offsite.sql.gz | psql -X -v ON_ERROR_STOP=1 -d recovery_lab', {
+  'runbooks/backup-restore-fail': script('recover', 'sha256sum -c offsite.sha256\ngzip -t offsite.sql.gz\ngzip -dc offsite.sql.gz | psql -X -v ON_ERROR_STOP=1 -1 -f - -d recovery_lab', {
     title: 'Bozuk yerel yedek yerine doğrulanmış kopyayı yükle',
     intro: 'Yerel arşiv eksik. İmzalı envanterden gelen offsite.sha256 dosyasıyla uzak kopyayı denetle. Boş recovery_lab hedefine yükle. Bağlantı yalnız bu test veritabanına izin veriyor.',
     prepare: [["psql -XAt -d recovery_lab -c \"SELECT count(*) FROM pg_tables WHERE schemaname='public';\"", '0']],
-    verify: [["psql -XAt -d recovery_lab -c 'SELECT count(*) FROM public.orders;'", null, '3240']],
+    verify: [["psql -XAt -d recovery_lab -c 'SELECT count(*) FROM public.orders;'", null, '2']],
   }),
 } satisfies Record<string, Workshop>;

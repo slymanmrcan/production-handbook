@@ -1,231 +1,76 @@
-# Veritabani Down
+# Veritabanı bağlantı kesintisi
 
-Bu runbook, production veritabanina uygulama erisimi kesildiginde ilk yapilacak triage ve geri getirme adimlarini kapsar. Odak: servisi hizli ayaga kaldirmak, veri kaybi riskini azaltmak ve root cause'u kayda almak.
+Yeni yazmalar hata veriyorsa tekrar deneme hızını düşürün. Sonucu belirsiz işlemleri ayrı kaydedin. Güncel veri gerektiren okumaları gecikmiş replikaya yönlendirmeyin. Veritabanı sahibini çağırın. Yeniden başlatmadan önce bağlantı, depolama ve kurtarma durumunu ayırın.
 
-## Etki
+## Arızanın sınırını bulun
 
-- Uygulama login, checkout, write operasyonlari veya arka plan job'lari hata verir.
-- API tarafinda `500`, `502` veya timeout gorulebilir.
-- Queue backlog artabilir.
-- Uygulama bazen calisir ama DB baglantisi kuramaz.
-
-## Tipik Failure Mode'lar
-
-- Disk dolu veya inode tukenmis.
-- DB servisi stop olmus veya crash loop'a girmis.
-- OOM kill veya bellek pressure.
-- Yanlis migration veya schema lock.
-- Network / security group / firewall problemi.
-- Replication lag veya failover gecikmesi.
-- Yetki / parola / secret bozulmasi.
-
-## 1. Hemen Etkiyi Sinirla
-
-Amac oncelikle daha fazla bozulmayi durdurmak:
-
-- Yeni deploy'u durdur.
-- Batch / cron / worker yazma trafiklerini kes.
-- Gerekirse uygulamayi maintenance moduna al.
-- Prod DB'ye yeni schema migration baslatma.
-
-Ornek:
+**Dene** içinde sipariş API'si `127.0.0.1:4200` adresinde. PostgreSQL için yetkili izleme oturumu hazır. Uygulama yeni bağlantı alamıyor. İzleme oturumu çalışmaya devam ediyor.
 
 ```bash
-systemctl stop app 2>/dev/null || true
-docker stop app 2>/dev/null || true
+date -u
+systemctl is-active app
+sudo ss -lntp | grep 4200
+curl -fsS http://127.0.0.1:4200/readyz
+echo $?
 ```
 
-## 2. DB Servisini Tespit Et
-
-Hangi veritabani calisiyor, once bunu netlestir:
+503 yanıtı hazırlık denetiminin başarısız olduğunu gösterir. Tek başına veritabanının durduğunu göstermez. Gerçek olayda aynı uygulama ağından doğru DNS adı, port, TLS, kullanıcı ve veritabanı seçimini kontrol edin.
 
 ```bash
-systemctl list-units --type=service | rg 'postgresql|mysql|mariadb|mongodb'
-ss -ltnp | rg ':(5432|3306|3307|27017)\b'
-docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
-```
-
-Postgres ornegi:
-
-```bash
-systemctl status postgresql --no-pager
-journalctl -u postgresql --since "30 min ago" --no-pager
-```
-
-MySQL / MariaDB ornegi:
-
-```bash
-systemctl status mysql --no-pager
-journalctl -u mysql --since "30 min ago" --no-pager
-journalctl -u mariadb --since "30 min ago" --no-pager
-```
-
-Docker icinde DB calisiyorsa:
-
-```bash
-docker logs --tail 200 <db-container>
-docker inspect <db-container> --format '{{.State.Status}} {{.State.OOMKilled}}'
-```
-
-## 3. Host Sagligini Kontrol Et
-
-DB down gorunse bile sorun host seviyesinden geliyor olabilir.
-
-```bash
-uptime
-free -h
 df -h
-df -ih
-top -b -n1 | head -n 30
+df -i
+free -h
+vmstat 1 3
 ```
 
-Aranacak seyler:
+| Belirti | Gerçek sistemde doğrulama |
+| --- | --- |
+| Bağlantı reddi veya zaman aşımı | Sunucudaki gerçek küme birimini ve günlüğünü inceleyin. Konteynerde servis adını ve özel ağı, yönetilen hizmette sağlayıcı olaylarını kontrol edin. Veritabanı portunu dışarı açmayın. |
+| PostgreSQL dinliyor | Yetkili profille `pg_isready` ve `psql -XAtc 'SELECT 1;'` çalıştırın. Bağlantı kabulü, uygulama hesabının gerekli tabloya erişebildiğini kanıtlamaz. |
+| MySQL veya MariaDB | Seçilen sunucu ve hesap için güvenli istemci profiliyle `mysql -e 'SELECT 1;'` veya `mariadb -e 'SELECT 1;'` kullanın. Hesap, TLS ve bağlantı sınırını doğrulayın. |
+| Disk, OOM veya recovery hatası | [Disk](disk-full.md), [bellek](oom-kill.md) ve [replikasyon](replication-lag.md) durumunu inceleyin. WAL ve veri dosyalarını silmeyin. |
 
-- `df -h` ile disk doluluk.
-- `df -ih` ile inode doluluk.
-- `free -h` ile memory pressure.
-- `top` ile CPU spike veya runaway process.
-
-Eger disk veya inode doluysa once alan acin, sonra servisi tekrar deneyin.
-
-## 4. Baglanti ve Port Kontrolu
-
-DB portu lokal veya network seviyesinde gorunuyor mu?
+## Havuzu kullanan servisi belirleyin
 
 ```bash
-nc -vz 127.0.0.1 5432
-nc -vz 127.0.0.1 3306
-ss -ltnp | rg '5432|3306'
+psql -XAtc "SELECT application_name, count(*) FROM pg_stat_activity WHERE application_name IN ('exporter','orders') GROUP BY 1 ORDER BY 1;"
+psql -XAtc "SELECT count(*) FROM pg_stat_activity WHERE application_name='exporter';"
+systemctl is-active exporter
+cat /etc/systemd/system/exporter.service.d/50-local.conf
 ```
 
-Uzak host baglantisi gerekiyorsa firewall ve security group tarafini da kontrol edin.
+[pg_stat_activity](https://www.postgresql.org/docs/17/monitoring-stats.html) sorgusu yalnız iki uygulama adını karşılaştırır. Örnekte `exporter` 82, `orders` 15 bağlantı tutuyor. Gerçekte `application_name` istemci tarafından ayarlanabilir. Hesabı, kaynağı, işlem durumunu, tüm kopyaların havuzlarını ve ayrılmış bağlantıları birlikte inceleyin. Oturumları topluca sonlandırmayın.
 
-## 5. Yaygin Triage Akisi
+## Veritabanını durdurmadan yükü azaltın
 
-### A. Servis Calisiyor mu?
+Örnekte yalnız bir `exporter` var ve sahibi kesintiyi onaylamış. Eğitim havuzu yeni süreç açıldığında belirlenen bağlantıları kurar. Dört bağlantı bu deneye özeldir. Üretimde hedef bütçeyi ölçün. Hatada durun.
 
 ```bash
-systemctl is-active postgresql
-systemctl is-active mysql
-systemctl is-active mariadb
+sudo cp -n /etc/systemd/system/exporter.service.d/50-local.conf /etc/systemd/system/exporter.before
+sudo nano /etc/systemd/system/exporter.service.d/50-local.conf
 ```
 
-### B. Config veya Auth Degisti mi?
+```ini
+[Service]
+Environment=PG_POOL_MAX=4
+```
 
 ```bash
-rg -n 'listen|bind|port|host|password|ssl|replica' /etc/postgresql /etc/mysql /etc/my.cnf /etc/my.cnf.d 2>/dev/null
+sudo systemd-analyze verify exporter.service
+sudo systemctl daemon-reload
+sudo systemctl restart exporter
 ```
 
-### C. Disk / Memory / OOM Var mi?
+## Sonucu doğrulayın
 
 ```bash
-journalctl -k --since "1 hour ago" --no-pager | rg 'oom|killed process|out of memory'
-dmesg -T | rg 'oom|killed process|out of memory'
+systemctl is-active exporter
+psql -XAtc "SELECT count(*) FROM pg_stat_activity WHERE application_name='exporter';"
+curl -fsS http://127.0.0.1:4200/readyz
 ```
 
-### D. DB Login Deneniyor mu?
+Bağlantı sayısı örnekte 4 olur ve hazırlık düzelir. Gerçekte tek bir yetkili okuma, uygulama hata oranı, sorgu süresi ve `exporter` metriklerinin güncelliğini doğrulayın. Yeni bağlantı havuzu zamanla dolabilir.
 
-Postgres:
+## Geri dönüş ve devir
 
-```bash
-sudo -u postgres psql -c 'SELECT 1;'
-```
-
-MySQL:
-
-```bash
-mysql -u root -p -e 'SELECT 1;'
-```
-
-### E. Replication veya Recovery Durumu Var mi?
-
-Postgres:
-
-```bash
-sudo -u postgres psql -c "SELECT pg_is_in_recovery();"
-sudo -u postgres psql -c "SELECT now() - pg_last_xact_replay_timestamp() AS replication_lag;"
-```
-
-## 6. Hızlı Recovery Seçenekleri
-
-### Servis restart
-
-Servis calisiyor ama takildiysa:
-
-```bash
-systemctl restart postgresql
-systemctl restart mysql
-systemctl restart mariadb
-```
-
-Docker ise:
-
-```bash
-docker restart <db-container>
-```
-
-### Disk temizligi
-
-Log veya temporary dosya alanı dolduysa:
-
-```bash
-journalctl --vacuum-time=3d
-du -sh /var/log/*
-```
-
-### Yanlis config geri alma
-
-Son degisiklik config kaynaklıysa onceki config'i geri koyun ve service test yapın:
-
-```bash
-sshd -t 2>/dev/null || true
-systemctl daemon-reload 2>/dev/null || true
-systemctl restart postgresql 2>/dev/null || true
-```
-
-### Replication / failover
-
-Primary down, standby hazir ise failover prosedurunu sirket standardina gore calistirin. Bu runbook failover araci sağlamıyorsa burada el ile risk almayin; escalation edin.
-
-## 7. Verification
-
-Ayrılmış yönetim bağlantısından istemci oturumlarını ayırın. Örneğin aşağıdaki sorguyu `pool.sql` dosyasından `psql -XAt -f pool.sql` ile çalıştırın.
-
-```sql
-SELECT application_name, state, count(*)
-FROM pg_stat_activity
-WHERE backend_type = 'client backend'
-GROUP BY 1, 2 ORDER BY 3 DESC;
-```
-
-Bir exporter çok sayıda boş bağlantı tutuyorsa havuz sahibinden sınırı kademeli düşürmesini isteyin. Tüm oturumları sonlandırmayın. Aynı sorguyu tekrarlayın, exporter metrikleri ile uygulama hazır olma yanıtını birlikte izleyin.
-
-| Kontrol | Komut | Beklenen Sonuç |
-| :------ | :---- | :------------- |
-| Servis aktif mi | `systemctl is-active postgresql` | `active` olmalı |
-| DB login calisiyor mu | `sudo -u postgres psql -c 'SELECT 1;'` | `1` dönmeli |
-| Port acik mi | `ss -ltnp \| rg '5432\|3306'` | DB portu dinlemeli |
-| Disk sorunu var mi | `df -h` | Kritik partition `%90` üstü olmamalı |
-| OOM izleri var mi | `journalctl -k --since "1 hour ago" \| rg 'oom\|killed process'` | Yeni OOM olmamalı |
-| Uygulama baglantisi | `curl -fsS https://<app>/healthz` | DB baglantili health check geçmeli |
-
-## 8. Escalation Kriterleri
-
-Su durumlarda daha fazla restart denemeyin:
-
-- Disk / inode tekrar tekrar doluyorsa.
-- DB recovery 10 dakikadan uzun sürüyorsa.
-- Backup restore gerekiyorsa ama son backup dogrulanamadiysa.
-- Replication lag artıyorsa veya veri tutarlılığı belirsizse.
-- Auth / secret problemi çözülmeden servis kalkmıyorsa.
-
-## 9. Kayit Altina Al
-
-Olay sonunda kayda gecir:
-
-- Baslangic zamani
-- Etkilenen servisler
-- Gorulen error mesajlari
-- Yapilan komutlar
-- Restart sayisi
-- Varsa recover edilen backup veya failover adimi
+İzleme bozulursa bağlantı bütçesi elverdiğinde önceki onaylı kesite dönün ve aynı doğrulama sırasını izleyin. Eski 82 bağlantıyı kapasite yetersizken geri açmayın. Yazma hedefi belirsizse, veri bozulması şüphesi veya recovery döngüsü varsa yazmayı sınırlı tutun. Veritabanı ekibinin onayı olmadan terfi veya [geri yükleme](backup-restore-fail.md) başlatmayın.

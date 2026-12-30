@@ -1,150 +1,63 @@
-# Servis Kesintisi
+# Servis kesintisi
 
-Bu runbook belirli bir Linux service ayaga kalkmadiysa veya traffic'e cevap vermiyorsa uygulanir.
+Önce arızalı düğümü yük dengeleyiciden çıkarın ve kalan kapasiteyi kontrol edin. Yeni sürüm sonrası `orders` servisi başlamıyor. **Dene** içinde birim dosyası eski çalıştırma yolunu kullanıyor. Onaylı sürüm `/opt/orders/current` altında.
 
-## 1. Etki ve Semptomlar
-
-Önce servis gerçekten down mi, yoksa yavas / degisik cevap mi veriyor ayirin.
-
-Kontrol edin:
-
-- servis process ayakta mi?
-- port dinliyor mu?
-- health endpoint cevap veriyor mu?
-- bagimli servisler ulasilabilir mi?
-
-Ilk komutlar:
+## Durumu ve ilk hatayı okuyun
 
 ```bash
-systemctl status <service> --no-pager
-systemctl is-active <service>
-systemctl is-enabled <service>
-ss -tulpn | rg ':<port>\b'
+systemctl --failed
+systemctl status orders --no-pager
+echo $?
+systemctl is-enabled orders
+journalctl -u orders --since "30 min ago" --no-pager
+systemctl list-dependencies orders --plain
 ```
 
-## 2. Immediate Containment
-
-Servis uzerine trafik geliyorsa ve hata uretiyorsa:
-
-- reverse proxy / load balancer uzerinden cikar
-- problemli node varsa trafikten al
-- otomatik restart loop varsa durdur
+Açılışta etkinleştirilmiş birim şu an çalışmayabilir. Bu örnekte durum komutu 3 döner. [203/EXEC](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html) sürecin çalıştırılamadığını bildirir. Günlükteki eski yol ile birlikte yorumlayın.
 
 ```bash
-systemctl stop <service>
+systemctl cat orders
+sudo ss -lntp | grep 4200
+curl -fsS http://127.0.0.1:4200/readyz
+echo $?
 ```
 
-Eger servis container icindeyse:
+Dinleyici bulunmaz. Bağlantı kurulamadığı için `curl` 7 döner. Gerçekte `namei -l /opt/orders/current/start.sh` ile dizin geçişlerini, ardından servis hesabı, yorumlayıcı ve `noexec` bağlama seçeneğini kontrol edin. `root:app` sahipliğindeki `0640` betiği doğrudan çalıştırılamaz. İzin hatasını paketleme aşamasında düzeltin. Geniş izin vermeyin.
+
+## Çalıştırma yolunu düzeltin
+
+Sanal birimde ek dosya hazırdır. Yedeği ek ayar dizininin dışında tutun. Gerçekte mevcut bağımsız yönergeleri koruyun ve hedef dosyanın güvenilir sürüme ait olduğunu doğrulayın.
 
 ```bash
-docker ps --format 'table {{.Names}}\t{{.Status}}'
-docker logs --tail 100 <container>
-docker restart <container>
+sudo cp -n /etc/systemd/system/orders.service.d/50-local.conf /etc/systemd/system/orders.before
+sudo nano /etc/systemd/system/orders.service.d/50-local.conf
 ```
 
-## 3. Triage
+```ini
+[Service]
+ExecStart=
+ExecStart=/opt/orders/current/start.sh
+```
 
-### A. Loglar
+İlk `ExecStart=` eski komut listesini temizler. Her adımı kontrol edin. Dene yalnız bu örnek kesiti tanır.
 
 ```bash
-journalctl -u <service> --since "30 min ago" --no-pager
+sudo systemd-analyze verify orders.service
+sudo systemctl daemon-reload
+systemctl cat orders
+sudo systemctl restart orders
 ```
 
-### B. Kaynaklar
+## Trafiğe geri alma kararı
 
 ```bash
-free -h
-df -h
-df -i
-top -b -n 1 | head -n 20
+systemctl is-active orders
+systemctl --failed
+sudo ss -lntp | grep 4200
+journalctl -u orders --since "30 min ago" --no-pager
+curl -fsS http://127.0.0.1:4200/readyz
 ```
 
-### C. Bagimliliklar
+Birim aktif, dinleyici `127.0.0.1:4200` ve hazırlık yanıtı başarılı olmalı. Eski hata günlükte kalır. Yeni başlangıçtan sonra tekrarını arayın. Canlılık geçerken hazırlık 503 veriyorsa [veritabanı](db-down.md), kuyruk ve yetkileri inceleyin.
 
-```bash
-systemctl list-dependencies <service> --plain
-curl -fsS http://127.0.0.1:<port>/healthz
-```
-
-### D. Konfigurasyon
-
-```bash
-systemctl cat <service>
-```
-
-Bakilacak tipik hata sinyalleri:
-
-- eksik env degiskeni
-- yanlis path
-- permission denied
-- port conflict
-- DB / upstream baglantisi yok
-
-### 203/EXEC ve Permission denied
-
-`systemctl show app -p User -p Group -p ExecStart` ile çalıştıran hesap ve yolu, `namei -l /opt/app/start.sh` ile yol boyunca izinleri denetleyin. Birim `User=app` ve `Group=app` kullanıyorsa `root:app` sahipliğindeki 0640 betiğini bu hesap doğrudan çalıştıramaz. Dosya kaynağını doğrulayıp paketleme sırasında 0750 uygulayın. Üst dizinler, yorumlayıcı ve `noexec` seçeneğini de kontrol edin. Pilot başlatmadan sonra `systemctl is-active app`, yeni journal kayıtları ve hazır olma yanıtını birlikte kontrol edin.
-
-## 4. Yeniden Baslatma Karari
-
-Sadece tek seferlik crash veya gecici network sorunu varsa restart denenebilir.
-
-Restart oncesi:
-
-```bash
-journalctl -u <service> --since "30 min ago" --no-pager | tail -n 50
-```
-
-Restart sonrasi:
-
-```bash
-systemctl restart <service>
-systemctl status <service> --no-pager
-```
-
-Eger servis 1-2 dakika icinde tekrar dusuyorsa reboot yerine root cause arayin.
-
-## 5. Rollback / Escalation
-
-Rollback dusun:
-
-- son degisiklikle birebir zaman cakismasi varsa
-- restart ile kalici toparlanmiyorsa
-- config veya binary degisikligi net ise
-
-Escalate et:
-
-- servis bagimli DB / queue / storage tarafindan bloklanmissa
-- disk dolu / inode dolu / OOM tekrarliyorsa
-- servis ayaga kalkiyor ama health check gecmiyorsa
-
-## 6. Dogrulama
-
-Kuyruk işçisinde `curl -fsS http://127.0.0.1:4200/livez` geçerken `/readyz` 503 dönebilir. Bağlantıyı ve kimlik yetkilerini inceleyin. Düğümü trafik dışında tutun. Hazır olma kontrolü ardışık örneklerde düzelip tekil deneme işi tamamlandığında trafiği kademeli açın.
-
-Servis ayağa kalkti saymak icin:
-
-```bash
-systemctl is-active <service>
-systemctl status <service> --no-pager
-curl -fsS http://127.0.0.1:<port>/healthz
-```
-
-Beklenen:
-
-- servis `active (running)`
-- health check 200 dönüyor
-- loglarda yeni error akmiyor
-
-## 7. Evidence
-
-Kapatmadan once su verileri saklayin:
-
-```bash
-mkdir -p /tmp/service-down-evidence
-systemctl status <service> --no-pager > /tmp/service-down-evidence/status.txt
-journalctl -u <service> --since "1 hour ago" --no-pager > /tmp/service-down-evidence/journal.txt
-ss -tulpn > /tmp/service-down-evidence/ports.txt
-free -h > /tmp/service-down-evidence/free.txt
-df -h > /tmp/service-down-evidence/df.txt
-```
-
+Tekrar çöküyorsa yeniden başlatma döngüsüne girmeyin. Düğümü dışarıda tutun. Önceki çalışan sürüm ile ona ait birim ayarını birlikte [geri alın](deploy-rollback.md). Sanal yedek hatalı yolu geri getireceği için tek başına kurtarma sağlamaz. Tekil bir deneme işi tamamlanınca trafiği kademeli açın. Zamanı, ilk hatayı ve sürüm kimliğini kaydedin.

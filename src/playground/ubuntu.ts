@@ -15,6 +15,7 @@ import { createLab } from './lab.ts';
 import { fail, guard, type Output } from './labs/common.ts';
 import { netplanSession, portChecks } from './ubuntu-network.ts';
 import { recipeSession } from './ubuntu-recipes.ts';
+import { runbookSession } from './ubuntu-runbooks.ts';
 import { diagnosticSession } from './ubuntu-diagnostics.ts';
 import { recoverySession } from './ubuntu-recovery.ts';
 import { observabilitySession } from './ubuntu-observability.ts';
@@ -58,7 +59,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   if (guide === 'how-to/disaster-recovery-drill') lab.files.set('/etc/hosts','127.0.0.1 localhost\n127.0.1.1 dr-lab\n');
   fs.fixture(nginxPath,nginxDefault);
   if (guide === 'how-to/cron') fs.fixture('/root/scripts/backup-db.sh','# Sanal yedekleme betiği\n',0o700);
-  if (guide === 'security/fail2ban' || guide === 'security/wireguard') {
+  if (guide === 'security/fail2ban' || guide === 'security/wireguard' || guide === 'runbooks/ssh-lockout') {
     sshPort = 2222;
     lab.files.set('/etc/ssh/sshd_config', 'Port 2222\nPermitRootLogin no\nPasswordAuthentication no\n');
   }
@@ -117,13 +118,22 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   const recovery = recoverySession(guide,lab.files,fs,packages,running);
   const observation = observabilitySession(guide,lab.files,fs,packages,running);
   const recipe = recipeSession(guide,lab.files,fs,packages,running);
+  const incident = runbookSession(guide,lab,fs,packages,running);
   const diagnostics = diagnosticSession(guide,lab.files,fs,packages,running);
   // These guides own the complete inline state, including unavailable services.
-  if (recovery || observation || recipe || diagnostics) examples = {};
+  if (recovery || observation || recipe || diagnostics || incident) examples = {};
   const units = new Set([...running, 'app', 'cups', 'bluetooth', 'avahi-daemon']);
   const enabled = new Set(running);
   const masked = new Set<string>(), failed = new Set<string>(), holds = new Set<string>();
   const events = new Map<string,string[]>();
+  if (guide === 'runbooks' || guide === 'runbooks/service-down') {
+    running.delete('orders');
+    failed.add('orders');
+    events.set('orders',[
+      'Jan 12 09:13:52 ' + host + ' systemd[3841]: orders.service: Failed to locate executable /opt/orders/old/start.sh: No such file or directory',
+      'Jan 12 09:13:52 ' + host + ' systemd[1]: orders.service: Main process exited, code=exited, status=203/EXEC',
+    ]);
+  }
   const sudoLog: string[] = [];
   for (const unit of running) record(unit, 'Started');
   if (guide === 'security/monitoring')
@@ -170,11 +180,6 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   const locales = new Set(['C.UTF-8']);
   const worker = guide === 'runbooks/cpu-spike';
   const outage = guide === 'runbooks/service-down';
-  let cpu = worker;
-  let orders = 'failed';
-  let unitLoaded = false;
-  const disk = guide === 'runbooks/disk-full';
-  const io = guide === 'runbooks/disk-io';
   let path = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin';
   const shortcuts = new Map([['ll', 'ls -lah']]);
 
@@ -435,6 +440,8 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   }
 
   function performanceAction(cmd: string): Action | undefined {
+    const cpu = worker && running.has('export-worker') && !incident?.applied();
+    const io = guide === 'runbooks/disk-io' && running.has('backup') && !incident?.applied();
     if (cmd === 'uptime') return () => ' 09:14:08 up 3 days,  2:14,  1 user,  load average: ' + (cpu ? '7.62, 6.19, 4.08' : '0.12, 0.09, 0.07');
     if (cmd === 'top' || cmd === 'top -H -o %CPU' || cmd === 'top -b -n 1 | head -n 20') return () =>
       'top - 09:14:08 up 3 days,  2:14,  1 user,  load average: ' + (cpu ? '7.62, 6.19, 4.08' : '0.12, 0.09, 0.07') +
@@ -473,47 +480,21 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   }
 
   function incidentAction(cmd: string): Action | undefined {
-    if (worker) {
-      if (cmd === 'systemctl stop export-worker' || cmd === 'systemctl restart export-worker')
-        return () => { cpu = cmd.includes('restart'); return ''; };
-      if (cmd === 'systemctl status export-worker --no-pager') return () => cpu ?
-        '● export-worker.service - Report export worker\n     Active: active (running)\n   Main PID: 2481 (export-worker)\n      Tasks: 4' :
-        fail('○ export-worker.service - Report export worker\n     Active: inactive (dead)');
-      if (cmd === 'journalctl -u export-worker --since "30 min ago" --no-pager') return () =>
-        'Jan 12 09:12:04 ' + host + ' export-worker[2481]: batch started, workers=4\n' +
-        (cpu ? 'Jan 12 09:14:08 ' + host + ' export-worker[2481]: cpu=352% queue_age=4s p95=920ms' :
-          'Jan 12 09:14:08 ' + host + ' systemd[1]: Stopped export-worker.service.');
-      if (cmd === "dmesg -T | rg -i 'soft lockup|hung task|rcu'") return () =>
-        '[Fri Jan  9 07:00:00 2026] rcu: Preemptible hierarchical RCU implementation.';
-    }
     if (outage) {
-      const up = () => orders === 'active';
+      const up = () => running.has('orders');
       const config = () => lab.files.get(workshop.file)?.trim() ?? '';
-      if (cmd === 'systemctl is-enabled orders') return () => 'enabled';
-      if (cmd === 'systemctl is-active orders') return () => up() ? orders : fail(orders);
-      if (cmd === 'systemctl status orders --no-pager') return () => {
+      if (/^systemctl status orders(?:\.service)?(?: --no-pager)?(?: -l)?$/.test(cmd)) return () => {
         const text = 'orders.service - Orders API\n     Loaded: loaded (/etc/systemd/system/orders.service; enabled)\n     Active: ';
         if (up()) return '● ' + text + 'active (running)\n   Main PID: 3842 (orders)';
-        return fail(orders === 'inactive' ? '○ ' + text + 'inactive (dead)' :
-          '× ' + text + 'failed (Result: exit-code)\n    Process: 3841 ExecStart=/opt/orders/old/start.sh (code=exited, status=203/EXEC)');
+        return fail(!failed.has('orders') ? '○ ' + text + 'inactive (dead)' :
+          '× ' + text + 'failed (Result: exit-code)\n    Process: 3841 ExecStart=/opt/orders/old/start.sh (code=exited, status=203/EXEC)',3);
       };
       if (cmd === 'systemctl cat orders') return () =>
         '# /etc/systemd/system/orders.service\n[Unit]\nDescription=Orders API\nAfter=network.target\n\n[Service]\nUser=orders\nExecStart=/opt/orders/old/start.sh' +
         (config() ? '\n\n# ' + workshop.file + '\n' + config() : '');
       if (cmd === 'systemctl list-dependencies orders --plain') return () => 'orders.service\n  -.mount\n  system.slice\n  sysinit.target';
-      if (cmd === 'systemctl stop orders') return () => { orders = 'inactive'; return ''; };
-      if (cmd === 'systemctl daemon-reload') return () => {
-        unitLoaded = config() === workshop.target;
-        return '';
-      };
-      if (/^systemctl restart orders(\.service)?$/.test(cmd)) return () => {
-        orders = unitLoaded ? 'active' : 'failed';
-        return up() ? '' : fail('Job for orders.service failed. See "journalctl -xeu orders.service" for details.');
-      };
-      if (/^journalctl -u orders --since "30 min ago" --no-pager( \| tail -n 50)?$/.test(cmd)) return () =>
-        'Jan 12 09:13:52 ' + host + ' systemd[3841]: orders.service: Failed to locate executable /opt/orders/old/start.sh: No such file or directory\n' +
-        'Jan 12 09:13:52 ' + host + ' systemd[1]: orders.service: Main process exited, code=exited, status=203/EXEC' +
-        (up() ? '\nJan 12 09:14:08 ' + host + ' systemd[1]: Started orders.service - Orders API.' : '');
+      if (cmd === 'journalctl -u orders --since "30 min ago" --no-pager | tail -n 50')
+        return () => events.get('orders')!.slice(-50).join('\n');
       if (cmd === "ss -tulpn | rg ':4200\\b'") return () => up() ?
         'tcp  LISTEN 0  511  127.0.0.1:4200  0.0.0.0:*' : fail('rg · Eşleşme yok (çıkış kodu 1).');
       if (/^curl -fsS http:\/\/127\.0\.0\.1:4200\/(healthz|readyz)$/.test(cmd)) return () =>
@@ -526,12 +507,6 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       'USER         PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND\n' +
       (running.has('app') ? 'app         3342 11.2  3.1 664112 250904 ?       Sl   07:28  11:52 /opt/portal\n' : '') +
       'root           1  0.0  0.2  22732 14384 ?        Ss   Jan09   0:07 /sbin/init';
-    if (disk && /^(df -[hi]T?|lsof |du )/.test(cmd)) {
-      if (['df -hT','df -h','sudo lsof +L1','sudo du -xsh /var/log'].includes(raw)) return () => lab.run(raw);
-      if (cmd === 'df -h /var/log' || cmd === 'df -i /var/log') return () => lab.run(cmd);
-      if (cmd === 'df -h /var') return () => 'Filesystem      Size  Used Avail Use% Mounted on\n/dev/vda2        60G   18G   39G  32% /';
-      if (cmd === 'du -xhd1 /var/log | sort -h') return () => '12M     /var/log/apt\n152M    /var/log/journal\n5.8G    /var/log/shipper\n6.0G    /var/log';
-    }
     if (cmd === "ss -lntp '( sport = :443 )'") return () => {
       const table = diagnosticAction(raw,'ss -lntp')!() as string;
       return table.split('\n').filter((row,i) => i === 0 || row.includes(':443 ')).join('\n');
@@ -545,6 +520,8 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       'Netid State  Recv-Q Send-Q Local Address:Port Peer Address:Port Process\n' +
       [...(running.has('systemd-resolved') ? [['127.0.0.53', 53, 'systemd-resolve', 651]] : []),
         ...(running.has('ssh') ? [['0.0.0.0', sshPort, 'sshd', 863]] : []),
+        ...(running.has('orders') ? [['127.0.0.1',4200,'orders',3842]] : []),
+        ...(incident?.apiOnline() ? [['127.0.0.1',4300,'docker-proxy',1473]] : []),
         ...(running.has('worker') ? [['127.0.0.1',4200,'worker',3343]] : []),
         ...(running.has('prometheus-node-exporter') && guide === 'how-to/monitoring' ? [['127.0.0.1',9100,'prometheus-node',1532]] : []),
         ...(running.has('netdata') && guide === 'how-to/netdata' ? [['127.0.0.1',19999,'netdata',1532]] : []),
@@ -553,7 +530,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
           [['0.0.0.0', 80, 'nginx', 1138], ['0.0.0.0', 443, 'nginx', 1138]] : []),
         ...(gateway && docker.serving('proxy') ? [['0.0.0.0', 80, 'docker-proxy', 1471], ['0.0.0.0', 443, 'docker-proxy', 1472]] : []),
         ...(cowrie && docker.serving('cowrie') ? [['127.0.0.1', 2223, 'docker-proxy', 1473]] : []),
-        ...(appOnline() ? [['127.0.0.1', serviceGuide ? 8080 : proxy ? 3001 : 4000, serviceGuide ? 'app' : 'portal', serviceGuide ? 1532 : 3342]] : [])].map(([addr, port, name, pid]) =>
+        ...(appOnline() ? [['127.0.0.1', serviceGuide ? 8080 : proxy ? 3001 : ['runbooks/db-down','runbooks/lb-healthcheck'].includes(guide) ? 4200 : 4000, serviceGuide ? 'app' : 'portal', serviceGuide ? 1532 : 3342]] : [])].map(([addr, port, name, pid]) =>
           'tcp   LISTEN 0      511    ' + (addr + ':' + port).padEnd(18) + ' 0.0.0.0:*' +
           (raw.startsWith('sudo ') && cmd.includes('p') ? '       users:(("' + name + '",pid=' + pid + ',fd=6))' : '')).join('\n') +
       (vpn?.active() && cmd.includes('u') ? '\n' + vpn.socket.split('\n').map(row => 'udp   ' + row).join('\n') : '');
@@ -595,7 +572,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
         const result = lab.run('sudo nginx -t');
         if (result.error) return result;
       }
-      const error = recipe?.checkNginx(raw);
+      const error = recipe?.checkNginx(raw) ?? incident?.checkNginx(raw);
       if (error) return error;
       nginxChecked = nginxDefault;
       return nginxTest;
@@ -695,7 +672,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     if (op === 'is-active') return active ? 'active' : fail(failed.has(unit) ? 'failed' : 'inactive');
     if (op === 'status') {
       const name = unit === 'nginx' ? 'A high performance web server and a reverse proxy server' : unit;
-      const pid = unit === 'nginx' ? 1138 : unit === 'ssh' ? 863 : unit === 'worker' ? 3343 : unit === 'shipper' ? 2431 : 1532;
+      const pid = unit === 'nginx' ? 1138 : unit === 'ssh' ? 863 : unit === 'worker' ? 3343 : unit === 'shipper' ? 2431 : unit === 'export-worker' ? 2481 : 1532;
       const text = (active ? '● ' : failed.has(unit) ? '× ' : '○ ') + file + ' - ' + name +
         '\n     Loaded: loaded (' + (unit === 'app' ? '/etc' : '/usr/lib') + '/systemd/system/' + file + '; ' +
         unitState(unit) + '; preset: enabled)\n     Active: ' +
@@ -704,6 +681,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       return active ? text : fail(text);
     }
     if (unit === 'shipper' && diagnostics) return guard('Bu provada yalnız doğrulanmış shipper reload işlemi destekleniyor.');
+    if (guide === 'runbooks' && unit === 'orders') return guard('Onarım için Servis Kesintisi rehberini açın.');
     if (op === 'unmask') { masked.delete(unit); return ''; }
     if (masked.has(unit) && !['stop','disable','mask'].includes(op)) return fail('Unit ' + file + ' is masked.');
     if (unit === wgUnit && vpn) {
@@ -751,7 +729,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       sshPort = Number(sshChecked.match(/^\s*Port\s+(\d+)/im)?.[1] ?? 22);
       fs.loadSsh(sshChecked);
     }
-    const problem = observation?.apply(unit,op) ?? recipe?.apply(unit,op) ?? diagnostics?.apply(unit,op);
+    const problem = observation?.apply(unit,op) ?? recipe?.apply(unit,op) ?? diagnostics?.apply(unit,op) ?? incident?.apply(unit,op);
     if (problem) return problem;
     if (unit === 'myapp' && limits) {
       const error = limits.apply();
@@ -997,13 +975,22 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
         return () => fs.write('/etc/sysctl.d/99-hardening.conf','root',body) ?? body;
       return;
     }
-    const local = diagnostics?.action(raw,cmd) ?? recipe?.action(raw,cmd) ?? observation?.action(raw,cmd) ?? recovery?.(raw,cmd);
+    if (guide === 'runbooks') {
+      const redirect = cmd.match(/^(date -u|hostname|systemctl --failed) (>>?) incident\.txt$/);
+      if (redirect) return () => {
+        const result = select(redirect[1],redirect[1])!();
+        if (typeof result !== 'string') return result;
+        return fs.write(fs.cwd() + '/incident.txt',fs.user(),result + '\n',redirect[2] === '>>') ?? '';
+      };
+    }
+    const local = incident?.action(raw,cmd) ?? diagnostics?.action(raw,cmd) ?? recipe?.action(raw,cmd) ?? observation?.action(raw,cmd) ?? recovery?.(raw,cmd);
     if (local) return local;
     if (guide === 'reference/commands/docker' && cmd === "curl -fsS -o /dev/null -w '%{http_code}\\n' http://127.0.0.1:4000/readyz") return () =>
       !docker.online() ? fail('curl: (7) Failed to connect to 127.0.0.1 port 4000\n000',7) :
       docker.serving('db') ? '200' : fail('curl: (22) The requested URL returned error: 503\n503',22);
     if (recipe && /^(docker |curl |psql |mysql |mariadb |redis-cli |my_print_defaults |mysqld )/.test(cmd) &&
         !['docker --version','docker version','docker compose version'].includes(cmd)) return;
+    if (incident && /^docker /.test(cmd) && ['runbooks/config-deploy-fail','runbooks/deploy-rollback'].includes(guide)) return;
     if (recovery && /^(?:gzip |restic (?!version$)|update-grub$|docker )/.test(cmd)) return;
     if ((guide === 'how-to/monitoring-stack' || guide === 'how-to/centralized-logging') &&
         cmd.startsWith('docker ') && !['docker --version','docker compose version'].includes(cmd)) return;
@@ -1033,7 +1020,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     if (/^(apt(?:-get)? |systemctl |journalctl )/.test(cmd) &&
         !lab.commands.includes(raw) && !Object.hasOwn(readings,cmd)) return;
     // Workshop setup, grading and completion rules belong to the separate exercise.
-    if (!diagnostics && !recipe && !recovery && !observation && !storage && !netplan && !delivery && !serviceGuide && !proxy && !site && lab.commands.includes(raw) && (!workshop || workshop.verify.some(([name]) => name === raw) ||
+    if (!incident && !diagnostics && !recipe && !recovery && !observation && !storage && !netplan && !delivery && !serviceGuide && !proxy && !site && lab.commands.includes(raw) && (!workshop || workshop.verify.some(([name]) => name === raw) ||
         /^(sudo )?(cat|nano) /.test(raw))) return () => lab.run(raw);
     if (Object.hasOwn(examples, raw)) return () => examples[raw];
     if (Object.hasOwn(readings, raw)) return () => readings[raw];

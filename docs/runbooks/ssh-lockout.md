@@ -1,107 +1,62 @@
-# Acil Durum: SSH Erişimi Kesildi (Break Glass)
+# SSH erişimini kurtarma
 
-Sunucuya SSH ile erişemediğinizde uygulayacağınız kurtarma (recovery) protokolü.
+Mevcut yönetim oturumunu açık tutun. Yeni bağlantı kurulamıyorsa güvenilir sağlayıcı konsolunu ve yetkili ikinci bir istemciyi hazırlayın. Beklenmeyen anahtar değişikliği veya tanımadığınız başarılı giriş varsa [şüpheli erişim](suspected-compromise.md) akışına geçin.
 
-:::caution[Yetkisiz erişim şüphesi]
-SSH erişimi beklenmeyen bir değişiklikle kesildiyse önce [Şüpheli Sunucu ve Yetkisiz Erişim](suspected-compromise.md) rehberindeki kanıt koruma adımlarını kullanın.
-:::
+## Hatanın katmanını bulun
 
-> [!WARNING]
-> Bu adımlar sunucu sağlayıcınızın yönetim paneline erişim gerektirir.
+| Belirti | İlk kontrol |
+| --- | --- |
+| Zaman aşımı | Kaynak IP, yönetim ağı, sağlayıcı kuralı, dönüş rotası ve yerel filtre |
+| Bağlantı reddi | Doğru adres, port, SSH dinleyicisi ve varsa `ssh.socket` |
+| Sunucu anahtarı değişti | Konsoldan ve bağımsız envanterden parmak izi. Kimliği doğrulamadan kaydı değiştirmeyin. |
+| `Permission denied (publickey)` | Kullanıcı, istemci anahtarı, günlük, sahiplik ve etkin SSH ayarları |
 
-## Semptomlar
-
-- `Connection refused` (Servis kapalı veya port yanlış)
-- `Permission denied (publickey)` (Anahtar yanlış veya silinmiş)
-- `Operation timed out` (Firewall engelliyor)
-
-## Yöntem 1: VNC / LISH Console (İnteraktif)
-
-Çoğu sağlayıcı (AWS, DigitalOcean, Hetzner, Linode) web üzerinden doğrudan terminal erişimi sunar.
-
-1.  Panelden sunucuyu seçin.
-2.  **Console** veya **VNC** butonuna tıklayın.
-3.  Web terminali açılacaktır. Burada ağ bağlantısı gerekmez, doğrudan klavye/ekran bağlı gibidir.
-4.  **Kullanıcı Adı:** `root` (veya sudo yetkili kullanıcınız)
-5.  **Parola:** Kurulumda belirlediğiniz root parolası.
-
-> [!TIP]
-> Konsol girişi yerel kullanıcı kimlik doğrulamasını kullanır. Önceden doğrulanmış bir yönetim hesabıyla giriş yapın.
-
-## Yöntem 2: Rescue Mode (Kurtarma Modu)
-
-Parolaları bilmiyorsanız veya disk bozulduysa bu yöntemi kullanın.
-
-1.  Panelden sunucuyu **Power Off** yapın.
-2.  **Rescue Mode** veya **Boot from ISO** seçeneğini bulun.
-3.  Sunucuyu başlatın. Geçici bir işletim sistemi (RAM üzerinden) açılacaktır.
-4.  Size geçici bir root parolası verilir, Rescue konsoluna bağlanın.
-
-### Disk Bağlama (Mount)
-
-Kendi sunucu diskinize erişmek için onu bağlamanız (mount) gerekir.
+**Dene** içinde onaylı dosya aktarımından sonra erişim kesilmiş. Konsolda `ops` kullanıcısısınız. `ssh` komutu ayrı yönetim bilgisayarından bağlantıyı temsil eder. Bu sunucunun yönetim portu `2222`.
 
 ```bash
-# Diskleri listele
-lsblk
-# Genellikle ana disk /dev/sda1 veya /dev/vda1 olur.
-
-# Mount et
-mount /dev/sda1 /mnt
+ssh -p 2222 ops@web-01
+echo $?
 ```
 
-### Chroot (İçeri Girme)
-
-Artık `/mnt` klasörü sizin sunucunuzun kök dizini. Oraya geçiş yapın:
+Örnekte istemci 255 döner. Bu kod tek başına nedeni göstermez. Konsoldan devam edin.
 
 ```bash
-# Gerekli sistem klasörlerini bağla (Opsiyonel ama önerilir)
-mount -t proc none /mnt/proc
-mount -o bind /dev /mnt/dev
-
-# Sisteme gir
-chroot /mnt
+whoami
+hostname
+systemctl is-active ssh
+sudo ss -lntp | grep sshd
+sudo sshd -t
+sudo journalctl -u ssh.service -n 3 --no-pager
 ```
 
-Artık kendi sunucunuzun içindesiniz!
-
-## Çözüm Adımları
-
-Çalışan sistemin konsolunda aşağıdaki kontrolleri uygulayın. Rescue chroot kullanıyorsanız disk üzerindeki yapılandırmayı düzeltip sözdizimini doğrulayın. Servis ve firewall durumunu normal açılış sonrasında sağlayıcı konsolundan kontrol edin.
-
-### A. Firewall ve SSH Portunu Kontrol Etmek
+## Yalnız hatalı izni düzeltin
 
 ```bash
-sudo ufw status numbered
-sudo ss -lntp
+ls -ld ~/.ssh ~/.ssh/authorized_keys
+stat -c '%a' ~/.ssh/authorized_keys
 ```
 
-Engel firewall kuralından kaynaklanıyorsa [UFW erişim kurtarma adımlarını](../security/firewall.md) uygulayın. Bulut firewall kurallarında yönetim IP'nizin aynı porta erişimini doğrulayın.
-
-### B. SSH Ayarlarını Düzeltmek
-
-Son SSH değişikliğini güvenilir sürümle karşılaştırın. Etkin config ve drop-in dosyalarındaki sorunlu değişikliği geri alın. Anahtar veya izin sorunlarını [SSH Hardening](../security/ssh.md) adımlarıyla düzeltin. Yapılandırmayı çalışan sistemde yeniden yüklemeden önce doğrulayın.
+Günlükte izin reddi var. Dosya `ops` hesabına ait, ancak `664` ile grup tarafından yazılabilir. [OpenSSH](https://man.openbsd.org/sshd.8) izin denetimi nedeniyle bu dosyayı reddedebilir. Gerçekte ana dizini, üst dizinleri, `Match` kurallarını ve etkin `AuthorizedKeysFile` yolunu da kontrol edin. Anahtarı güvenilir kayıtla karşılaştırın.
 
 ```bash
-sudo sshd -t && sudo systemctl reload ssh.service
+chmod 600 ~/.ssh/authorized_keys
+stat -c '%a' ~/.ssh/authorized_keys
+sudo sshd -t
 ```
 
-Port değiştiyse önce `ssh.socket` kullanımını [SSH Hardening](../security/ssh.md) rehberine göre kontrol edin. Yeni terminalden anahtarla giriş yaparak kurtarma işlemini doğrulayın.
+Bu değişiklik için servisi yeniden başlatmak gerekmez. `StrictModes` denetimini, anahtarla giriş koşulunu ve kaynak IP kısıtını koruyun. Yanlış kullanıcıdaysanız durun. Kurtarmak için parola veya doğrudan root girişini açmayın.
 
-`bad ownership or modes` durumunda ops oturumunda `ls -ld ~ ~/.ssh ~/.ssh/authorized_keys` çalıştırın. Grup yazma izni varsa dosyadaki tüm anahtarları güvenilir envanterle karşılaştırın. Sahibi doğruladıktan sonra `chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys` uygulayın. Dosya izni değişikliğinde SSH servisini yeniden yüklemek gerekmez. İkinci oturumda anahtarlı girişi ve `sudo -k && sudo -v` sonucunu doğrulayın.
-
-### C. Logları Kontrol Etmek
-
-Neden giremediğinizi görmek için:
+## İkinci bağlantıyla doğrulayın
 
 ```bash
-sudo journalctl --utc -u ssh.service --since '30 minutes ago' --no-pager
+ssh -p 2222 ops@web-01
+sudo journalctl -u ssh.service -n 3 --no-pager
 ```
 
-## Çıkış ve Reboot
+Yeni başarılı kayıttaki kullanıcı ve kaynak IP'yi ikinci istemciyle eşleştirin. Önceki reddin günlükte kalması normaldir. Gerçekte yeni oturumun gereken yönetim yetkisine sahip olduğunu da kontrol edin. Ancak bundan sonra konsolu kapatın.
 
-İşlemler bitince normale dönün.
+## Konsola erişilemiyorsa
 
-1.  `exit` (Chroot'tan çık)
-2.  `umount /mnt` (Diski ayır)
-3.  Panelden Rescue Mode'u kapat ve **Normal Reboot** at.
+Yetkili kurtarma ortamını sağlayıcı prosedürüyle açın. Hedef disk ve UUID'yi envanterle eşleştirin. İlk incelemeyi salt okunur yapın. Şifreleme, RAID veya LVM düzeni belirsizse yazmadan depolama ekibini çağırın. Kurtarma işletim sisteminin SSH ayarlarıyla asıl sistemi karıştırmayın.
+
+Son değişiklik SSH yapılandırmasındaysa yalnız bilinen güvenli dosyayı geri alın. Asıl sistemde `sudo sshd -t` geçmeden yeniden yükleme yapmayın. İkinci bağlantı başarısızsa konsolu koruyun. Yazılabilir eski anahtar iznine dönmeyin. Kaynak IP, port, test saati ve değişen izni kaydedin.

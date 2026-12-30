@@ -1,99 +1,56 @@
-# Disk Dolu Mudahalesi
+# Disk alanı tükeniyor
 
-Bu runbook, root filesystem veya bir data volume doldugunda uygulanir. Disk dolulugu yazma hatalarina, deploy failure'a, log kaybina ve servis kesintisine yol acabilir.
+Günlük döndürmeden sonra alan alarmı sürüyor. Yazma hataları kullanıcı işlemlerini etkiliyorsa yeni toplu işleri duraklatın. Veritabanı dosyalarını, olay kayıtlarını ve geri dönüş imajlarını koruyun. **Dene** içinde `/var/log` ayrı bir bölüm, olay günlüklerinin güvenli kopyası hazır.
 
-## 1. Etki ve Belirtiler
-
-- `No space left on device` hatasi gorulur.
-- Yeni dosya yazilamaz, log akisi durur, DB veya uygulama yazmalari fail olur.
-- Container restart loop baslayabilir.
-- Health check timeout, 5xx artis ve deploy rollback gorulebilir.
-
-## 2. Immediate Containment
-
-- Deploy, backup, batch job ve log-heavy task'leri durdur.
-- Tek bir servis diski dolduruyorsa o servisi gecici olarak durdur.
-- Trafik alan bir node ise, saglam replica varsa node'u load balancer'dan cikar.
-- Yeni dosya ureten problem cozulmeden rastgele silme yapma.
+## Alarmın geldiği bölümü bulun
 
 ```bash
-systemctl stop <heavy-service>
+findmnt -n -o SOURCE,FSTYPE -T /var/log
+df -h /var/log
+df -i /var/log
 ```
 
-## 3. Likely Failure Modes
-
-- `/var/log` altinda buyuk loglar
-- Docker build cache, overlay2 ve dangling image'lar
-- `/tmp`, cache dizinleri ve uygulama gecici dosyalari
-- Backup dosyalari veya dump'lar
-- DB data volume veya journal dosyalari
-- Deleted ama hala process tarafindan acik tutulan dosyalar
-
-## 4. Triage
-
-Once hangi mount'un doldugunu gor:
+Örnekte blok kullanımı %97, inode kullanımı %6. Boş alan varken dosya oluşturulamıyorsa [inode tükenmesine](inode-full.md) bakın. Başka bir bağlama noktasında temizlik yapmak alarmı çözmez.
 
 ```bash
-df -hT
-findmnt -o TARGET,SOURCE,FSTYPE,OPTIONS
-sudo du -xhd1 /var /home /opt /tmp 2>/dev/null | sort -h
-sudo journalctl --disk-usage
-sudo docker system df
-sudo lsof +L1
-sudo dmesg -T | rg -i 'no space|ext4|xfs|i/o error|readonly'
-```
-
-Bakilacak sinyaller:
-
-- Hangi mount noktasi `%100`?
-- En buyuk dizin log mu, cache mi, backup mi?
-- `lsof +L1` deleted-open file gosteriyor mu?
-- Kernel'de filesystem remount veya I/O error var mi?
-
-## 5. Safe Cleanup / Recovery
-
-Önce alarm veren dosya sistemini belirleyin. Aşağıdaki örnekte `/var` ayrı bir bölümdür. Başka bir bölümde önbellek temizlemek bu alarmı gidermez.
-
-```bash
-df -h /var
-df -i /var
-sudo du -xhd1 /var | sort -h
+sudo du -xsh /var/log
 sudo du -xhd1 /var/log | sort -h
-sudo logrotate -d /etc/logrotate.conf
+journalctl --disk-usage
 ```
 
-- Günlükler büyükse saklama süresini ve yedekleri doğrulayın. Yalnız onaylı eski arşivleri taşıyın. Aktif kaydı ve olay kanıtını koruyun.
-- `sudo lsof +L1` açık kalmış bir dosya gösteriyorsa ilgili sürecin [günlüğü yeniden açtığını](../how-to/logrotate.md) doğrulayın.
-- Docker alanı baskınsa `docker system df -v` ile derleme önbelleğini veri hacimlerinden ayırın. [Bakım planını](../scripts/library/maintenance.md) önce deneme kipinde inceleyin. Geri dönüş imajını etkileyen genel temizliği reddedin.
-- Müdahale sonrasında aynı bölümde `df -h` ve `df -i` ölçümlerini tekrarlayın. Yeni günlüklerin yazıldığını ve doluluğun alarm eşiğinin altında kaldığını doğrulayın.
+`df` yaklaşık 30 GiB kullanım gösterirken adlarıyla erişilebilen dosyalar yaklaşık 6 GiB tutuyor. İzin hatalarını, gizlenen bağlama noktalarını ve açık dosyaları araştırın. Büyük dizinlerde `du` ek G/Ç yükü oluşturabilir.
 
-## 6. Escalation Criteria
-
-- Cleanup sonrasi disk yine hizla doluyorsa.
-- Root filesystem `%95` altina inmiyorsa.
-- Sorun DB/data volume uzerinde ise ve silinebilir veri yoksa.
-- Kernel filesystem'i read-only moda cektiyse veya I/O error devam ediyorsa.
-
-Bu durumda storage expansion, snapshot-based recovery veya platform ekibine escalation gerekir.
-
-## 7. Verification
-
-Aynı bağlama noktasında müdahale öncesi ve sonrasını karşılaştırın. Örneğin `/var` için `df -h /var` değeri %98’den %67’ye inerken `df -i /var` hâlâ %6 ise blok kullanımı normale dönmüştür. Büyümeyi durduran rotasyonu ve güncel dosyaya yazmayı da doğrulayın.
+## Alanı tutan süreci belirleyin
 
 ```bash
-df -hT
-df -i
-sudo journalctl -u <service> --since "30 min ago" --no-pager
-curl -fsS http://127.0.0.1:<port>/healthz
+sudo lsof +L1
+sudo readlink /proc/2431/fd/7
+systemctl show shipper.service -p CanReload --value
 ```
 
-Beklenen sonuclar:
+[lsof +L1](https://man7.org/linux/man-pages/man8/lsof.8.html) bağlantı sayısı sıfır olan açık dosyaları bulur. `shipper` silinmiş yaklaşık 24 GiB günlük dosyasını açık tutuyor. `7w` yazma tanıtıcısıdır. Gerçekte aygıtı, PID'yi ve tanıtıcı numarasını tekrar doğrulayın.
 
-- Sorunlu mount `%90` altina inmis olmali.
-- Yeni `No space left on device` logu gelmemeli.
-- Servis log yazabiliyor ve health check geciyor olmali.
+## Yazmayı kaybetmeden alanı geri kazanın
 
-## 8. Ilgili Runbook
+`CanReload=yes` uygulamanın günlük dosyasını yeniden açacağını garanti etmez. Bu eğitim servisinde [günlüğü yeniden açma](../how-to/logrotate.md) yöntemi belgelenmiş ve onaylanmıştır. Başka servise aynı işlemi uygulamadan önce uygulama sahibini çağırın.
 
-- Inode tukenmesi icin: [Inode Dolu](inode-full.md)
-- Genel servis geri kazanimi icin: [Servis Kesintisi](service-down.md)
+```bash
+sudo systemctl reload shipper.service
+sudo readlink /proc/2431/fd/7
+sudo lsof +L1 | grep -F '/var/log/'
+echo $?
+```
+
+Örnekte tanıtıcı artık güncel dosyaya bağlıdır. Filtre eşleşme bulamadığı için 1 döner. Gerçekte tanıtıcı değişebilir. Boru hattı ilk komutun hatasını gizleyebilir. Yetkiyi ve `lsof` tanılarını inceleyin.
+
+## Doğrulama ve geri dönüş
+
+```bash
+df -h /var/log
+df -i /var/log
+sudo tail -n 1 /var/log/shipper/events.log
+```
+
+Kullanım yaklaşık %20'ye düşmeli ve yeni yazma kaydı görünmeli. Yazma durduysa önceki günlük ayarını geri alın. Eski dosya içeriğini gerektiğinde korunan kopyadan ayrı bir yere çıkarın. Yeniden doluyorsa büyüme hızını ve saklama süresini kaydedin.
+
+Docker alanı baskınsa `docker system df -v` ile hacimleri ve önbellekleri ayırın. [Bakım planını](../scripts/library/maintenance.md) gözden geçirin. Genel silme veya dosya kısaltma uygulamayın. Salt okunur dosya sistemi ya da cihaz hatasında [G/Ç müdahalesine](disk-io.md) geçin.
