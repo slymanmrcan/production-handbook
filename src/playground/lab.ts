@@ -1,4 +1,6 @@
 import { fail, guard, goal, noMatch, type Lab, type Output } from './labs/common.ts';
+import { workshops } from './workshops.ts';
+import { workshop } from './labs/workshop.ts';
 import { composeLab } from './labs/compose.ts';
 import { fail2banLab, cronLab, backupLab } from './labs/operations.ts';
 import { postgresLab, redisLab } from './labs/databases.ts';
@@ -775,7 +777,7 @@ sudo tail -n 1 ${log}`,
   };
 }
 
-export const labs = {
+export const featuredLabs = {
   'how-to/base-os': { group: 'İlk kurulum', label: 'Saat ve NTP', create: clockLab },
   'how-to/user-management': { group: 'İlk kurulum', label: 'Servis hesabı', create: userLab },
   'how-to/shell-config': { group: 'İlk kurulum', label: 'Bash', create: shellLab },
@@ -805,14 +807,20 @@ export const labs = {
   'runbooks/ssh-lockout': { group: 'Arıza', label: 'SSH kurtarma', create: lockoutLab },
 };
 
+export const labs: Record<string, { create: () => Lab }> = {
+  ...featuredLabs,
+  ...Object.fromEntries(Object.entries(workshops).map(([slug, task]) => [slug, { create: () => workshop(task) }])),
+};
+
 export function createLab(guide: keyof typeof labs) {
   const lab = labs[guide].create();
   const home = '/home/ops/';
-  const commands = [
-    ...lab.help.split('\n'),
-    ...[...lab.files.keys()].flatMap(path => [`cat ${path}`, path.startsWith(home) ? `nano ${path.slice(home.length)}` : `sudo nano ${path}`]),
-    'clear',
-  ];
+  const commands = lab.help.split('\n');
+  const edit = [...lab.files.keys()].flatMap(path =>
+    [`cat ${path}`, path.startsWith(home) ? `nano ${path.slice(home.length)}` : `sudo nano ${path}`]);
+  const task = workshops[guide];
+  commands.splice(task ? commands.indexOf(task.check) : commands.length, 0, ...edit);
+  commands.push('clear');
   function run(input: string): Output {
     const command = input.trim().replace(/[ \t]+/g, ' ');
     if (command === 'clear') return { text: '', clear: true };

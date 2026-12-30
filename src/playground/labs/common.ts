@@ -5,6 +5,7 @@ export type Lab = {
   title: string;
   intro: string;
   help: string;
+  fileHint?: string;
   files: Map<string, string>;
   goals: () => Goal[];
   run: (command: string) => string | Output | undefined;

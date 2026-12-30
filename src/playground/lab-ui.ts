@@ -1,21 +1,10 @@
-import type { labs } from './lab';
-import { loadScenario, updateTables } from './terminal';
+import { createLab, type labs } from './lab';
+import { updateTables } from './terminal';
 
-async function loadLab({ guide, scenario, labels }: DOMStringMap) {
-  if (scenario && labels) {
-    const [{ createInspection }, lesson] = await Promise.all([import('./labs/inspection'), loadScenario(scenario)]);
-    const tasks = JSON.parse(labels);
-    return () => createInspection(lesson, tasks);
-  }
-  const { createLab } = await import('./lab');
-  return () => createLab(guide as keyof typeof labs);
-}
-
-export async function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
+export function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
   const find = <T extends HTMLElement = HTMLElement>(selector: string) => panel.querySelector<T>(selector)!;
   const heading = dialog.querySelector('h2')!;
-  const start = await loadLab(panel.dataset);
-  const inspection = !!panel.dataset.scenario;
+  const start = () => createLab(panel.dataset.guide as keyof typeof labs);
   const screen = find('#lab-screen');
   const prompt = find('#lab-prompt');
   const log = find('#lab-log');
@@ -81,9 +70,8 @@ export async function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
     hint.replaceChildren();
     hint.setAttribute('role', active === help && !path ? 'group' : 'status');
     if (active === tip) {
-      const tasks = lab.goals();
-      hint.textContent = path && inspection ? tasks.at(-1)!.hint :
-        tasks.find(task => !task.done)?.hint ?? 'Tüm hedefleri tamamladın.';
+      hint.textContent = path && lab.fileHint ? lab.fileHint :
+        lab.goals().find(task => !task.done)?.hint ?? 'Tüm hedefleri tamamladın.';
     } else if (active === help) {
       if (path) hint.textContent = 'Ctrl+O → Enter   Kaydet\nCtrl+X           Çık\nCtrl+S / ⌘S      Kaydet ve çık';
       else hint.append('Komut satırına aktarmak için bir örnek seç.', ...lab.commands.map(commandButton));
@@ -98,7 +86,6 @@ export async function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
     const label = find('#lab-count');
     const finished = count === goals.length;
     if (finished && !label.classList.contains('done')) {
-      if ('explanation' in lab) print(lab.explanation, 'info');
       print('✓ Tüm hedefleri tamamladın. Denemeye devam edebilirsin.', 'info');
     }
     label.textContent = finished ? 'Tamamlandı' : `${count}/${goals.length} hedef`;
@@ -127,7 +114,7 @@ export async function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
     screen.hidden = find('#lab-keys').hidden = !!path;
     editor.hidden = !path;
     help.textContent = path ? 'Kısayollar' : 'Komutlar';
-    caption.textContent = path ? 'nano  ' + path : 'caption' in lab ? lab.caption : 'Ubuntu 22.04 LTS';
+    caption.textContent = path ? 'nano  ' + path : 'Ubuntu 22.04 LTS';
     area.value = lab.files.get(path) ?? '';
     area.setSelectionRange(0, 0);
     area.scrollTop = area.scrollLeft = 0;
@@ -140,13 +127,11 @@ export async function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
     writePending = false;
     lab.files.set(path, area.value);
     showHint();
-    const mismatch = inspection && !lab.goals().at(-1)!.done;
     if (close) {
       print(path + ' kaydedildi.', 'info');
-      if (mismatch) print('Bulgu beklenen sonuçla eşleşmedi. Çıktıyı kontrol edip dosyayı tekrar düzenle.', 'error');
       displayFile();
     } else {
-      saved = mismatch ? ' • Kaydedildi, bulguyu kontrol et' : ' • Kaydedildi';
+      saved = ' • Kaydedildi';
       updatePosition();
       updateGoals();
     }
@@ -256,10 +241,6 @@ export async function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
 
   find('#lab-title').textContent = lab.title;
   find('#lab-intro').textContent = lab.intro;
-  if ('question' in lab) {
-    prefix.textContent = lab.prefix;
-    find('#lab-question').textContent = lab.question;
-  }
   reset();
   return () => {
     panel.hidden = false;

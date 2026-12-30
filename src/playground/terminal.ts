@@ -5,7 +5,6 @@ import {
 import type { CatalogItem, Scenario } from './scenarios';
 
 const lessons = import.meta.glob<Scenario>('./scenarios/*.json', { import: 'default' });
-export const loadScenario = (path: string) => lessons[path]();
 
 // Keep table columns aligned and indicate overflow even with hidden system scrollbars.
 export function updateTables(screen: HTMLElement) {
@@ -515,7 +514,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     loadStatus.hidden = false;
     let data: Scenario;
     try {
-      data = await loadScenario(item.path);
+      data = await lessons[item.path]();
     } catch {
       if (request !== current) return;
       browse();
