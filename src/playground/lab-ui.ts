@@ -1,11 +1,21 @@
-import { createLab, type labs } from './lab';
-import { updateTables } from './terminal';
+import type { labs } from './lab';
+import { loadScenario, updateTables } from './terminal';
 
-export function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
+async function loadLab({ guide, scenario, labels }: DOMStringMap) {
+  if (scenario && labels) {
+    const [{ createInspection }, lesson] = await Promise.all([import('./labs/inspection'), loadScenario(scenario)]);
+    const tasks = JSON.parse(labels);
+    return () => createInspection(lesson, tasks);
+  }
+  const { createLab } = await import('./lab');
+  return () => createLab(guide as keyof typeof labs);
+}
+
+export async function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
   const find = <T extends HTMLElement = HTMLElement>(selector: string) => panel.querySelector<T>(selector)!;
   const heading = dialog.querySelector('h2')!;
-  const originalTitle = heading.textContent;
-  const guide = panel.dataset.guide as keyof typeof labs;
+  const start = await loadLab(panel.dataset);
+  const inspection = !!panel.dataset.scenario;
   const screen = find('#lab-screen');
   const prompt = find('#lab-prompt');
   const log = find('#lab-log');
@@ -18,11 +28,13 @@ export function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
   const help = find('#lab-help');
   const hint = find('#lab-hint');
   const history: string[] = [];
-  let lab = createLab(guide);
+  let lab = start();
+  const originalTitle = heading.textContent;
   let cursor = 0;
   let draft = '';
   let path = '';
   let writePending = false;
+  let saved = '';
 
   function focus() {
     if (!dialog.open || panel.hidden) return;
@@ -69,7 +81,9 @@ export function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
     hint.replaceChildren();
     hint.setAttribute('role', active === help && !path ? 'group' : 'status');
     if (active === tip) {
-      hint.textContent = lab.goals().find(task => !task.done)?.hint ?? 'Tüm hedefleri tamamladın.';
+      const tasks = lab.goals();
+      hint.textContent = path && inspection ? tasks.at(-1)!.hint :
+        tasks.find(task => !task.done)?.hint ?? 'Tüm hedefleri tamamladın.';
     } else if (active === help) {
       if (path) hint.textContent = 'Ctrl+O → Enter   Kaydet\nCtrl+X           Çık\nCtrl+S / ⌘S      Kaydet ve çık';
       else hint.append('Komut satırına aktarmak için bir örnek seç.', ...lab.commands.map(commandButton));
@@ -83,7 +97,10 @@ export function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
     const count = goals.filter(task => task.done).length;
     const label = find('#lab-count');
     const finished = count === goals.length;
-    if (finished && !label.classList.contains('done')) print('✓ Tüm hedefleri tamamladın. Denemeye devam edebilirsin.', 'info');
+    if (finished && !label.classList.contains('done')) {
+      if ('explanation' in lab) print(lab.explanation, 'info');
+      print('✓ Tüm hedefleri tamamladın. Denemeye devam edebilirsin.', 'info');
+    }
     label.textContent = finished ? 'Tamamlandı' : `${count}/${goals.length} hedef`;
     label.classList.toggle('done', finished);
     find('#lab-goals').replaceChildren(...goals.map(task => {
@@ -99,16 +116,18 @@ export function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
     if (writePending) return;
     const line = area.value.slice(0, area.selectionStart).split('\n').length;
     const dirty = area.value !== lab.files.get(path);
-    find('#lab-position').textContent = `Satır ${line}${dirty ? ' •' : ''}`;
+    if (dirty) saved = '';
+    find('#lab-position').textContent = `Satır ${line}${dirty ? ' •' : ''}${saved}`;
   }
 
   function displayFile(file = '') {
     path = file;
     writePending = false;
+    saved = '';
     screen.hidden = find('#lab-keys').hidden = !!path;
     editor.hidden = !path;
     help.textContent = path ? 'Kısayollar' : 'Komutlar';
-    caption.textContent = path ? 'nano  ' + path : 'Ubuntu 22.04 LTS';
+    caption.textContent = path ? 'nano  ' + path : 'caption' in lab ? lab.caption : 'Ubuntu 22.04 LTS';
     area.value = lab.files.get(path) ?? '';
     area.setSelectionRange(0, 0);
     area.scrollTop = area.scrollLeft = 0;
@@ -121,11 +140,14 @@ export function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
     writePending = false;
     lab.files.set(path, area.value);
     showHint();
+    const mismatch = inspection && !lab.goals().at(-1)!.done;
     if (close) {
       print(path + ' kaydedildi.', 'info');
+      if (mismatch) print('Bulgu beklenen sonuçla eşleşmedi. Çıktıyı kontrol edip dosyayı tekrar düzenle.', 'error');
       displayFile();
     } else {
-      find('#lab-position').textContent = 'Kaydedildi';
+      saved = mismatch ? ' • Kaydedildi, bulguyu kontrol et' : ' • Kaydedildi';
+      updatePosition();
       updateGoals();
     }
   }
@@ -219,7 +241,7 @@ export function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
   find('#lab-cancel').addEventListener('click', cancel);
   find('#lab-reset').addEventListener('click', () => {
     if (!confirm('Sanal dosyalar ve komut geçmişi sıfırlansın mı?')) return;
-    lab = createLab(guide);
+    lab = start();
     reset();
   });
   tip.addEventListener('click', () => showHint(tip));
@@ -234,6 +256,10 @@ export function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
 
   find('#lab-title').textContent = lab.title;
   find('#lab-intro').textContent = lab.intro;
+  if ('question' in lab) {
+    prefix.textContent = lab.prefix;
+    find('#lab-question').textContent = lab.question;
+  }
   reset();
   return () => {
     panel.hidden = false;

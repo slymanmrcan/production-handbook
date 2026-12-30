@@ -3,6 +3,8 @@ import { composeLab } from './labs/compose.ts';
 import { fail2banLab, cronLab, backupLab } from './labs/operations.ts';
 import { postgresLab, redisLab } from './labs/databases.ts';
 import { dnsLab, tlsLab } from './labs/connectivity.ts';
+import { clockLab, shellLab, packagesLab, userLab, volumeLab, rotationLab } from './labs/system.ts';
+import { siteLab, renewalLab, rollbackLab, lockoutLab } from './labs/release.ts';
 
 const fstab = '/etc/fstab';
 const root = 'LABEL=cloudimg-rootfs / ext4 defaults 0 1';
@@ -774,23 +776,33 @@ sudo tail -n 1 ${log}`,
 }
 
 export const labs = {
+  'how-to/base-os': { group: 'İlk kurulum', label: 'Saat ve NTP', create: clockLab },
+  'how-to/user-management': { group: 'İlk kurulum', label: 'Servis hesabı', create: userLab },
+  'how-to/shell-config': { group: 'İlk kurulum', label: 'Bash', create: shellLab },
+  'how-to/package-management': { group: 'İlk kurulum', label: 'Paket yönetimi', create: packagesLab },
   'how-to/file-permissions': { group: 'Sistem', label: 'Dosya izinleri', create: permissionsLab },
   'how-to/swap': { group: 'Sistem', label: 'Swap', create: swapLab },
   'how-to/systemd-service': { group: 'Sistem', label: 'systemd', create: serviceLab },
   'how-to/cron': { group: 'Sistem', label: 'Cron', create: cronLab },
+  'how-to/storage-lvm': { group: 'Sistem', label: 'LVM', create: volumeLab },
+  'how-to/logrotate': { group: 'Sistem', label: 'Logrotate', create: rotationLab },
   'security/firewall': { group: 'Güvenlik', label: 'UFW', create: () => networkLab(false) },
   'security/updates': { group: 'Güvenlik', label: 'Otomatik güncellemeler', create: updatesLab },
   'security/ssh': { group: 'Güvenlik', label: 'SSH', create: () => networkLab(true) },
   'security/fail2ban': { group: 'Güvenlik', label: 'Fail2Ban', create: fail2banLab },
   'how-to/docker': { group: 'Yayınlama', label: 'Docker', create: dockerLab },
   'how-to/docker-compose': { group: 'Yayınlama', label: 'Docker Compose', create: composeLab },
-  'how-to/reverse-proxy': { group: 'Yayınlama', label: 'Nginx', create: proxyLab },
+  'how-to/nginx': { group: 'Yayınlama', label: 'Nginx', create: siteLab },
+  'how-to/reverse-proxy': { group: 'Yayınlama', label: 'Reverse proxy', create: proxyLab },
+  'how-to/tls': { group: 'Yayınlama', label: 'Certbot', create: renewalLab },
   'recipes/postgres': { group: 'Veri', label: 'PostgreSQL', create: postgresLab },
   'recipes/redis': { group: 'Veri', label: 'Redis', create: redisLab },
   'how-to/backups': { group: 'Veri', label: 'Yedekleme', create: backupLab },
   'runbooks/disk-full': { group: 'Arıza', label: 'Disk dolu', create: diskLab },
   'runbooks/dns-issues': { group: 'Arıza', label: 'DNS', create: dnsLab },
   'runbooks/cert-expired': { group: 'Arıza', label: 'SSL/TLS', create: tlsLab },
+  'runbooks/deploy-rollback': { group: 'Arıza', label: 'Sürüm geri alma', create: rollbackLab },
+  'runbooks/ssh-lockout': { group: 'Arıza', label: 'SSH kurtarma', create: lockoutLab },
 };
 
 export function createLab(guide: keyof typeof labs) {

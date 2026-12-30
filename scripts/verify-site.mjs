@@ -2,7 +2,6 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { parse } from 'parse5';
 import { sections } from '../src/navigation.mjs';
-import { labs } from '../src/playground/lab.ts';
 
 async function listFiles(dir) {
   const entries = await readdir(dir, { withFileTypes: true, recursive: true });
@@ -51,7 +50,7 @@ let checked = 0;
 for (const id of ['playground', 'overall', 'resume', 'workshops', 'status-filter', 'config-fields', 'check-config', 'options', 'review-steps']) {
   if (!pages.get('index.html').ids.has(id)) errors.push(`Missing #${id} on the home page`);
 }
-for (const slug of Object.keys(labs)) {
+for (const slug of guides) {
   if (!pages.get('index.html').links.has(`${home.pathname}${slug}/#start-lab`))
     errors.push(`${slug}: missing terminal link on the home page`);
   for (const id of ['start-lab', 'lab-prompt', 'lab-editor']) {
@@ -112,6 +111,6 @@ if (errors.length) {
   console.error(errors.join('\n'));
   process.exitCode = 1;
 } else {
-  console.log(`Verified Playground coverage for ${covered.size}/${guides.length} guides.`);
+  console.log(`Verified Playground and terminal coverage for ${covered.size}/${guides.length} guides.`);
   console.log(`Verified ${checked} internal links and fragments across ${pages.size} HTML pages.`);
 }

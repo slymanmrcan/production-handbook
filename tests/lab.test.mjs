@@ -549,3 +549,191 @@ test('systemd checks the saved unit, loaded policy, enablement, process and logs
   run(status + ' && ' + journal);
   assert.equal(finished(), true);
 });
+
+test('clock checks distinguish enabling NTP from a completed sync', () => {
+  const { run, failed, finished } = session('how-to/base-os');
+  failed('sudo timedatectl set-timezone UTC');
+  run('hostnamectl --static');
+  run('sudo timedatectl set-timezone UTC && sudo timedatectl set-ntp true');
+  assert.match(run('timedatectl status'), /synchronized: no/);
+  run('sleep 30');
+  assert.equal(finished(), false);
+  assert.equal(run('timedatectl show -p NTPSynchronized --value'), 'yes');
+  assert.ok(finished());
+});
+
+test('shell aliases take effect only after validating and sourcing the saved file', () => {
+  const { run, failed, edit, finished } = session('how-to/shell-config');
+  const path = '/home/ops/.bashrc';
+  const source = 'source ~/.bashrc';
+  const check = 'bash -n ~/.bashrc';
+  const valid = run('cat .bashrc') + "alias diskinfo='df -h'\n";
+  failed('diskinfo');
+  edit(path, valid + 'other-command');
+  failed(check);
+  edit(path, valid);
+  run(check);
+  edit(path, valid + '\n');
+  failed(source);
+  run(check + ' && ' + source);
+  assert.match(run('type diskinfo'), /df -h/);
+  run('df -h');
+  assert.equal(finished(), false);
+  assert.match(run('diskinfo'), /Filesystem/);
+  assert.ok(finished());
+  edit(path, '');
+  assert.equal(finished(), false);
+  assert.match(run('diskinfo'), /Filesystem/);
+});
+
+test('only a reviewed APT plan installs tree and the binary and package must both be verified', () => {
+  const { run, failed, finished } = session('how-to/package-management');
+  const install = 'sudo apt-get install tree';
+  failed('command -v tree');
+  failed(install);
+  run('sudo apt-get update && apt-cache policy tree');
+  failed(install);
+  run('sudo apt-get -s install tree');
+  failed('dpkg -s tree');
+  failed('apt-get install tree');
+  run(install);
+  assert.equal(run('command -v tree'), '/usr/bin/tree');
+  assert.equal(finished(), false);
+  assert.match(run('dpkg -s tree'), /install ok installed/);
+  assert.ok(finished());
+});
+
+test('publisher keeps a private group and a non-interactive shell', () => {
+  const { run, failed, finished } = session('how-to/user-management');
+  const create = 'sudo useradd -r -U -M -s /usr/sbin/nologin publisher';
+  const grant = 'sudo usermod -aG releases publisher';
+  failed(grant);
+  failed(create.replace('nologin', 'bash'));
+  run(create);
+  failed(create);
+  failed(grant);
+  run('getent group releases');
+  failed('sudo usermod -G releases publisher');
+  assert.equal(run('id -nG publisher'), 'publisher');
+  run(grant);
+  assert.match(run('getent passwd publisher'), /nologin$/);
+  assert.equal(finished(), false);
+  assert.equal(run('id -nG publisher'), 'publisher releases');
+  assert.ok(finished());
+});
+
+test('LVM growth preserves the reserve and cannot be applied twice', () => {
+  const { run, failed, finished } = session('how-to/storage-lvm');
+  const grow = 'sudo lvextend -L +16G -r /dev/vg_data/lv_app';
+  const vg = 'sudo vgs -o vg_size,vg_free vg_data';
+  failed(grow);
+  assert.match(run('df -hT /srv/app'), /49G/);
+  run('sudo lvs -o lv_name,lv_size vg_data');
+  assert.match(run(vg), /24.00g/);
+  failed(grow.replace('16G', '24G'));
+  failed(grow.replace('lv_app', 'lv_logs'));
+  run(grow);
+  failed(grow);
+  assert.match(run('df -hT /srv/app'), /65G/);
+  assert.equal(finished(), false);
+  assert.match(run(vg), / 8\.00g/);
+  assert.ok(finished());
+});
+
+test('logrotate debug leaves files alone and only a tested rule can rotate the app log', () => {
+  const { run, failed, edit, finished } = session('how-to/logrotate');
+  const path = '/etc/logrotate.d/app';
+  const check = 'sudo logrotate -d ' + path;
+  const rotate = 'sudo logrotate -v -f ' + path;
+  const stat = "stat -c '%U %G %a' /var/log/app/app.log";
+  const valid = run('cat ' + path).replace('rotate 2', 'rotate 14').replace('0644', '0640');
+  run('systemctl show app.service -p CanReload --value');
+  failed(check);
+  edit(path, valid);
+  run(check);
+  assert.match(run(stat), /644/);
+  edit(path, valid.replace('reload', 'stop'));
+  failed(rotate);
+  failed(check);
+  edit(path, valid + '\n');
+  run(check + ' && ' + rotate);
+  failed(rotate);
+  assert.match(run(stat), /640/);
+  assert.equal(finished(), false);
+  run('sudo readlink /proc/2410/fd/7');
+  assert.ok(finished());
+});
+
+test('linking a site invalidates an earlier nginx test before reload', () => {
+  const { run, failed, finished } = session('how-to/nginx');
+  const link = 'sudo ln -s /etc/nginx/sites-available/status.conf /etc/nginx/sites-enabled/status.conf';
+  const check = 'sudo nginx -t';
+  const reload = 'sudo systemctl reload nginx';
+  const https = 'curl -fsS https://status.example.com/healthz';
+  run(check);
+  failed(link);
+  run('grep server_name /etc/nginx/sites-available/status.conf');
+  run(link);
+  failed(reload);
+  failed(https);
+  run(check + ' && ' + reload);
+  assert.match(run('curl -I http://status.example.com/healthz'), /308/);
+  assert.equal(finished(), false);
+  assert.equal(run(https), 'ok');
+  assert.ok(finished());
+});
+
+test('renewal uses staging and confirms a scheduled run without replacing the certificate', () => {
+  const { run, failed, finished } = session('how-to/tls');
+  const enable = 'sudo systemctl enable --now certbot.timer';
+  const dry = 'sudo certbot renew --cert-name docs.example.com --dry-run';
+  const before = run('sudo certbot certificates');
+  failed('systemctl status certbot.timer');
+  failed(enable);
+  failed(dry);
+  run('dig +short CAA docs.example.com');
+  run('curl -fsS http://docs.example.com/.well-known/acme-challenge/probe');
+  failed('sudo certbot renew');
+  run(dry);
+  run(enable);
+  assert.equal(run('sudo certbot certificates'), before);
+  assert.equal(finished(), false);
+  assert.match(run('systemctl list-timers certbot.timer'), /certbot.service/);
+  assert.ok(finished());
+});
+
+test('rollback requires compatibility checks, exact target and a second inspection', () => {
+  const { run, failed, finished } = session('runbooks/deploy-rollback');
+  const inspect = "docker inspect -f '{{.Config.Image}} {{.State.Health.Status}}' payments-api";
+  const health = 'curl -fsS http://127.0.0.1:4300/readyz';
+  const apply = 'IMAGE_TAG=v2.8.0 docker compose up -d --no-deps --wait api';
+  failed(health);
+  assert.match(run(inspect), /unhealthy/);
+  run('IMAGE_TAG=v2.8.0 docker compose config --images');
+  failed(apply);
+  run('cat .last-good-release schema.txt');
+  failed(apply.replace('--no-deps ', ''));
+  run(apply);
+  assert.match(run(health), /"ready":true/);
+  assert.equal(finished(), false);
+  assert.match(run(inspect), /v2\.8\.0 healthy/);
+  assert.ok(finished());
+});
+
+test('SSH recovery confirms a new login from the management workstation', () => {
+  const { run, failed, finished } = session('runbooks/ssh-lockout');
+  const journal = 'sudo journalctl -u ssh.service -n 3 --no-pager';
+  const fix = 'chmod 600 ~/.ssh/authorized_keys';
+  const login = 'ssh -p 2222 ops@web-01';
+  failed(login);
+  failed(fix);
+  run(journal);
+  run('ls -ld ~/.ssh ~/.ssh/authorized_keys');
+  run(fix);
+  assert.equal(run("stat -c '%a' ~/.ssh/authorized_keys"), '600');
+  assert.doesNotMatch(run(journal), /Accepted/);
+  run(login);
+  assert.equal(finished(), false);
+  assert.match(run(journal), /Accepted publickey/);
+  assert.ok(finished());
+});
