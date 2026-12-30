@@ -1,10 +1,10 @@
-import { commandLines } from './inline-lines.ts';
+import { auditHeader, commandLines, sysctlHeader } from './inline-lines.ts';
 import { linuxFiles } from './ubuntu-files.ts';
-import { dockerPackages, dockerSession } from './ubuntu-docker.ts';
+import { dockerPackages, dockerSession, rootlessPackages } from './ubuntu-docker.ts';
 import { appArmorSession, auditSession, twoFactorSession } from './ubuntu-security.ts';
 import { sysctlSession } from './ubuntu-sysctl.ts';
 import { wgUnit, wireguardSession } from './ubuntu-wireguard.ts';
-import { trivySession, trivyVersion } from './ubuntu-trivy.ts';
+import { trivyImage, trivySession, trivyVersion } from './ubuntu-trivy.ts';
 import { bouncer, crowdsecSession, falcoSession, falcoUnit } from './ubuntu-monitoring.ts';
 import { auditTools, scapPackages } from './ubuntu-audits.ts';
 import { compilerTools, limitsSession, tempMount } from './ubuntu-host.ts';
@@ -20,7 +20,7 @@ const nginxTest = 'nginx: the configuration file /etc/nginx/nginx.conf syntax is
 const installable = new Set([
   'nginx', 'ufw', 'curl', 'wget', 'git', 'ca-certificates', 'gnupg', 'chrony', 'needrestart', 'tree', 'jq', 'sysstat',
   'fail2ban', 'unattended-upgrades', 'apt-listchanges', 'lynis', 'aide', 'libpam-google-authenticator', 'apt-transport-https',
-  ...dockerPackages, ...scapPackages, 'certbot', 'trivy', 'crowdsec', bouncer + '-nftables', 'falco',
+  ...dockerPackages, ...rootlessPackages, ...scapPackages, 'certbot', 'trivy', 'crowdsec', bouncer + '-nftables', 'falco',
   'docker.io','docker-compose','docker-compose-v2','docker-doc','podman-docker','containerd','runc',
   'snapd','btop','dialog','vim','nano','unzip','zip','ncdu','tmux','screen','at','cpulimit','rkhunter','restic',
   'prometheus-node-exporter','sshguard','clamav','clamav-freshclam','update-notifier-common','testssl.sh',
@@ -88,6 +88,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   }
   if (guide === 'security/advanced-tools' || guide === 'security/wazuh') running.add('wazuh-agent');
   if (guide === 'security/resource-limits') running.add('myapp');
+  if (guide === 'security/docker') packages.add('trivy');
   if (guide === 'security/monitoring') running.add('alertmanager');
   if (guide === 'security/advanced-tools' || guide === 'security/resource-limits') packages.add('lynis');
   if (guide === 'security/compliance' || guide === 'security/tmp-hardening') packages.add('ripgrep');
@@ -124,7 +125,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   const limits = guide === 'security/resource-limits' ? limitsSession(lab.files,fs,packages,running) : undefined;
   const bastion = guide === 'security/bastion' ? bastionSession(lab.files,fs) : undefined;
   const sshguard = guide === 'security/sshguard' ? sshguardSession(lab.files,fs,packages,running) : undefined;
-  const secrets = guide === 'security/secrets' ? secretsSession(lab.files,fs,packages) : undefined;
+  const secrets = guide === 'security/secrets' ? secretsSession(lab.files,fs,packages,running) : undefined;
   const bench = guide === 'security/docker-bench' ? benchSession(lab.files,fs,packages,running) : undefined;
   const honeypot = cowrie ? cowrieSession(lab.files,fs,packages,variables) : undefined;
   const wazuh = guide === 'security/wazuh' ? wazuhSession(lab.files,fs,packages,running) : undefined;
@@ -141,6 +142,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   const shortcuts = new Map([['ll', 'ls -lah']]);
 
   function expand(command: string) {
+    if (secrets) return command.replace('/proc/<PID>/environ','/proc/3342/environ');
     if (guide === 'security/fim') return command.replace('aide.db.$(date +%F)','aide.db.2026-01-12');
     if (guide === 'security/docker' && /^(?:sudo )?docker inspect <container> /.test(command))
       return command.replace('<container>', 'report-worker');
@@ -173,6 +175,14 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   }
 
   function guideAction(raw: string, cmd: string): Action | undefined {
+    if ((trivy || guide === 'security/docker') && cmd.startsWith('trivy image ')) {
+      const image = trivyImage(cmd,packages,() => lab.files.get(fs.cwd() + '/trivy.yaml'));
+      if (image) return image;
+    }
+    if (trivy && /^(?:export )?TRIVY_VERSION=[\w.+:~-]*$/.test(raw)) return () => {
+      variables.set('TRIVY_VERSION',raw.split('=')[1]);
+      return '';
+    };
     if (raw === 'clear') return () => ({ text: '', clear: true });
     if (guide.startsWith('security/') && raw === 'echo $?') return () => String(lastExit);
     if (vpn && cmd === 'echo "OK: sshd config valid"') return () => 'OK: sshd config valid';
@@ -180,6 +190,11 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       const format = raw.match(gateway ? /^(NET_FMT|PORT_FMT)='([^']+)'$/ : /^(BEFORE_FMT|AFTER_FMT)='([^']+)'$/);
       if (format) return () => { variables.set(format[1],format[2]); return ''; };
     }
+    if (gateway && cmd === 'ssh -N -L 127.0.0.1:8081:127.0.0.1:81 user@sunucu.example.com') return () => {
+      if (!running.has('ssh') || sshPort !== 22) return fail('ssh: connect to host sunucu.example.com port 22: Connection refused');
+      if (!fs.keyAllowed('ops')) return fail('ops@sunucu.example.com: Permission denied (publickey).');
+      return '[Sanal istemci] 127.0.0.1:8081 → ops@sunucu.example.com:22 → 127.0.0.1:81\nSSH tüneli kapatıldı. Panel erişimi sınanmadı.';
+    };
     if (gateway && cmd === 'curl -fsS https://shop.example.com/readyz') return () => {
       if (!docker.serving('proxy')) return fail('curl: (7) Failed to connect to shop.example.com port 443');
       if (!docker.serving('api')) return fail('curl: (22) The requested URL returned error: 502');
@@ -215,6 +230,14 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       if (raw === 'diskinfo') return () => shortcuts.get('diskinfo') === 'df -h' ? readings['df -h'] : fail('diskinfo: command not found');
     }
     if (guide === 'security/ssh') {
+      if (cmd === 'semanage port -a -t ssh_port_t -p tcp 2222') return () =>
+        ({ ...fail('semanage: command not found\nBu Ubuntu örneğinde SELinux adımı uygulanmaz.'), exitCode:127 });
+      const override = '/etc/systemd/system/ssh.socket.d/override.conf';
+      if (cmd === 'systemctl edit ssh.socket') return () => fs.actor(raw) === 'root' ?
+        fs.write(override,'root','',false,true) ?? { text:'', edit:override } : fail('Permission denied');
+      if (cmd === 'systemctl cat ssh.socket') return () =>
+        '# /usr/lib/systemd/system/ssh.socket\n[Socket]\nListenStream=22' +
+        (lab.files.has(override) ? '\n\n# ' + override + '\n' + lab.files.get(override) : '');
       if (/^ssh (?:-v )?-p 2222 (?:ops@web-01|kullanici@sunucu-ip|localhost)$/.test(cmd) ||
           cmd === 'systemctl is-active ssh.socket') return () =>
         cmd.startsWith('ssh ') && !cmd.endsWith('localhost') && !fs.keyAllowed('ops') ? fail('ops@web-01: Permission denied (publickey).') : lab.run(cmd);
@@ -222,18 +245,23 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     }
     if (guide === 'security/fail2ban') {
       const client = cmd.match(/^fail2ban-client (-t|--test|reload|status(?: sshd)?|get sshd (?:maxretry|findtime|bantime|ignoreip))$/);
-      const rules = /^iptables -S \| grep (?:-F )?f2b(?:-sshd)?$/.test(cmd);
+      const nft = cmd === 'nft list ruleset | grep -i fail2ban';
+      const rules = nft || /^iptables -S \| grep (?:-F )?f2b(?:-sshd)?$/.test(cmd);
       if (client || rules) return () => {
         if (client && !packages.has('fail2ban')) return fail('fail2ban-client: command not found');
         if (fs.actor(raw) !== 'root') return fail(cmd.split(' ')[0] + ': Permission denied');
         if (!running.has('fail2ban') && !client?.[1].startsWith('-'))
           return fail(rules ? 'grep · çıkış kodu 1' : 'ERROR Failed to access socket path: /var/run/fail2ban/fail2ban.sock. Is fail2ban running?');
+        if (nft) return fail('grep · Eşleşme yok (çıkış kodu 1). Bu örnekte iptables -S çıktısındaki f2b-sshd zincirini kontrol et.');
         const result = lab.run('sudo ' + cmd);
         if (!result.error && client?.[1] === 'reload') record('fail2ban','Reloaded');
         return result;
       };
     }
     if (guide === 'security/updates') {
+      if (cmd === '/usr/lib/update-notifier/update-motd-updates-available') return () =>
+        packages.has('update-notifier-common') ? '0 updates can be applied immediately.' :
+          { ...fail(cmd + ': No such file or directory'), exitCode:127 };
       if (/^apt-config dump(?: \| grep (['"]?)[\w:-]+\1)?$/.test(cmd) ||
           /^systemctl (?:is-active|status) apt-daily-upgrade\.timer$/.test(cmd)) return () => lab.run(cmd);
       if (/^unattended-upgrades? --dry-run(?: --debug)?$/.test(cmd)) return () => {
@@ -632,6 +660,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
 
   function packageAction(raw: string, cmd: string): Action | undefined {
     const available = (name: string) => name === 'trivy' ? trivy?.available() :
+      rootlessPackages.includes(name) ? guide === 'security/docker' :
       scapPackages.includes(name) ? guide === 'security/compliance' :
       name === 'falco' ? !!falco : name === 'crowdsec' || name === bouncer + '-nftables' ? crowdsec?.available() :
       dockerPackages.includes(name) ? docker.available() : installable.has(name);
@@ -639,6 +668,12 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       return packageAction('sudo apt-get remove', 'apt-get remove docker.io docker-doc docker-compose podman-docker containerd runc');
     const root = () => fs.actor(raw) === 'root';
     const denied = () => fail('E: Could not open lock file /var/lib/dpkg/lock-frontend - open (13: Permission denied)\nE: Unable to acquire the dpkg frontend lock, are you root?');
+    if (trivy && cmd === 'apt-get install -y "trivy=${TRIVY_VERSION:?Onaylanmış tam paket sürümünü tanımlayın}"') return () => {
+      const version = variables.get('TRIVY_VERSION');
+      if (!version) return fail('bash: TRIVY_VERSION: Onaylanmış tam paket sürümünü tanımlayın');
+      if (version !== trivyVersion) return fail('E: Version ' + version + ' for trivy was not found');
+      return packageAction(raw,'apt-get install -y trivy')!();
+    };
     if (/^apt(-get)? update$/.test(cmd)) return () => {
       if (!root()) return fail('E: Could not open lock file /var/lib/apt/lists/lock - open (13: Permission denied)');
       const extra = docker.updateIndex();
@@ -804,6 +839,16 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   }
 
   function select(raw: string, cmd: string): Action | undefined {
+    if (raw.includes('\n')) {
+      const [header,...rows] = raw.split('\n');
+      if (raw.length > 4096 || rows.pop() !== 'EOF' || !rows.length) return;
+      const body = rows.join('\n') + '\n';
+      if (audit && header === auditHeader && rows.every(row => /^(?:#.*|-D|-b 8192|-f 1|-w \/[\w./-]+ -p (?:wa|rwxa|x) -k [\w-]+)?$/.test(row)))
+        return () => fs.write('/etc/audit/rules.d/hardening.rules','root',body) ?? '';
+      if (guide === 'security/sysctl' && header === sysctlHeader && rows.every(row => /^(?:#.*|[\w.]+ *= *\d+)?$/.test(row)))
+        return () => fs.write('/etc/sysctl.d/99-hardening.conf','root',body) ?? body;
+      return;
+    }
     if (/^curl -(?:I|fsS) http:\/\/127\.0\.0\.1(?::(?:4000|8080))?\/(?:healthz|readyz)$/.test(cmd) &&
         (Object.hasOwn(readings,cmd) || guide === 'how-to/file-permissions')) return () => {
       const active = cmd.includes(':4000') ? appOnline() : running.has(cmd.includes(':8080') ? 'app' : 'nginx');
@@ -843,8 +888,9 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
       (crowdsec && command.startsWith('sudo crowdsec ')) || bastion || (wazuh && command.startsWith('sudo /var/ossec/'));
     const single = check && command.includes(' && ') ? undefined : action(command);
     if (single) return [single];
+    if (command.includes('\n')) return [];
     const parts = command.split(/\s+&&\s+/);
-    if (parts.length < 2 || parts.some(part => /^(sudo (?:-u [\w.-]+ )?)?nano /.test(part))) return [];
+    if (parts.length < 2 || parts.some(part => /^(sudo (?:-u [\w.-]+ )?)?(nano|systemctl edit) /.test(part))) return [];
     const actions = parts.map(action);
     return actions.every((step): step is Action => !!step) ? actions : [];
   }

@@ -2,6 +2,7 @@ import { parseDocument, stringify } from 'yaml';
 import { fail, guard, noMatch, type Output } from './labs/common.ts';
 import { sameConfig } from './labs/workshop.ts';
 import { readings } from './ubuntu-outputs.ts';
+import { containerReport } from './ubuntu-reports.ts';
 import type { linuxFiles } from './ubuntu-files.ts';
 
 type Worker = { pids: number; published: boolean };
@@ -12,6 +13,9 @@ const source = '/etc/apt/sources.list.d/docker.list';
 const keyDir = '/etc/apt/keyrings/';
 const trainingKey = 'SIMULATED DOCKER PUBLIC KEY\n';
 export const dockerPackages = ['docker-ce','docker-ce-cli','containerd.io','docker-buildx-plugin','docker-compose-plugin'];
+export const rootlessPackages = ['uidmap','dbus-user-session','slirp4netns','docker-ce-rootless-extras'];
+const ranges = ['/etc/subuid','/etc/subgid'];
+const userRange = 'ops:200000:65536\n';
 
 const workerImage = 'reports:1.4.2';
 const workerLogs = { 'max-size': '10m', 'max-file': '3' };
@@ -68,7 +72,10 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
   const bench = '/opt/security-tools/docker-bench-security/docker-bench-security.sh';
   const marker = '# Simülasyon · Docker Bench v1.6.1\n';
   if (guide === 'security/apparmor') fs.fixture(bench,marker,0o755);
-  if (security) fs.fixture(daemon,'{}\n');
+  if (security) {
+    fs.fixture(daemon,'{}\n');
+    for (const path of ranges) fs.fixture(path,userRange);
+  }
   // Only a newly created container takes a snapshot of the validated Compose settings.
   let worker = ['security/docker','security/resource-limits'].includes(guide) ?
     { pids: guide === 'security/docker' ? 200 : 100, published: false } : undefined;
@@ -97,6 +104,11 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
   let nextId = 1, root = '/var/lib/docker', live = false, options: Record<string,string> = {};
   const stores = new Map([[root,storage()]]);
   let { containers, images, networks, volumes } = stores.get(root)!;
+  let userStore: ReturnType<typeof storage> | undefined;
+  let userActive = false, linger = false;
+  const userSocket = 'unix:///run/user/1000/docker.sock';
+  const usingUserStore = () => containers === userStore?.containers;
+  const dataRoot = () => usingUserStore() ? '/home/ops/.local/share/docker' : root;
   let indexed = '', remap = false;
   const nameOf = (service: string) => cowrie ? 'cowrie-cowrie-1' : worker ? 'report-worker' : maintenance && service === 'web' ? 'web-maint-1' :
     (shop ? 'shop-' : 'orders-') + service + '-1';
@@ -150,9 +162,9 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
     if (!value) return false;
     const mapped = value['userns-remap'] === 'default';
     if (mapped) {
-      const paths = ['/etc/subuid','/etc/subgid'], range = 'dockremap:100000:65536';
-      if (paths.some(path => fs.entries.has(path) && files.get(path)?.trim() !== range)) return false;
-      for (const path of paths) fs.fixture(path,range + '\n');
+      const mappedRanges = userRange + 'dockremap:100000:65536\n';
+      if (ranges.some(path => ![userRange,mappedRanges].includes(files.get(path) ?? ''))) return false;
+      for (const path of ranges) files.set(path,mappedRanges);
     }
     remap = mapped;
     root = value['data-root'] ?? '/var/lib/docker';
@@ -183,6 +195,36 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
     return '\nHit:4 https://download.docker.com/linux/ubuntu noble InRelease';
   }
   function setup(raw: string, cmd: string): Action | undefined {
+    if (security && cmd === 'dockerd-rootless-setuptool.sh install') return () => {
+      if (fs.actor(raw) !== 'ops') return guard('Kurulumu ops hesabında sudo kullanmadan çalıştır.');
+      const missing = rootlessPackages.filter(name => !packages.has(name));
+      if (missing.length) return guard('Eksik paketler: ' + missing.join(', '));
+      if (running.has('docker')) return guard('Sistem Docker servisi çalışıyor. Rootless alıştırması için rehberdeki sanal geçiş adımını izle.');
+      if (ranges.some(path => !files.get(path)?.startsWith(userRange))) return guard('ops için subuid ve subgid aralıklarını kontrol et.');
+      userStore ??= storage();
+      userActive = true;
+      return 'Simülasyon · Installed docker.service for ops\nCurrent context is now "rootless"';
+    };
+    if (security && /^systemctl --user (enable --now|is-active|is-enabled|stop|start) docker$/.test(cmd)) return () => {
+      if (fs.actor(raw) !== 'ops' || !userStore) return fail('Unit docker.service could not be found.');
+      if (cmd.includes('is-enabled')) return 'enabled';
+      if (cmd.includes('is-active')) return userActive ? 'active' : fail('inactive');
+      userActive = !cmd.includes(' stop ');
+      if (!userActive) for (const c of userStore.containers.values()) c.running = false;
+      return '';
+    };
+    if (security && cmd === 'loginctl enable-linger "$USER"') return () => {
+      if (fs.actor(raw) !== 'root' || fs.user() !== 'ops') return fail('Access denied');
+      linger = true;
+      return '';
+    };
+    if (security && cmd === 'loginctl show-user "$USER" -p Linger') return () =>
+      'Linger=' + (fs.user() === 'ops' && linger ? 'yes' : 'no');
+    if (security && raw === 'export DOCKER_HOST="unix:///run/user/$(id -u)/docker.sock"') return () => {
+      if (fs.user() !== 'ops') return guard('Bu örnekte ops hesabının kullanıcı soketini kullan.');
+      variables.set('DOCKER_HOST',userSocket);
+      return '';
+    };
     if (security && cmd === 'jq . /etc/docker/daemon.json > /dev/null') return () => {
       const body = fs.fileAction(raw,'cat ' + daemon)!();
       if (typeof body !== 'string') return body;
@@ -190,7 +232,7 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
     };
     if (security && cmd === 'grep dockremap /etc/subuid /etc/subgid') return () => {
       const rows = [];
-      for (const path of ['/etc/subuid','/etc/subgid']) {
+      for (const path of ranges) {
         const data = fs.fileAction(raw,'cat ' + path)!();
         if (typeof data !== 'string') return data;
         for (const row of data.split('\n')) if (row.includes('dockremap')) rows.push(path + ':' + row);
@@ -202,6 +244,10 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
       const uid = remap ? 101001 : 1001;
       if (containers.get('worker')?.running && (live || running.has('docker')))
         rows.push(uid + '   ' + uid + '  2481 report-worker');
+      if (userActive) {
+        rows.push('ops      1000  2912 dockerd');
+        if (userStore?.containers.get('worker')?.running) rows.push('201000   201000  3481 report-worker');
+      }
       return rows.join('\n') || noMatch;
     };
     const asc = 'curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o ' + keyDir + 'docker.asc';
@@ -398,6 +444,7 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
   }
 
   function engine(cmd: string): Action | undefined {
+    if (cmd.startsWith('docker run ')) return containerReport(guide,cmd,fs);
     if (security && cmd === 'docker_security_check.sh') return () => {
       if (!containers.get('worker')?.running) return '[docker-audit] Çalışan container yok.';
       return ['Root olarak çalışan container\'lar','report-worker: user=1001:1001','Privileged container kontrolü',
@@ -417,20 +464,22 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
       for (const net of projectNetworks) if (!networks.has(net)) return fail('Error: No such network: ' + net);
       return projectNetworks.map(net => [net,'internal=' + (net === 'shop_backend'),...endpoints(net).map(([s]) => nameOf(s))].join(' ')).join('\n');
     };
-    if (['docker version','docker --version','docker compose version'].includes(cmd)) return () => readings[cmd];
+    if (['docker version','docker --version','docker compose version'].includes(cmd)) return () =>
+      usingUserStore() ? readings[cmd].replace('default','rootless') : readings[cmd];
     if (cmd === "docker version --format '{{.Server.Version}}'") return () => '28.1.1';
-    if (cmd === "docker info --format '{{.DockerRootDir}}'") return () => root;
+    if (cmd === "docker info --format '{{.DockerRootDir}}'") return dataRoot;
     if (worker && cmd === "docker info --format '{{.SecurityOptions}}'")
-      return () => '[name=apparmor name=seccomp,profile=builtin name=cgroupns' + (remap ? ' name=userns' : '') + ']';
+      return () => '[name=apparmor name=seccomp,profile=builtin name=cgroupns' +
+        (usingUserStore() ? ' name=rootless' : remap ? ' name=userns' : '') + ']';
     if (worker && cmd === "docker exec report-worker grep -E '^(Uid|NoNewPrivs|Seccomp):' /proc/1/status") return () => {
       const c = containers.get('worker');
       if (!c) return fail('Error response from daemon: No such container: report-worker');
       if (!c.running) return fail('Error response from daemon: container ' + c.id + ' is not running');
       return 'Uid:\t1001\t1001\t1001\t1001\nNoNewPrivs:\t1\nSeccomp:\t2';
     };
-    if (cmd === 'docker info | grep "Docker Root Dir"') return () => ' Docker Root Dir: ' + root;
+    if (cmd === 'docker info | grep "Docker Root Dir"') return () => ' Docker Root Dir: ' + dataRoot();
     if (cmd === "docker info | grep -E 'Logging Driver|Live Restore Enabled'")
-      return () => ' Logging Driver: json-file\n Live Restore Enabled: ' + live;
+      return () => ' Logging Driver: json-file\n Live Restore Enabled: ' + (!usingUserStore() && live);
     if (guide === 'security/apparmor' && cmd === "docker ps -q | xargs -r docker inspect --format '{{.Name}} -> {{.AppArmorProfile}}'")
       return () => [...containers].filter(([,c]) => c.running).map(([s]) => '/' + nameOf(s) + ' -> docker-default').join('\n');
     if (cmd.startsWith('docker compose ')) return compose(cmd);
@@ -483,7 +532,7 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
       }
       return JSON.stringify([{ Name:n, Driver:net ? (n === 'host' ? 'host' : n === 'none' ? 'null' : 'bridge') : 'local',
         ...(net ? { Internal:shop && n === 'shop_backend', Containers:Object.fromEntries(endpoints(n).map(([s,c]) => [c.id,{Name:nameOf(s)}])) }
-          : { Mountpoint:root + '/volumes/' + n + '/_data' }) }],null,2);
+          : { Mountpoint:dataRoot() + '/volumes/' + n + '/_data' }) }],null,2);
     };
     if (/^docker (?:stats(?: --no-stream| \$\(docker compose ps -q\))?)$/.test(cmd)) return () =>
       ['CONTAINER ID   NAME            CPU %    MEM USAGE / LIMIT', ...[...containers].filter(([,c]) => c.running)
@@ -573,6 +622,13 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
         if (cmd.startsWith('docker compose config')) return step();
       }
       const actor = fs.actor(raw);
+      if (security && actor === 'ops' && (userStore || variables.get('DOCKER_HOST') === userSocket)) {
+        if (!userStore || !userActive) return fail('Cannot connect to the Docker daemon at ' + userSocket);
+        // A CLI call targets one daemon. Host service operations always use the system store.
+        ({ containers, images, networks, volumes } = userStore);
+        try { return step(); }
+        finally { ({ containers, images, networks, volumes } = stores.get(root)!); }
+      }
       if (actor !== 'root' && !fs.member(actor,'docker')) return fail('permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock');
       if (!running.has('docker')) return fail('Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?');
       return step();

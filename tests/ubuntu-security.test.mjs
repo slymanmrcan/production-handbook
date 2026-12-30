@@ -4,9 +4,13 @@ import { test } from 'node:test';
 import { commandLines, runnableLines } from '../src/playground/inline-lines.ts';
 import { guideCommands, ubuntu } from '../src/playground/ubuntu.ts';
 
+function source(page) {
+  return readFileSync(new URL('../docs/security/' + page + (page === 'sysctl' ? '.mdx' : '.md'),import.meta.url),'utf8');
+}
+
 // Resolve long commands from the handbook, including backslash continuations.
 function terminal(page) {
-  const body = readFileSync(new URL('../docs/security/' + page + '.md',import.meta.url),'utf8');
+  const body = source(page);
   const commands = commandLines(body.split('\n')).map(row => row.text);
   const id = page === 'index' ? 'security' : 'security/' + page;
   const {auditScript} = guideCommands(id,body,[]);
@@ -24,23 +28,32 @@ function terminal(page) {
     assert.ok(edit,command);
     assert.equal(machine.save(edit,change(machine.files.get(edit) ?? ''),command),undefined);
   }
-  return {body,run,edit,fails:input => run(input,true)};
+  return {body,machine,run,edit,fails:input => run(input,true)};
 }
 
 test('the security walkthroughs expose every command in the completed blocks', () => {
   for (const [page,markers] of Object.entries({
-    '2fa':['sudo tee /etc/ssh/sshd_config.d/50-2fa.conf'],
-    apparmor:['ausearch -m AVC','aa-enabled &&'],
-    auditd:['aureport -au --failed','max_log_file_action)'],
+    '2fa':['sudo tee /etc/ssh/sshd_config.d/50-2fa.conf','google-authenticator\n'],
+    apparmor:['ausearch -m AVC','aa-enabled &&','aa-logprof'],
+    auditd:['aureport -au --failed','max_log_file_action)',"cat <<'EOF'",'chmod 640'],
     bastion:['ufw insert 1 allow from 198.51'],
     crowdsec:['keydir=$(mktemp','gpg --batch'],
-    docker:['sudo nano /usr/local/bin/docker_security_check.sh','docker pull randomuser','grep dockremap','<process_name>'],
+    docker:['sudo nano /usr/local/bin/docker_security_check.sh','docker pull randomuser','grep dockremap','<process_name>',
+      'trivy image nginx','dockerd-rootless-setuptool.sh','export DOCKER_HOST'],
+    'docker-bench':['--net host'],
+    'docker-gateway':['ssh -N -L'],
+    fail2ban:['nft list ruleset'],
     falco:['sudo tee /etc/falco/config.d/local.yaml'],
     'resource-limits':['dpkg-reconfigure -plow'],
-    trivy:['--config scan.yaml','npm install --package-lock-only','-f gate.jq new.json'],
-    wireguard:['tee /etc/wireguard/server.key','tee client.key','ufw delete <N>'],
+    secrets:['openssl rand -base64 32','for i in {1..5}','DB_HOST=localhost','bfg --delete-files','/proc/<PID>','zricethezav/gitleaks:'],
+    ssh:['sudo semanage','systemctl edit ssh.socket'],
+    sysctl:['SADE SUNUCU','DOCKER/K8S PROFİLİ'],
+    'tmp-hardening':['remount,exec'],
+    trivy:['--config scan.yaml','npm install --package-lock-only','-f gate.jq new.json','TRIVY_VERSION','trivy config .','trivy fs --scanners'],
+    updates:['/usr/lib/update-notifier/'],
+    wireguard:['tee /etc/wireguard/server.key','tee client.key','ufw delete <N>','ssh -p 2222 -N'],
   })) {
-    const body = readFileSync(new URL('../docs/security/' + page + '.md',import.meta.url),'utf8');
+    const body = source(page);
     const blocks = [...body.matchAll(/```bash\n([\s\S]*?)```/g)].map(m => m[1]);
     const available = new Set(guideCommands('security/' + page,body,[]).commands);
     for (const marker of markers) {
@@ -48,9 +61,94 @@ test('the security walkthroughs expose every command in the completed blocks', (
       assert.ok(block,marker);
       const {actions,lines} = runnableLines(block.split('\n'),available);
       assert.deepEqual(actions,lines,marker);
-      assert.ok(actions.every(({text}) => text.length <= 512),marker);
+      assert.ok(actions.length && actions.every(({text}) => text.length <= (text.includes('\n') ? 4096 : 512)),marker);
     }
   }
+});
+
+test('TOTP enrollment needs the pilot user and never overwrites changed records', () => {
+  const {run,fails,edit} = terminal('2fa');
+  const enroll = 'google-authenticator';
+  fails(enroll);
+  run('sudo apt install libpam-google-authenticator');
+  fails('sudo ' + enroll);
+  run('rm ~/.google_authenticator');
+  assert.match(run(enroll),/TOTP/);
+  assert.equal(run("stat -c '%U %a' ~/.google_authenticator"),'ops 600');
+  assert.match(run('cat ~/.google_authenticator'),/Gizli veri içermez/);
+  edit('nano ~/.google_authenticator',() => 'changed');
+  fails(enroll);
+  assert.equal(run('cat ~/.google_authenticator'),'changed');
+});
+
+test('AppArmor profile modes and suggestions stay separate from the loaded portal rule', () => {
+  const {run,fails} = terminal('apparmor');
+  const complain = 'aa-complain /etc/apparmor.d/usr.sbin.nginx';
+  fails('sudo ' + complain);
+  run(/^sudo apt-get install -y apparmor/);
+  fails(complain);
+  run('sudo ' + complain);
+  assert.match(run('sudo aa-status'),/1 profiles are in complain mode.\n +\/usr\/sbin\/nginx/);
+  assert.match(run('sudo aa-logprof'),/main.css r,/);
+  assert.match(run('curl -I https://portal.example.com/theme/main.css'),/403/);
+  run(/^sudo aa-enforce/);
+  assert.match(run('sudo aa-status'),/0 profiles are in complain/);
+  run('sudo rm /etc/apparmor.d/usr.sbin.nginx');
+  fails('sudo ' + complain);
+});
+
+test('only complete configuration here-documents enter the simulator as single commands', () => {
+  const {machine,run,fails} = terminal('sysctl');
+  const [plain,docker] = commandLines(source('sysctl').split('\n')).map(l => l.text).filter(c => c.includes('<<'));
+  const path = '/etc/sysctl.d/99-hardening.conf';
+  const read = 'sysctl -n net.ipv4.tcp_max_syn_backlog';
+  for (const bad of [docker.slice(0,-4),docker + '\nwhoami',docker.replace(path,'/etc/hosts'),
+    docker.replace('kernel.sysrq = 176','sudo touch /tmp/unsafe'),docker.replace('kernel.sysrq = 176','id && whoami')])
+    assert.equal(machine.supports(bad),false,bad);
+  assert.equal(machine.files.has(path),false);
+  assert.equal(ubuntu('security/auditd').supports(docker),false);
+  const rows = source('sysctl').split('\n');
+  const start = rows.lastIndexOf(docker.split('\n')[0]);
+  const displayed = rows.slice(start,rows.indexOf('EOF',start)+1).map(s => s || '\n');
+  assert.deepEqual(runnableLines(displayed,new Set([docker])).actions,[{index:0,text:docker}]);
+  const copied = displayed.filter(s => s.trim() && !s.startsWith('#'));
+  assert.equal(copied.join('\n'),docker);
+  assert.deepEqual(runnableLines(copied,new Set([docker])).actions,[{index:0,text:docker}]);
+  const hidden = [copied[0],'whoami','EOF','id'];
+  assert.deepEqual(runnableLines(hidden,new Set(['whoami','id'])).actions,[]);
+  run(plain);
+  assert.equal(run(read),'1024');
+  assert.match(fails('sudo sysctl --system'),/Docker/);
+  assert.equal(run('sysctl -n net.ipv4.conf.all.forwarding'),'1');
+  run(docker);
+  assert.doesNotMatch(run('cat ' + path),/forwarding/);
+  assert.match(run('cat ' + path),/tcp_max_syn_backlog = 2048/);
+  run('sudo sysctl --system');
+  assert.equal(run(read),'2048');
+  assert.equal(terminal('sysctl').machine.files.has(path),false);
+});
+
+test('audit template loads after review, deduplicates the SSH watch and preserves the last valid rules', () => {
+  const {run,fails,edit} = terminal('auditd');
+  run('sudo apt install auditd');
+  edit('sudo nano /etc/audit/rules.d/50-ssh.rules',() => '-w /etc/ssh/sshd_config -p wa -k ssh_config');
+  run(/^cat <<'EOF'/);
+  run(/^sudo chmod 640/);
+  assert.equal(run('sudo stat -c %a /etc/audit/rules.d/hardening.rules'),'640');
+  assert.equal(run('sudo auditctl -l'),'No rules');
+  fails('sudo augenrules --check');
+  run('sudo augenrules --load');
+  run('sudo augenrules --check');
+  const rules = run('sudo auditctl -l');
+  assert.match(rules,/rwxa -k docker_sock/);
+  assert.match(rules,/-p x -k docker_exec/);
+  assert.match(rules,/cron.monthly/);
+  run('sudo touch /etc/ssh/sshd_config');
+  run('sudo touch /usr/bin/dockerd');
+  assert.equal(run('sudo aureport -k --summary'),'Key Summary Report\n1  ssh_config');
+  edit('sudo nano /etc/audit/rules.d/hardening.rules',s => s.replace('/etc/shadow','/missing'));
+  fails('sudo augenrules --load');
+  assert.equal(run('sudo auditctl -l'),rules);
 });
 
 test('AppArmor checks depend on installed tools, executable permissions and running containers', () => {
@@ -141,6 +239,71 @@ test('Docker accepts only the executable handbook audit and isolates remapped st
   assert.doesNotMatch(run(processes),/report-worker/);
   run('docker compose up -d worker');
   assert.match(run(processes),/101001 .*report-worker/);
+});
+
+test('rootless Docker requires its packages and keeps user and system stores independent', () => {
+  const {run,fails} = terminal('docker');
+  const setup = 'dockerd-rootless-setuptool.sh install', enable = 'systemctl --user enable --now docker';
+  const id = 'docker compose ps -q worker', options = "docker info --format '{{.SecurityOptions}}'";
+  const original = run(id);
+  fails(enable);
+  fails(setup);
+  run(/^sudo apt-get install -y uidmap/);
+  fails(setup);
+  run('sudo systemctl stop docker');
+  fails('sudo ' + setup);
+  run(setup);
+  run(enable);
+  run(/^sudo loginctl enable-linger/);
+  assert.equal(run('loginctl show-user "$USER" -p Linger'),'Linger=yes');
+  run(/^export DOCKER_HOST/);
+  assert.equal(run('echo $DOCKER_HOST'),'unix:///run/user/1000/docker.sock');
+  assert.match(run(options),/name=rootless/);
+  assert.equal(run(id),'');
+  run('docker compose up -d worker');
+  assert.notEqual(run(id),original);
+  assert.match(run(/^ps -eo user,uid/),/ops +1000 .*dockerd/);
+  run('sudo systemctl start docker');
+  run('sudo docker start report-worker');
+  assert.equal(run('sudo ' + id),original);
+  assert.doesNotMatch(run('sudo ' + options),/rootless/);
+  run('systemctl --user stop docker');
+  fails('docker ps');
+  assert.match(run('sudo docker ps'),/report-worker/);
+  assert.equal(terminal('docker').run('echo $DOCKER_HOST'),'');
+});
+
+test('SSH overrides are editable in service mode without activating the socket or changing the listener', () => {
+  const {run,fails,edit} = terminal('ssh');
+  assert.match(fails('sudo semanage port -a -t ssh_port_t -p tcp 2222'),/Ubuntu/);
+  assert.equal(run('echo $?'),'127');
+  fails('systemctl edit ssh.socket');
+  edit('sudo systemctl edit ssh.socket',() => '[Socket]\nListenStream=\nListenStream=2222\n');
+  assert.match(run('systemctl cat ssh.socket'),/override.conf[\s\S]*ListenStream=2222/);
+  fails('sudo systemctl restart ssh.socket');
+  assert.match(run('sudo ss -lntp | grep sshd'),/:22 /);
+  const gateway = terminal('docker-gateway');
+  const tunnel = /^ssh -N -L/;
+  assert.match(gateway.run(tunnel),/127.0.0.1:8081 .*127.0.0.1:81/);
+  gateway.run('chmod 666 ~/.ssh/authorized_keys');
+  gateway.fails(tunnel);
+});
+
+test('nft grep distinguishes the iptables fixture from a stopped jail and MOTD needs its package', () => {
+  const {run,fails} = terminal('fail2ban');
+  const nft = 'nft list ruleset | grep -i fail2ban';
+  fails('sudo ' + nft);
+  run('sudo apt install fail2ban');
+  assert.match(fails(nft),/Permission denied/);
+  assert.match(fails('sudo ' + nft),/f2b-sshd/);
+  run('sudo systemctl stop fail2ban');
+  assert.doesNotMatch(fails('sudo ' + nft),/f2b-sshd/);
+  const updates = terminal('updates'), motd = /^\/usr\/lib\/update-notifier/;
+  updates.fails(motd);
+  updates.run('sudo apt install update-notifier-common');
+  assert.match(updates.run(motd),/0 updates/);
+  updates.run('sudo apt remove update-notifier-common');
+  updates.fails(motd);
 });
 
 test('WireGuard only creates private training files and never deletes a rule by placeholder', () => {
@@ -301,6 +464,11 @@ test('tmpfs verification is invalidated by edits and mount -a leaves an existing
   assert.doesNotMatch(run('findmnt /tmp'),/noexec/);
   run(remount);
   assert.match(run('findmnt /tmp'),/noexec/);
+  fails('mount -o remount,exec /tmp');
+  run('sudo mount -o remount,exec /tmp');
+  assert.doesNotMatch(run('findmnt /tmp'),/noexec/);
+  assert.match(run('cat /etc/fstab'),/noexec/);
+  run('sudo mount -o remount,noexec,nosuid,nodev /tmp');
   edit('sudo nano /etc/fstab',s => s+s);
   fails(check);
   assert.match(run('findmnt -no OPTIONS /tmp'),/noexec/);
@@ -380,6 +548,43 @@ test('SSHGuard guards restarts and nft state follows only successful operations'
   edit('sudo nano /etc/sshguard/whitelist',() => '203.0.113.10\n');
   run('sudo systemctl start sshguard');
   run(table);
+});
+
+test('secret examples use only virtual data and require ordered cleanup on the training copy', () => {
+  const {machine,run,fails} = terminal('secrets');
+  assert.match(run('openssl rand -base64 32'),/SİMÜLASYON/);
+  assert.equal(run(/^for i in/).split('\n').length,5);
+  assert.equal(machine.supports('for i in {1..5}; do id; done'),false);
+  assert.equal(machine.supports('API_KEY=other'),false);
+  run('DB_USER=app');
+  assert.equal(run('echo $DB_USER'),'app');
+  assert.match(fails(/^cat \/proc\/<PID>/),/Permission denied/);
+  assert.match(run("sudo -u app cat /proc/3342/environ | tr '\\0' '\\n'"),/DB_PASSWORD_FILE=/);
+  const log = 'git log --oneline -- .env', push = 'git push --force', gc = /^git gc/;
+  const env = run('cat .env');
+  fails(push);
+  assert.match(run(log),/\.env/);
+  run('bfg --delete-files .env');
+  assert.equal(run(log),'');
+  fails(gc);
+  run(/^git reflog/);
+  fails(push);
+  run(gc);
+  assert.match(run(push),/Simülasyon/);
+  assert.equal(run('cat .env'),env);
+  assert.match(terminal('secrets').run(log),/\.env/);
+});
+
+test('only the pinned read-only container report commands use the virtual Docker daemon', () => {
+  for (const [page,pattern] of [['secrets',/no leaks found/],['docker-bench',/Docker Bench/]]) {
+    const {machine,body,run,fails} = terminal(page);
+    const command = commandLines(body.split('\n')).find(row => row.text.startsWith('docker run ')).text;
+    assert.match(run(command),pattern);
+    assert.equal(machine.supports(command.replace(':ro',':rw')),false);
+    assert.equal(machine.supports(command.replace('--rm','--privileged')),false);
+    run('sudo systemctl stop docker');
+    fails(command);
+  }
 });
 
 test('Gitleaks checks the staged fixture separately from history and protects its report', () => {

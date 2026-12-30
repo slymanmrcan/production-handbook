@@ -62,7 +62,7 @@ trivy --version
 apt-cache policy trivy
 ```
 
-Belirli bir sürümü sabitlemek isterseniz:
+Sürümü sabitlemek için `TRIVY_VERSION` değişkenine onayladığınız tam paket sürümünü atayın. **Dene** içinde önce değişkeni boş bırakıp hata sonucunu görün. Sonra `TRIVY_VERSION=0.0.0+lab` yazıp komutu yineleyin ve `apt-mark showhold` çıktısında `trivy` satırını doğrulayın.
 
 ```bash
 sudo apt-get install -y "trivy=${TRIVY_VERSION:?Onaylanmış tam paket sürümünü tanımlayın}" &&
@@ -165,6 +165,8 @@ Bu tarama, handbook'taki [Docker Hardening](docker.md) kurallarının (non-root 
 # Lock dosyaları (package-lock.json, packages.lock.json vb.) + secret taraması
 trivy fs --scanners vuln,secret,misconfig .
 ```
+
+**Dene** içinde `trivy config .` yalnız örnek Dockerfile kesitindeki `USER` satırını denetler. `trivy fs` ayrıca `package-lock.json` içindeki `cart-codec` sürümünü ve `settings.example` içindeki eğitim işaretçisini kontrol eder. `nano settings.example` ile yalnız `API_KEY=` bırakın ve taramayı yineleyin. `REDACTED` bulgusu kaybolmalı. Bağımlılık bulgusu aşağıdaki kilit dosyası güncellemesine kadar kalır.
 
 ### SBOM Üretimi
 

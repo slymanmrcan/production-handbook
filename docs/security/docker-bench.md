@@ -28,7 +28,7 @@
 
 ### Yöntem 1: Host Üzerinde Pinlenmiş Git Tag ile (Önerilen)
 
-**Dene** terminalinde bu yöntemi izleyin. Örnek `ops` hesabı `adm` grubunda. Araç dizini yalnızca root tarafından yazılabilir. Gerçek depo indirilmez, betik çalıştırılmaz ve Docker soketine bağlanılmaz. Örnek puan ile uyarı yalnız rapor okuma alıştırması içindir.
+**Dene** terminalinde iki yöntemi de deneyebilirsiniz. İkinci yöntemde rapor yalnızca ekrana yazılır. Örnek `ops` hesabı `adm` grubunda. Araç dizini yalnızca root tarafından yazılabilir. Gerçek depo indirilmez, betik çalıştırılmaz ve Docker soketine bağlanılmaz. Örnek puan ile uyarı yalnız rapor okuma alıştırması içindir.
 
 Resmi depodan belirli bir sürüm etiketini (`v1.6.1`) çekip salt okunur şekilde çalıştırın:
 

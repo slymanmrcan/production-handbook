@@ -660,6 +660,7 @@ test('WireGuard installation, permissions, active profile and listener stay in s
 test('VPN handshake alone does not authorize removal of the original SSH rule', () => {
   const { machine,run,fails } = vpnSetup();
   const remove = 'sudo ufw delete 1';
+  const tunnel = 'ssh -p 2222 -N -L 3000:127.0.0.1:3000 deployer@10.66.66.1';
   const status = 'sudo ufw status numbered';
   run(startVpn);
   fails(remove);
@@ -667,10 +668,13 @@ test('VPN handshake alone does not authorize removal of the original SSH rule', 
   assert.doesNotMatch(run('sudo wg show'),/handshake/);
   run(udpRule);
   fails(vpnLogin);
+  fails(tunnel);
   const first = run('sudo wg show');
   assert.match(first,/latest handshake/);
   fails(remove);
   run(vpnRule);
+  assert.match(run(tunnel),/127.0.0.1:3000 .*10.66.66.1:2222/);
+  fails(remove);
   assert.match(run(vpnRule),/Skipping/);
   assert.match(run(vpnLogin),/Authenticated/);
   assert.notEqual(run('sudo wg show'),first);
@@ -680,6 +684,7 @@ test('VPN handshake alone does not authorize removal of the original SSH rule', 
   fails(remove);
   run(vpnSudo);
   run('sudo chmod 666 /home/deployer/.ssh/authorized_keys');
+  fails(tunnel);
   fails(remove);
   fails(vpnLogin);
   run('sudo chmod 600 /home/deployer/.ssh/authorized_keys');
@@ -739,6 +744,40 @@ test('Trivy requires a readable repository key, current index and installed pack
   run('sudo rm /etc/apt/sources.list.d/trivy.list');
   fails(install);
   assert.equal(machine.supports('trivy image unmodeled:1.0'),false);
+});
+
+test('Trivy holds only a resolved version and rescans the saved project fixtures', () => {
+  const {run,fails,machine} = session('security/trivy');
+  const pin = guideCommands('security/trivy',trivyGuide,[]).commands.find(cmd => cmd.includes('TRIVY_VERSION'));
+  const fs = 'trivy fs --scanners vuln,secret,misconfig .', config = 'trivy config .';
+  fails(fs);
+  fails(config);
+  fails(pin);
+  run('TRIVY_VERSION=0.0.0+lab');
+  fails(pin);
+  for (const cmd of trivyInstall.slice(0,-1)) run(cmd);
+  run('TRIVY_VERSION=1.2.3');
+  fails(pin);
+  assert.equal(run('apt-mark showhold'),'');
+  run('TRIVY_VERSION=0.0.0+lab');
+  run(pin);
+  assert.equal(run('apt-mark showhold'),'trivy');
+  fails('sudo apt remove trivy');
+  assert.match(run(config),/Dockerfile .*PASS/);
+  assert.match(run(fs),/2.4.1 HIGH[\s\S]*REDACTED/);
+  assert.equal(run('echo $?'),'0');
+  machine.save('/home/ops/Dockerfile','USER root\n','nano Dockerfile');
+  assert.match(run(config),/Non-root USER/);
+  machine.save('/home/ops/settings.example','API_KEY=\n','nano settings.example');
+  run('npm install --package-lock-only --ignore-scripts');
+  assert.match(run(fs),/2.4.3 PASS\nsettings.example .*PASS/);
+  run('cd ~/ci');
+  fails(config);
+  const docker = session('security/docker');
+  assert.match(docker.run('trivy image nginx:1.27-alpine'),/Total: 0/);
+  assert.match(docker.run('trivy image my-app:1.4.2'),/Total: 4/);
+  docker.fails('trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed my-app:1.4.2');
+  assert.equal(docker.run('echo $?'),'1');
 });
 
 test('Trivy archive policy distinguishes a blocked build, a clean rebuild and scanner failure', () => {

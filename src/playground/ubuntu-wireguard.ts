@@ -7,6 +7,7 @@ const dir = '/etc/wireguard', profile = dir + '/wg0.conf', key = dir + '/server.
 const udp = "ufw allow 51820/udp comment 'WireGuard admin VPN'";
 const ssh = "ufw allow in on wg0 to any port 2222 proto tcp comment 'SSH only via WireGuard'";
 const login = 'ssh -p 2222 deployer@10.66.66.1';
+const forward = 'ssh -p 2222 -N -L 3000:127.0.0.1:3000 deployer@10.66.66.1';
 const verify = 'ssh -t -p 2222 deployer@10.66.66.1 sudo -v';
 const socket = 'UNCONN 0      0      0.0.0.0:51820  0.0.0.0:*\nUNCONN 0      0         [::]:51820     [::]:*';
 const address = 'wg0              UNKNOWN        10.66.66.1/24';
@@ -116,12 +117,13 @@ export function wireguardSession(files: Map<string,string>, fs: ReturnType<typeo
     if (cmd === 'ip route get 10.66.66.2') return () => active() ?
       '10.66.66.2 dev wg0 src 10.66.66.1' : fail('RTNETLINK answers: Network is unreachable');
     if (cmd === "ss -ulnp | grep ':51820 '") return () => active() ? socket : noMatch;
-    if (cmd === login || cmd === verify) return () => {
+    if (cmd === login || cmd === verify || cmd === forward) return () => {
       const timeout = fail('ssh: connect to host 10.66.66.1 port 2222: Connection timed out');
       if (!active() || !rules.has(udp)) return timeout;
       transfers++;
-      if (!rules.has(ssh)) return timeout;
+      if (!rules.has(ssh) || !running.has('ssh')) return timeout;
       if (!fs.keyAllowed('deployer')) return fail('deployer@10.66.66.1: Permission denied (publickey).');
+      if (cmd === forward) return '[Sanal istemci] 127.0.0.1:3000 → 10.66.66.1:2222 → 127.0.0.1:3000\nSSH tüneli kapatıldı. Panel erişimi sınanmadı.';
       if (cmd === login) return '[Sanal istemci] Authenticated to 10.66.66.1 using "publickey".\nWelcome to Ubuntu 24.04 LTS';
       if (!available()) return fail('deployer is not in the sudoers file.');
       verified = true;

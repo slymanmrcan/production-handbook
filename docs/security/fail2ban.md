@@ -275,3 +275,5 @@ Eğer `iptables -S` boş dönüyorsa, sunucunuz `nftables` kullanıyor olabilir.
 ```bash
 sudo nft list ruleset | grep -i fail2ban
 ```
+
+**Dene** içinde bu filtre eşleşme bulmaz. Sanal sunucuda `sudo iptables -S | grep f2b` ile `f2b-sshd` zincirini ve geçerli portu kontrol edin.

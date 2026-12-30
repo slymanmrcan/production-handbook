@@ -54,7 +54,8 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
   account('ops', 1000, ['adm', 'sudo', 'releases']);
   account('www-data', 33, [], '/usr/sbin/nologin', '/var/www');
   account('app', 997, [], '/usr/sbin/nologin', '/opt/app');
-  if (guide === 'security/wireguard') account('deployer',uid++,['sudo']);
+  const deployerKey = guide === 'security/wireguard' || guide === 'security/auditd';
+  if (deployerKey) account('deployer',uid++,['sudo']);
   if (guide === 'security/resource-limits') account('deploy',uid++);
   if (guide === 'security/cowrie-analysis' || guide === 'security/tarpit') account('cowrie',uid++,[],'/usr/sbin/nologin','/var/lib/cowrie');
   if (guide === 'how-to/cloud-init') account('deployer', uid++, ['sudo']);
@@ -89,6 +90,14 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
     seed('/usr/share/keyrings',0o755);
     seed('/home/ops/ci',0o700,'ops');
   }
+  if (guide === 'security/ssh') seed('/etc/systemd/system/ssh.socket.d',0o755);
+  if (guide === 'security/auditd') {
+    for (const dir of ['/etc/sudoers.d','/etc/ssh/sshd_config.d','/etc/cron.daily','/etc/cron.hourly',
+      '/etc/cron.weekly','/etc/cron.monthly','/var/spool/cron/crontabs']) seed(dir,0o755);
+    for (const name of ['passwd','group','shadow','gshadow','sudoers','crontab']) seed('/etc/' + name,0o600,'root','');
+    seed('/usr/bin/dockerd',0o755,'root','');
+    seed('/var/run/docker.sock',0o660,'root','','docker');
+  }
   for (const [path, content] of files) seed(path, 0o644, path.startsWith('/home/ops/') ? 'ops' : 'root', content);
   function fixture(path: string, content: string, mode = 0o644, owner = 'root') {
     if (!entries.has(path)) seed(path, mode, owner, content);
@@ -101,7 +110,7 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
   fixture('/var/www/html/index.html', '<h1>Welcome to nginx!</h1>\n');
   fixture('/var/log/myapp.log', 'Jan 12 09:00:11 web-01 app: Started\n');
   fixture('/var/log/auth.log', '', 0o640);
-  for (const name of guide === 'security/wireguard' ? ['root','ops','deployer'] : ['root','ops']) {
+  for (const name of deployerKey ? ['root','ops','deployer'] : ['root','ops']) {
     const dir = users.get(name)!.home + '/.ssh';
     seed(dir, 0o700, name);
     fixture(dir + '/authorized_keys', 'ssh-ed25519 SIMULATED-PUBLIC-KEY ops@web-01\n', 0o600, name);

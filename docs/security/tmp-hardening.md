@@ -117,7 +117,7 @@ sudo mount -a
 findmnt -no OPTIONS /tmp
 ```
 
-Yedeği geri yüklemek etkin bağlantı seçeneklerini kendiliğinden değiştirmez. **Dene** yalnızca güvenli seçeneklerin uygulanmasını modeller. İlk duruma dönmek için **Sıfırla** düğmesini kullanın.
+Yedeği geri yüklemek etkin bağlantı seçeneklerini kendiliğinden değiştirmez. **Dene** içinde geçici `exec` ve ardından `noexec,nosuid,nodev` uygulayın. Her adımda `findmnt -no OPTIONS /tmp` ile etkin seçenekleri okuyun. `cat /etc/fstab` ile kalıcı kaydın değişmediğini doğrulayın.
 
 ## Verification Matrix
 

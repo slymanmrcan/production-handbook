@@ -37,6 +37,24 @@ const packagesTsv = "jq -r '.Results[].Vulnerabilities[]? | [.PkgName, .Installe
 const gate = 'jq -se --arg ref "$ref" -f gate.jq new.json';
 const componentFilter = '.components[] | select(.name == "cart-codec") | select((.purl // "") | startswith("pkg:npm/")) | .version';
 
+function result(text: string, code: number): Output {
+  return { text:text + '\nexit=' + code, exitCode:code, error:code !== 0 };
+}
+
+export function trivyImage(cmd: string, packages: Set<string>, config: () => string | undefined) {
+  const tag = cmd.match(/^trivy image(?: --exit-code ([012]))?(?: --severity (HIGH,CRITICAL|HIGH|CRITICAL))?( --ignore-unfixed)? (my-app:1\.4\.2|alpine:3\.20|nginx:1\.27-alpine)$/);
+  if (!tag) return;
+  return () => {
+    if (!packages.has('trivy')) return { ...fail('trivy: command not found'), exitCode:127 };
+    if (config()?.trim()) return guard('Etiket taraması için trivy.yaml bulunmayan bir dizine geç.');
+    const [,code,severity,ignore,image] = tag;
+    const rows = image === 'my-app:1.4.2' ? findings.filter(f =>
+      (!severity || severity.split(',').includes(f.Severity)) && (!ignore || f.FixedVersion)) : [];
+    return result(['Simülasyon · ' + image + ' · Total: ' + rows.length, ...rows.map(f =>
+      [f.PkgName,f.Severity,f.InstalledVersion,f.FixedVersion || '-'].join('  '))].join('\n'),rows.length ? Number(code ?? 0) : 0);
+  };
+}
+
 export function trivySession(files: Map<string,string>, fs: ReturnType<typeof linuxFiles>, packages: Set<string>) {
   fs.fixture('/home/ops/ci/orders.tar',original,0o600,'ops');
   fs.fixture('/home/ops/ci/orders-fixed.tar',fixed,0o600,'ops');
@@ -44,6 +62,8 @@ export function trivySession(files: Map<string,string>, fs: ReturnType<typeof li
     'image.ref':initialRef, 'fixed.ref':fixedRef, 'gate.jq':gateFilter,
     'scan.yaml':'image:\n  source: [remote]\n  platform: linux/amd64\nscan:\n  scanners: [vuln]\nformat: json\noutput: cart.json',
     'package.json':manifest('2.4.3'), 'package-lock.json':lock('2.4.1'),
+    'Dockerfile':'# Simülasyon · Son aşamadan kesit\nUSER 1001',
+    'settings.example':'API_KEY=<LAB_FINDING>',
   })) fs.fixture('/home/ops/' + name,content + '\n',0o600,'ops');
   let ref = '', strict = false, passed = '';
   let indexed = false;
@@ -87,8 +107,23 @@ export function trivySession(files: Map<string,string>, fs: ReturnType<typeof li
     if (error) return error;
     return result('Simülasyon · ' + input + ' → ' + output + ' · ' + rows.length + ' bulgu',rows.length ? code : 0);
   }
-  function result(text: string, code: number): Output {
-    return { text:text + '\nexit=' + code, exitCode:code, error:code !== 0 };
+  function scanProject(raw: string, includeFiles: boolean) {
+    if (fs.cwd() !== '/home/ops') return guard('Örnek proje için cd ~ çalıştır.');
+    const dockerfile = read(raw,'Dockerfile');
+    if (typeof dockerfile !== 'string') return dockerfile;
+    const user = dockerfile.split('\n').filter(line => !line.startsWith('#')).join('\n').trim();
+    if (!['','USER 1001','USER root','USER 0'].includes(user)) return guard('Yalnız örnek Dockerfile içindeki USER satırı desteklenir.');
+    const rows = ['Simülasyon · Dockerfile · ' + (user === 'USER 1001' ? 'PASS' : 'HIGH · Non-root USER eksik')];
+    if (includeFiles) {
+      const current = read(raw,'package-lock.json'), settings = read(raw,'settings.example');
+      if (typeof current !== 'string') return current;
+      if (typeof settings !== 'string') return settings;
+      if (![lock('2.4.1'),lock('2.4.3')].includes(current) || !['API_KEY=<LAB_FINDING>','API_KEY='].includes(settings))
+        return guard('Yalnız örnek kilit dosyası ve eğitim işaretçisi desteklenir.');
+      rows.push('package-lock.json · cart-codec ' + (current === lock('2.4.1') ? '2.4.1 HIGH → 2.4.3' : '2.4.3 PASS'),
+        'settings.example · ' + (settings === 'API_KEY=' ? 'PASS' : 'secret · REDACTED'));
+    }
+    return result(rows.join('\n'),0);
   }
 
   function registry(raw: string, release: boolean) {
@@ -209,24 +244,18 @@ export function trivySession(files: Map<string,string>, fs: ReturnType<typeof li
         cmd === 'jq -er -f component.jq sbom.cdx.json') return () => query(raw,cmd,'sbom.cdx.json');
     const input = cmd.match(/^trivy image --config trivy.yaml --input (orders(?:-fixed)?\.tar) --format json --output (report|gate)\.json$/);
     const inventory = cmd === 'trivy image --format cyclonedx --output sbom.cdx.json my-app:1.4.2';
-    const tag = cmd.match(/^trivy image(?: --exit-code ([012]))?(?: --severity (HIGH,CRITICAL|HIGH|CRITICAL))?( --ignore-unfixed)? (my-app:1\.4\.2|alpine:3\.20)$/);
-    if (!input && !inventory && !tag && cmd !== 'trivy --version') return;
+    const project = cmd === 'trivy config .' || cmd === 'trivy fs --scanners vuln,secret,misconfig .';
+    if (!input && !inventory && !project && cmd !== 'trivy --version') return;
     return () => {
       if (!packages.has('trivy')) return { ...fail('trivy: command not found'), exitCode:127 };
       if (cmd === 'trivy --version') return 'Version: ' + trivyVersion + '\nSimülasyon · Örnek veri';
       if (input) return archive(raw,input[1],input[2] + '.json');
       if (files.get(fs.cwd() + '/trivy.yaml')?.trim())
-        return guard('Bu örnekte etiket ve SBOM komutlarını trivy.yaml bulunmayan bir dizinde çalıştır.');
-      if (inventory) {
-        const components = findings.map(f => ({ type:'library', name:f.PkgName, version:f.InstalledVersion,
-          purl:'pkg:npm/' + f.PkgName + '@' + f.InstalledVersion }));
-        return write(raw,'sbom.cdx.json',{bomFormat:'CycloneDX',specVersion:'1.6',version:1,components}) ?? '';
-      }
-      const [,code,severity,ignore,image] = tag!;
-      const rows = image === 'alpine:3.20' ? [] : findings.filter(f =>
-        (!severity || severity.split(',').includes(f.Severity)) && (!ignore || f.FixedVersion));
-      return result(['Simülasyon · ' + image + ' · Total: ' + rows.length, ...rows.map(f =>
-        [f.PkgName,f.Severity,f.InstalledVersion,f.FixedVersion || '-'].join('  '))].join('\n'),rows.length ? Number(code ?? 0) : 0);
+        return guard('Bu örnekte tarama ve SBOM komutlarını trivy.yaml bulunmayan bir dizinde çalıştır.');
+      if (project) return scanProject(raw,cmd.startsWith('trivy fs'));
+      const components = findings.map(f => ({ type:'library', name:f.PkgName, version:f.InstalledVersion,
+        purl:'pkg:npm/' + f.PkgName + '@' + f.InstalledVersion }));
+      return write(raw,'sbom.cdx.json',{bomFormat:'CycloneDX',specVersion:'1.6',version:1,components}) ?? '';
     };
   }
   function abort() {

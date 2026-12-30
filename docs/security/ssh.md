@@ -54,13 +54,14 @@ sudo nano /etc/ssh/sshd_config
 
 > [!TIP] > **Port Seçimi:** 2222 çok bilinen bir alternatiftir. Daha az taranan bir port seçmek isteyebilirsiniz (örn: 41922, 52022). Ancak 1024 üstü olmalı.
 
-> [!WARNING] > **RHEL/CentOS/Rocky Linux Kullanıcıları:**
-> SELinux, varsayılan olarak SSH'ın port değiştirmesini engeller. Şu komutu çalıştırmalısınız:
->
-> ```bash
-> sudo semanage port -a -t ssh_port_t -p tcp 2222
-> # semanage yoksa: sudo dnf install policycoreutils-python-utils
-> ```
+:::caution[RHEL, CentOS ve Rocky Linux]
+SELinux kullanan sistemlerde yeni SSH portu için izin gerekebilir. **Dene** içindeki Ubuntu sunucusunda `semanage` kurulu değildir. Bu adımı atlayın.
+
+```bash
+sudo semanage port -a -t ssh_port_t -p tcp 2222
+# semanage yoksa: sudo dnf install policycoreutils-python-utils
+```
+:::
 
 Şunları düzenleyin (satırın başında `#` varsa kaldırın):
 
@@ -82,6 +83,8 @@ systemctl is-active ssh.service
 ```
 
 **Dene** ile açılan örnek sunucu klasik servis modunda. İlk sorgu `inactive` döner ve sıfırdan farklı çıkış koduyla biter. İkinci sorgu `active` ise Adım 4'e geçin. Gerçek sunucuda iki birim de etkin değilse bağlantıyı kapatmadan önce servis durumunu araştırın.
+
+`systemctl edit ssh.socket` ile deneme yaparsanız kaydı `systemctl cat ssh.socket` ile inceleyebilirsiniz. Etkin olmayan soketin dosyasını düzenlemek SSH portunu değiştirmez.
 
 **Eğer Socket Aktifse:**
 

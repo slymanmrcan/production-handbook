@@ -1,4 +1,4 @@
-import { runnableLines } from './inline-lines';
+import { isConfigHeader, runnableLines } from './inline-lines';
 import type { ubuntu } from './ubuntu';
 
 export function setupInline(template: HTMLTemplateElement) {
@@ -24,14 +24,18 @@ export function setupInline(template: HTMLTemplateElement) {
     const log = find('[role="log"]');
     const screen = find('.screen');
     const form = find<HTMLFormElement>('form');
-    const input = find<HTMLInputElement>('input');
+    const input = find<HTMLInputElement | HTMLTextAreaElement>('form :is(input, textarea)');
     const prefix = find('.prefix');
     const edit = find('.edit');
-    const area = find<HTMLTextAreaElement>('textarea');
+    const area = find<HTMLTextAreaElement>('.edit textarea');
     let machine: ReturnType<typeof ubuntu> | undefined;
     let path = '', editorCommand = '';
     let cursor = history.length;
     let draft = '';
+
+    function resizePrompt() {
+      if (input instanceof HTMLTextAreaElement) input.rows = Math.min(8,input.value.split('\n').length);
+    }
 
     function focus() {
       const field = path ? area : input;
@@ -61,6 +65,7 @@ export function setupInline(template: HTMLTemplateElement) {
       if (history.length > 100) history.shift();
       cursor = history.length;
       input.value = draft = '';
+      resizePrompt();
       while (log.childElementCount >= 100) log.firstElementChild!.remove();
       const line = document.createElement('div');
       line.className = 'command';
@@ -112,22 +117,37 @@ export function setupInline(template: HTMLTemplateElement) {
       }
     });
     form.addEventListener('submit', submit);
-    input.addEventListener('paste', event => {
+    input.addEventListener('input', resizePrompt);
+    form.addEventListener('paste', event => {
       const text = event.clipboardData?.getData('text/plain').trim();
-      if (!text || input.value || !/(?:&&|\\)[ \t]*\r?\n/.test(text)) return;
+      if (!text || input.value || !text.includes('\n')) return;
+      if (!isConfigHeader(text.split(/\r?\n/,1)[0]) && !/(?:&&|\\)[ \t]*\r?\n/.test(text)) return;
       // Preserve a single documented continuation. Never submit pasted text or run a batch.
       const { lines, actions } = runnableLines(text.split('\n'),available);
       if (lines.length !== 1 || actions.length !== 1 || actions[0].text.length > input.maxLength) return;
       event.preventDefault();
       input.value = actions[0].text;
+      resizePrompt();
     });
     input.addEventListener('focus', () => { cursor = history.length; });
-    input.addEventListener('keydown', event => {
-      if (event.isComposing || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    form.addEventListener('keydown', event => {
+      if (event.target !== input || event.isComposing) return;
+      if (input instanceof HTMLTextAreaElement) {
+        const lines = input.value.split('\n');
+        if (event.key === 'Enter') {
+          if (isConfigHeader(lines[0]) && lines.at(-1) !== 'EOF') return;
+          event.preventDefault();
+          form.requestSubmit();
+          return;
+        }
+        if (lines.length > 1 && !event.ctrlKey && !event.metaKey) return;
+      }
+      if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return;
       event.preventDefault();
       if (cursor === history.length) draft = input.value;
       cursor = Math.min(history.length, Math.max(0, cursor + (event.key === 'ArrowUp' ? -1 : 1)));
       input.value = history[cursor] ?? draft;
+      resizePrompt();
       input.setSelectionRange(input.value.length, input.value.length);
     });
     // Focus during the tap so touch keyboards can open while the simulator loads.
@@ -149,7 +169,7 @@ export function setupInline(template: HTMLTemplateElement) {
   function showEditor() {
     editing!.hidden = false;
     editing!.scrollIntoView({ block: 'nearest' });
-    editing!.querySelector('textarea')!.focus({ preventScroll: true });
+    editing!.querySelector<HTMLTextAreaElement>('.edit textarea')!.focus({ preventScroll: true });
   }
 
   const frames = document.querySelectorAll<HTMLElement>('.sl-markdown-content .expressive-code figure.is-terminal');

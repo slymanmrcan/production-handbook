@@ -84,6 +84,8 @@ Bu yöntemde şifreler konteynerin içine `/run/secrets/db_password` dosyası ol
 
 ### OpenSSL ile (Önerilen)
 
+**Dene** yalnızca örnek sayısını ve çıktı uzunluğunu gösterir. Gerçek parola üretmez.
+
 ```bash
 # 32 rastgele baytı Base64 olarak kodla
 openssl rand -base64 32
@@ -121,6 +123,8 @@ Projede yalnız değilseniz veya farklı sunucular (Test, Prod) yönetiyorsanız
 
 Gerçek şifrelerin olmadığı bir şablon dosyası oluşturun ve Git'e gönderin. Yeni gelen geliştirici neye ihtiyacı olduğunu anlasın.
 
+**Dene** içinde `cat .env.example` ile hazır şablonu okuyabilirsiniz. Aşağıdaki satırları terminale tek tek girerseniz yalnızca oturum değişkenleri atanır. `echo $DB_USER` ile `app` değerini doğrulayın.
+
 ```bash
 # .env.example (Git'e eklenir - İÇİ BOŞ OLSUN!)
 DB_HOST=localhost
@@ -157,7 +161,11 @@ Sadece dosyayı silip yeni commit atmak **YETMEZ!** Git geçmişinde o şifre so
 
 **Adım 2: Git Geçmişini Temizleyin (Opsiyonel ama önerilir)**
 
-Eğer history temizlemek zorundaysanız `BFG Repo-Cleaner` kullanın:
+:::caution[Geçmişi yeniden yazma]
+Aşağıdaki sırayı **Dene** içinde sanal kopyada deneyin. `git log --oneline -- .env` çıktısını BFG öncesi ve sonrasında karşılaştırın. Çalışma dizinindeki `.env` korunur. Sanal gönderim hiçbir uzak depoya bağlanmaz.
+
+Gerçek depoda önce sızan değeri iptal edin. Geçmişi yeniden yazmak diğer kişilerin çalışmalarını etkileyebilir. Yedek, ekip onayı ve güncel dal kontrolü olmadan zorla gönderim yapmayın.
+:::
 
 ```bash
 # .env dosyasını tarihten sil
@@ -218,6 +226,8 @@ Kritik şifreleri sonsuza kadar kullanmayın. Belirli aralıklarla değiştirin:
 ### 🔍 Process Environment Riski (İleri Seviye)
 
 Aynı kullanıcı adıyla çalışan işlemler, birbirlerinin çevre değişkenlerini (env) okuyabilir.
+
+**Dene** içinde `<PID>` sanal `app` sürecinin numarası olan `3342` ile değiştirilir. `ops` hesabı bu dosyayı okuyamaz. Örnekte gerçek ortam verisi bulunmaz.
 
 ```bash
 # Bir process'in env değerlerini okuma:

@@ -86,6 +86,8 @@ sudo aa-complain /etc/apparmor.d/usr.sbin.nginx
 sudo aa-logprof
 ```
 
+**Dene** içinde örnek Nginx profili hazırdır. Mod değişikliklerini `sudo aa-status` ile izleyin ve deneme sonunda profili tekrar `enforce` moduna alın. `sudo aa-logprof` yalnızca aşağıdaki portal olayına ait öneriyi gösterir. Kuralı otomatik olarak kaydetmez.
+
 :::caution[Profilden Kaçınmayın (`aa-disable`)]
 Bir servis AppArmor yüzünden hata verdiğinde ilk refleks olarak `aa-disable` ile profili tamamen kapatmayın. Önce `journalctl -k | grep -i apparmor` (veya `/var/log/audit/audit.log`) üzerinden `DENIED` satırını okuyun, gerekirse geçici olarak `aa-complain` + `aa-logprof` ile yalnızca eksik izni dar kapsamda ekleyin ve tekrar `aa-enforce` moduna dönün.
 :::

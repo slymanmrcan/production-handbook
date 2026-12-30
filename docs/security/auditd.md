@@ -53,12 +53,12 @@ sudo ausearch -k ssh_config -i
 sudo aureport -k --summary
 ```
 
-Örnek, `-p wa` kurallarını ve açık oturumdaki `nano` kayıtlarını, tek dosyalık mutlak yolla yapılan `touch` ve sayısal `chmod` işlemlerini izler. Son 100 olayı bellekte tutar. Aşağıdaki kapsamlı politika gerçek sunucu için bir şablondur.
+Simülasyon son 100 olayı bellekte tutar. `nano` kayıtlarını, tek bir mutlak yola uygulanan `touch` ve sayısal `chmod` işlemlerini izler. Aşağıdaki şablondaki `x` kuralları listelenir. Sanal terminal süreç başlatma olayı üretmez.
 :::
 
 ### 1. Denetim Kuralları (`/etc/audit/rules.d/hardening.rules`)
 
-Kuralları doğrudan `/etc/audit/audit.rules` içine değil, `/etc/audit/rules.d/` altına yazın (`augenrules` bu dizini derler). Aşağıdaki dosya idempotent olarak `tee` ile yazılır:
+`augenrules`, `/etc/audit/rules.d/` altındaki dosyaları derler. **Dene** içinde aşağıdaki bloğu `EOF` dahil kopyalayıp boş komut alanına yapıştırın. **Enter** dosyayı kaydeder. Etkin kurallar `sudo augenrules --load` adımında değişir.
 
 ```bash
 cat <<'EOF' | sudo tee /etc/audit/rules.d/hardening.rules > /dev/null
@@ -98,17 +98,16 @@ cat <<'EOF' | sudo tee /etc/audit/rules.d/hardening.rules > /dev/null
 -w /etc/cron.monthly/ -p wa -k cron
 -w /var/spool/cron/crontabs/ -p wa -k cron
 EOF
-
-sudo chmod 640 /etc/audit/rules.d/hardening.rules
 ```
 
 :::note[İzin Bayrakları (`-p`)]
 `-p wa` yazma (`write`) ve öznitelik/izin (`attribute`) değişikliklerini izler. `/var/run/docker.sock` için `rwxa` kullanmak çok yoğun Docker trafiğinde log hacmini artırabilir; gürültü yüksekse `-p wa` olarak daraltabilirsiniz.
 :::
 
-Kuralları derleyip çekirdeğe yükleyin:
+Dosya izinlerini ayarlayın, kuralları derleyip çekirdeğe yükleyin:
 
 ```bash
+sudo chmod 640 /etc/audit/rules.d/hardening.rules
 sudo augenrules --check
 sudo augenrules --load
 ```

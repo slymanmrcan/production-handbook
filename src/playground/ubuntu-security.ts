@@ -8,14 +8,18 @@ export function appArmorSession(files: Map<string,string>, fs: Files, packages: 
   const profile = '/etc/apparmor.d/opt.portal.bin.portal';
   const local = '/etc/apparmor.d/local/opt.portal.bin.portal';
   const source = '/opt/portal/bin/portal {\n  #include <local/opt.portal.bin.portal>\n}\n';
+  const nginx = '/etc/apparmor.d/usr.sbin.nginx';
+  const sample = '# Simülasyon · /usr/sbin/nginx\n';
   fs.fixture(profile, source);
+  fs.fixture(nginx, sample);
   const denial = 'Jan 12 09:12:00 web-01 kernel: audit: apparmor="DENIED" operation="open" profile="/opt/portal/bin/portal" name="/srv/theme/main.css" requested_mask="r" denied_mask="r"';
-  let checked: string | undefined, allowed = false;
+  let checked: string | undefined, allowed = false, complain = false;
   function status() {
     const profiles = ['/opt/portal/bin/portal', 'docker-default'];
-    return ['apparmor module is loaded.', profiles.length + ' profiles are loaded.',
+    if (!complain) profiles.push('/usr/sbin/nginx');
+    return ['apparmor module is loaded.', '3 profiles are loaded.',
       profiles.length + ' profiles are in enforce mode.', ...profiles.map(p => '   ' + p),
-      '0 profiles are in complain mode.'].join('\n');
+      complain ? '1 profiles are in complain mode.\n   /usr/sbin/nginx' : '0 profiles are in complain mode.'].join('\n');
   }
 
   return function action(raw: string, cmd: string): Action | undefined {
@@ -31,6 +35,16 @@ export function appArmorSession(files: Map<string,string>, fs: Files, packages: 
     if (cmd === 'journalctl -k --since "1 hour ago" | grep -i \'apparmor="DENIED"\'' ||
         cmd === "journalctl -k -g 'main.css' -n 1 --no-pager") return () =>
       fs.actor(raw) === 'root' || fs.member(fs.actor(raw),'adm') ? denial : fail('Permission denied');
+    if (cmd === 'aa-enforce ' + nginx || cmd === 'aa-complain ' + nginx || cmd === 'aa-logprof') return () => {
+      if (!packages.has('apparmor-utils')) return fail(cmd.split(' ')[0] + ': command not found');
+      if (fs.actor(raw) !== 'root') return fail('Permission denied');
+      if (!packages.has('apparmor') || !running.has('apparmor')) return guard('Önce AppArmor servisini kontrol et.');
+      if (cmd === 'aa-logprof') return allowed ? 'Simülasyon · Yeni öneri yok.' :
+        'Simülasyon · /opt/portal/bin/portal için öneri: /srv/theme/main.css r,\nProfil değiştirilmedi. Yerel kuralı incele ve doğrula.';
+      if (files.get(nginx) !== sample) return guard('Örnek Nginx profili eksik veya değiştirilmiş.');
+      complain = cmd.startsWith('aa-complain');
+      return 'Setting /usr/sbin/nginx to ' + (complain ? 'complain' : 'enforce') + ' mode.';
+    };
     const parser = cmd === 'apparmor_parser -Q ' + profile || cmd === 'apparmor_parser -r ' + profile;
     if (!parser && !['aa-status','aa-status | head -n 15',"aa-status | grep -w 'docker-default'",'aa-status | grep portal'].includes(cmd)) return;
     return () => {
@@ -65,6 +79,7 @@ export function auditSession(files: Map<string,string>, fs: Files, packages: Set
   function changed(path: string, actor: string, tool: string) {
     if (!running.has('auditd')) return;
     for (const watch of watches) {
+      if (watch.rule.includes(' -p x ')) continue;
       if (path !== watch.path && !(watch.path.endsWith('/') && path.startsWith(watch.path))) continue;
       const id = next++;
       const stamp = 'msg=audit(01/12/2026 09:14:08.000:' + id + ')';
@@ -78,13 +93,15 @@ export function auditSession(files: Map<string,string>, fs: Files, packages: Set
   function load(check: boolean) {
     const paths = [...files.keys()].filter(p => /^\/etc\/audit\/rules\.d\/[^/]+\.rules$/.test(p)).sort();
     const lines = paths.flatMap(p => files.get(p)!.split('\n')).map(l => l.trim()).filter(l => l && !l.startsWith('#'));
-    const body = lines.join('\n');
+    const controls = ['-D','-b 8192','-f 1'];
+    const rules = lines.filter(line => !controls.includes(line));
+    const body = [...controls.filter(line => lines.includes(line)),...rules].join('\n');
     const same = body === (files.get(rulesFile) ?? '');
     if (check) return same ? '/sbin/augenrules: No change' : fail('/sbin/augenrules: Rules have changed and should be updated');
     const nextRules: Watch[] = [];
-    for (const rule of lines) {
-      const match = rule.match(/^-w (\/[\w./-]+) -p wa -k ([\w-]{1,31})$/);
-      if (!match) return guard('Bu örnek yalnızca -w YOL -p wa -k ANAHTAR biçimini destekliyor.');
+    for (const rule of new Set(rules)) {
+      const match = rule.match(/^-w (\/[\w./-]+) -p (?:wa|rwxa|x) -k ([\w-]{1,31})$/);
+      if (!match) return guard('Bu örnekte -w YOL -p İZİN -k ANAHTAR biçimini ve wa, rwxa veya x izinlerini kullan.');
       if (!fs.entries.has(match[1].replace(/\/$/, ''))) return fail('Error sending add rule data request (No such file or directory): ' + match[1]);
       nextRules.push({ path: match[1], key: match[2], rule });
     }
@@ -144,7 +161,8 @@ export function twoFactorSession(files: Map<string,string>, fs: Files, packages:
   const base = 'Include /etc/ssh/sshd_config.d/*.conf\nPort 22\nPermitRootLogin no\nPasswordAuthentication no\nUsePAM yes\nKbdInteractiveAuthentication no\nAuthenticationMethods publickey\n';
   files.set(main, base);
   fs.fixture(pam, initial);
-  fs.fixture(token, '# Simülasyon kaydı. Gizli veri içermez.\n', 0o600, 'ops');
+  const marker = '# Simülasyon kaydı. Gizli veri içermez.\n';
+  fs.fixture(token, marker, 0o600, 'ops');
   let tested = '', active = 'publickey';
   const paths = () => [...files.keys()].filter(p => p.startsWith(dir) && p.endsWith('.conf')).sort();
   const snapshot = () => JSON.stringify([files.get(main), files.get(pam), paths().map(p => [p,files.get(p)])]);
@@ -167,6 +185,15 @@ export function twoFactorSession(files: Map<string,string>, fs: Files, packages:
   }
 
   function action(raw: string, cmd: string): Action | undefined {
+    if (cmd === 'google-authenticator') return () => {
+      if (!packages.has('libpam-google-authenticator')) return fail('google-authenticator: command not found');
+      if (fs.actor(raw) !== 'ops') return guard('Kaydı ops olarak sudo kullanmadan oluştur.');
+      const entry = fs.entries.get(token);
+      if (entry && (entry.owner !== 'ops' || entry.mode !== 0o600 || files.get(token) !== marker))
+        return guard('Değiştirilmiş kayıt üzerine yazılmadı. Dosya sahibini ve 600 iznini kontrol et.');
+      fs.fixture(token,marker,0o600,'ops');
+      return 'Simülasyon · ops için TOTP kaydı hazır. Gerçek anahtar veya doğrulama kodu üretilmedi.';
+    };
     if (cmd === 'grep pam_google_authenticator.so /etc/pam.d/sshd') return () =>
       files.get(pam)?.split('\n').filter(l => l.includes('pam_google_authenticator.so')).join('\n') || noMatch;
     if (cmd === 'ssh -o BatchMode=yes ops@web-01 whoami' || cmd === 'ssh ops@web-01 whoami') return () => {
@@ -197,7 +224,7 @@ export function twoFactorSession(files: Map<string,string>, fs: Files, packages:
       const entry = fs.entries.get(token);
       if (!packages.has('libpam-google-authenticator') || files.get(pam)?.trim() !== initial.replace('@include common-auth', auth).trim())
         return guard('PAM paketini ve SSH için zorunlu ikinci faktör satırını kontrol et. Hesap ve oturum ayarlarını koru.');
-      if (!entry || entry.owner !== 'ops' || entry.mode !== 0o600 || !files.get(token))
+      if (!entry || entry.owner !== 'ops' || entry.mode !== 0o600 || files.get(token) !== marker)
         return guard('Sanal kayıt dosyasının sahibi ops ve izni 600 olmalı.');
     } else if (files.get(pam)?.trim() !== initial.trim() || data.keyboard !== 'no') {
       return guard('İkinci faktör ayarları eksik. Geri dönüş için iki dosyayı birlikte eski haline getir.');

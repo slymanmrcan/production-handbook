@@ -5,6 +5,10 @@ import { guideCommands } from '../playground/ubuntu';
 
 const { id, body } = Astro.locals.starlightRoute.entry;
 const { commands, examples, auditScript } = guideCommands(id, body ?? '', scenarios);
+const prompt = {
+  'aria-label': 'Komut yaz', placeholder: 'Komut yaz · Liste için help',
+  spellcheck: false, autocapitalize: 'off', autocorrect: 'off', enterkeyhint: 'send',
+} as const;
 ---
 
 <template id="inline-terminal" data-guide={id} data-commands={JSON.stringify(commands)} data-examples={JSON.stringify(examples)} data-audit-script={auditScript}>
@@ -18,8 +22,9 @@ const { commands, examples, auditScript } = guideCommands(id, body ?? '', scenar
       <div role="log" aria-label="Komut çıktıları"></div>
       <form autocomplete="off">
         <span class="prefix" aria-hidden="true"></span>
-        <input type="text" aria-label="Komut yaz" placeholder="Komut yaz · Liste için help" maxlength="512"
-          spellcheck="false" autocapitalize="off" autocorrect="off" enterkeyhint="send" />
+        {commands.some(line => line.includes('\n'))
+          ? <textarea {...prompt} rows="1" maxlength="4096"></textarea>
+          : <input {...prompt} type="text" maxlength="512" />}
         <button type="submit" title="Gönder (Enter)" aria-label="Komutu gönder">↵</button>
       </form>
     </div>
@@ -113,8 +118,10 @@ const { commands, examples, auditScript } = guideCommands(id, body ?? '', scenar
     min-width: 0;
     caret-color: #7fe2b9;
   }
-  .console form input { scroll-margin-block: 1rem 4rem; }
-  .console form input::placeholder { color: #92a4bf; }
+  .console form :is(input, textarea) { scroll-margin-block: 1rem 4rem; }
+  .console form :is(input, textarea)::placeholder { color: #92a4bf; }
+  .console form textarea { resize: vertical; max-height: 12rem; }
+  .console :global(.command) { white-space: pre-wrap; }
   .console form:focus-within button { box-shadow: inset 0 0 0 1px #6887b6; }
   .console .filename { padding: 0.5rem 1rem; overflow-wrap: anywhere; }
   .console textarea { width: 100%; padding: 0.5rem 1rem; height: 13rem; box-sizing: border-box; }

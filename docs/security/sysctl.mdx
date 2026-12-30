@@ -98,7 +98,9 @@ sysctl kernel.dmesg_restrict net.ipv4.conf.all.forwarding
 
 ## 4. Kalıcı Uygulama (Scenario Seçimi) 🚀
 
-Testler başarılıysa sunucunun rolüne uygun profili seçin. Tarayıcıda B profilini denemek için aşağıdaki dosyayı açın. Profilde yalnızca ayar ve yorum satırlarını kopyalayın. `sudo tee` ve `EOF` satırlarını editöre eklemeyin.
+Testler başarılıysa sunucunun rolüne uygun profili seçin. **Dene** içinde B profilinin tamamını `sudo tee` ve `EOF` dahil boş komut alanına yapıştırıp **Enter** tuşuna basın. `sudo sysctl --system` ile yükledikten sonra IPv4 yönlendirmesi `1` kalmalı. Sanal sunucuda Docker kurulu olduğu için A profilindeki yönlendirmeyi kapatma adımı hata verir.
+
+Dosyayı `nano` ile düzenlemeyi seçerseniz yalnızca ayar ve yorum satırlarını kopyalayın.
 
 ```bash
 sudo nano /etc/sysctl.d/99-hardening.conf

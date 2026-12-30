@@ -429,6 +429,8 @@ FROM node:18-alpine   # ~100MB, sadece gerekli paketler
 
 Image'ı production'a almadan önce mutlaka tarayın. Kurulum (resmi APT deposu), CI entegrasyonu ve periyodik tarama için: [Trivy rehberi](trivy.md).
 
+**Dene** içinde Trivy hazırdır. Bulgular eğitim verisidir. Son taramadan hemen sonra `echo $?` ile iki örnek bulgunun CI adımını `1` koduyla durdurduğunu doğrulayın.
+
 ```bash
 # Image tara
 trivy image nginx:1.27-alpine
@@ -518,6 +520,10 @@ sudo apt-get update
 sudo apt-get install -y uidmap dbus-user-session slirp4netns docker-ce-rootless-extras
 ```
 
+:::tip[Tarayıcıda rootless Docker]
+Yalnızca **Dene** içinde `sudo systemctl stop docker` yazarak sistem servisini durdurun. Örnek `ops` hesabının alt UID ve GID aralıkları hazırdır. Gerçek sunucuda [rootless kurulum önkoşullarını](https://docs.docker.com/engine/security/rootless/) ve çalışan servislerin geçiş planını inceleyin.
+:::
+
 Ardından rootless kurulumu **normal (non-root) kullanıcıyla** çalıştırın ve oturum kapansa bile servisin ayakta kalması için `linger` açın:
 
 ```bash
@@ -532,6 +538,8 @@ sudo loginctl enable-linger "$USER"
 ```bash
 export DOCKER_HOST="unix:///run/user/$(id -u)/docker.sock"
 ```
+
+**Dene** içinde `echo $DOCKER_HOST` ile `unix:///run/user/1000/docker.sock` yolunu, `loginctl show-user "$USER" -p Linger` ile `Linger=yes` değerini doğrulayın. `docker ps -a` ilk başta boş olmalı. Kullanıcı servisi kendi depolama alanını kullanır. `docker compose up -d worker` ile örnek servisi oluşturup aşağıdaki güvenlik seçeneklerinde `name=rootless` arayın.
 
 :::note[Rootless Kısıtları]
 Rootless modda `<1024` portları (`80/443`) doğrudan bağlanamaz; edge proxy için `net.ipv4.ip_unprivileged_port_start=80` sysctl ayarı veya `CAP_NET_BIND_SERVICE` gerekir. Ayrıca cgroup v2 (`systemd`) aktif olmalıdır.

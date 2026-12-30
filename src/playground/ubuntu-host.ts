@@ -18,9 +18,13 @@ export function tempMount(files: Map<string,string>, fs: Files, packages: Set<st
       cmd.includes('OPTIONS') ? active : 'TARGET SOURCE FSTYPE OPTIONS\n/tmp   tmpfs  tmpfs  ' + active;
     if (cmd === "mount | rg ' /tmp | /var/tmp '") return () => packages.has('ripgrep') ?
       'tmpfs on /tmp type tmpfs (' + active + ')\n/dev/vdb1 on /var/tmp type ext4 (rw,nosuid,nodev,noexec,relatime)' : fail('rg: command not found');
-    if (!['findmnt --verify','mount -a','mount -o remount /tmp','mount -o remount,noexec,nosuid,nodev /tmp'].includes(cmd)) return;
+    if (!['findmnt --verify','mount -a','mount -o remount /tmp','mount -o remount,exec /tmp','mount -o remount,noexec,nosuid,nodev /tmp'].includes(cmd)) return;
     return () => {
       if (fs.actor(raw) !== 'root') return fail('Permission denied');
+      if (cmd === 'mount -o remount,exec /tmp') {
+        active = original;
+        return 'Simülasyon · /tmp için noexec kaldırıldı. İşlemden sonra noexec,nosuid,nodev seçeneklerini geri yükle.';
+      }
       if (cmd.includes('remount,noexec')) { active = target; return ''; }
       const content = files.get(path) ?? '';
       const entry = lines(content).join('\n');
