@@ -1,9 +1,8 @@
 import { createLab, type labs } from './lab';
 import { updateTables } from './terminal';
 
-export function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
+export function setupLab(panel: HTMLElement) {
   const find = <T extends HTMLElement = HTMLElement>(selector: string) => panel.querySelector<T>(selector)!;
-  const heading = dialog.querySelector('h2')!;
   const start = () => createLab(panel.dataset.guide as keyof typeof labs);
   const screen = find('#lab-screen');
   const prompt = find('#lab-prompt');
@@ -18,7 +17,6 @@ export function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
   const hint = find('#lab-hint');
   const history: string[] = [];
   let lab = start();
-  const originalTitle = heading.textContent;
   let cursor = 0;
   let draft = '';
   let path = '';
@@ -26,7 +24,7 @@ export function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
   let saved = '';
 
   function focus() {
-    if (!dialog.open || panel.hidden) return;
+    if (panel.hidden) return;
     const field = path ? area : input;
     field.focus({ preventScroll: true });
     if (!path) screen.scrollTop = screen.scrollHeight;
@@ -234,18 +232,9 @@ export function setupLab(dialog: HTMLDialogElement, panel: HTMLElement) {
     showHint(help);
     if (!hint.hidden) hint.focus({ preventScroll: true });
   });
-  dialog.addEventListener('close', () => {
-    panel.hidden = true;
-    heading.textContent = originalTitle;
-  });
 
   find('#lab-title').textContent = lab.title;
   find('#lab-intro').textContent = lab.intro;
   reset();
-  return () => {
-    panel.hidden = false;
-    heading.textContent = 'Kendini dene';
-    dialog.showModal();
-    focus();
-  };
+  return focus;
 }

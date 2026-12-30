@@ -16,12 +16,14 @@ export function updateTables(screen: HTMLElement) {
   }
 }
 
-export function setupPlayground(dialog: HTMLDialogElement) {
-  const find = <T extends HTMLElement = HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!;
-  const open = document.querySelector<HTMLButtonElement>('.practice[aria-controls="playground"]')!;
+export function setupPlayground(panel: HTMLElement) {
+  const find = <T extends HTMLElement = HTMLElement>(selector: string) => panel.querySelector<T>(selector)!;
+  const open = document.querySelector<HTMLButtonElement>('.practice[aria-controls]')!;
   const launcher = open.parentElement!;
   const resume = launcher.querySelector<HTMLButtonElement>('#resume');
-  const expand = find('#expand');
+  const expand = find<HTMLButtonElement>('#expand');
+  const lab = panel.querySelector<HTMLElement>('#lab');
+  const labButton = panel.querySelector<HTMLButtonElement>('#start-lab');
   const lesson = find('.lesson');
   const actions = find('.actions');
   const catalog = find('#catalog');
@@ -30,10 +32,10 @@ export function setupPlayground(dialog: HTMLDialogElement) {
   const category = find<HTMLSelectElement>('#category-filter');
   const level = find<HTMLSelectElement>('#level-filter');
   const statusFilter = find<HTMLSelectElement>('#status-filter');
-  const related = dialog.querySelector<HTMLInputElement>('#related');
+  const related = panel.querySelector<HTMLInputElement>('#related');
   const interactive = find<HTMLInputElement>('#interactive');
-  const scenarios: CatalogItem[] = JSON.parse(dialog.dataset.catalog!);
-  const guideIds: string[] = JSON.parse(dialog.dataset.related!);
+  const scenarios: CatalogItem[] = JSON.parse(panel.dataset.catalog!);
+  const guideIds: string[] = JSON.parse(panel.dataset.related!);
   const guideItems = scenarios.filter((item) => guideIds.includes(item.id));
   const loadStatus = find('#load-status');
   const segments = find('#segments');
@@ -249,7 +251,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     const { index } = progress;
     const finished = index === totalSteps;
     const stage = finished && scenario.quiz ? '#test-stage' : index === 0 ? '#try-stage' : '#solve-stage';
-    dialog.querySelector('.stages [aria-current]')?.removeAttribute('aria-current');
+    panel.querySelector('.stages [aria-current]')?.removeAttribute('aria-current');
     find(stage).setAttribute('aria-current', 'step');
     find('#test-stage').hidden = !scenario.quiz;
     find('#counter').textContent = `Adım ${Math.min(index + 1, totalSteps)} / ${totalSteps}`;
@@ -482,7 +484,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     if (!summary.hidden) {
       const item = following();
       if (item) load(item);
-      else dialog.close();
+      else closePanel();
       return;
     }
     progress.index++;
@@ -495,6 +497,11 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     return sequence[sequence.findIndex(({ id }) => id === scenario.id) + 1];
   }
 
+  function focusPanel() {
+    panel.focus({ preventScroll: true });
+    if (panel.getBoundingClientRect().top < 0) panel.scrollIntoView({ block: 'start' });
+  }
+
   function showLesson() {
     catalog.hidden = true;
     lesson.hidden = actions.hidden = false;
@@ -503,7 +510,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     if (!summary.hidden) find('#summary h4').focus();
     else if (!next.disabled) next.focus();
     else if (matchMedia('(pointer: fine)').matches) focusInput();
-    else find('#playground-title').focus();
+    else focusPanel();
   }
 
   let request = 0;
@@ -565,7 +572,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     filter();
     catalog.scrollTop = 0;
     if (matchMedia('(pointer: fine)').matches) search.focus();
-    else find('#playground-title').focus();
+    else focusPanel();
   }
   find('#browse').addEventListener('click', browse);
   find('#back').addEventListener('click', showLesson);
@@ -586,24 +593,73 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     start(sequence.find(({ id }) => id === scenario.id)!, true);
     focusInput();
   });
+
+  let trigger: HTMLButtonElement | undefined;
+  let focusLab: (() => void) | undefined;
+
+  function reveal(button: HTMLButtonElement) {
+    // An earlier lesson may still be loading when the user changes modes.
+    request++;
+    loadStatus.hidden = true;
+    trigger?.setAttribute('aria-expanded', 'false');
+    trigger = button;
+    trigger.setAttribute('aria-expanded', 'true');
+    const practiceLab = trigger === labButton;
+    panel.dataset.mode = practiceLab ? 'lab' : 'lesson';
+    if (lab) lab.hidden = !practiceLab;
+    panel.hidden = false;
+    if (home && getComputedStyle(panel).position !== 'fixed') panel.scrollIntoView({ block: 'start' });
+  }
+
+  function closePanel() {
+    if (!trigger) return;
+    request++;
+    loadStatus.hidden = true;
+    if (lab) lab.hidden = true;
+    delete panel.dataset.mode;
+    panel.hidden = home;
+    trigger.setAttribute('aria-expanded', 'false');
+    (trigger.getClientRects().length ? trigger : open).focus({ preventScroll: !home });
+    trigger = undefined;
+  }
+
   expand.addEventListener('click', () => {
-    const expanded = dialog.classList.toggle('expanded');
+    const expanded = panel.classList.toggle('expanded');
     expand.setAttribute('aria-pressed', String(expanded));
-    expand.title = expanded ? 'Daralt' : 'Genişlet';
+    expand.title = expanded ? 'Yan yana göster' : 'Üste taşı';
     expand.setAttribute('aria-label', expand.title);
+    if (expanded) (home ? panel : document.getElementById('_top')!).scrollIntoView({ block: 'start' });
   });
-  find('#close').addEventListener('click', () => dialog.close());
-  dialog.addEventListener('click', (event) => {
-    if (event.target !== dialog) return;
-    const { left, right, top, bottom } = dialog.getBoundingClientRect();
-    if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) {
-      dialog.close();
-    }
+  find('#close').addEventListener('click', closePanel);
+  panel.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) closePanel();
   });
+
+  if (lab && labButton) {
+    labButton.addEventListener('click', async () => {
+      if (labButton.hasAttribute('aria-busy')) return;
+      const current = ++request;
+      if (!focusLab) {
+        labButton.setAttribute('aria-busy', 'true');
+        try {
+          const { setupLab } = await import('./lab-ui');
+          if (current !== request) return;
+          focusLab = setupLab(lab);
+        } catch {
+          if (current === request) labButton.textContent = 'Yüklenemedi. Sayfayı yenile';
+          return;
+        } finally {
+          labButton.removeAttribute('aria-busy');
+        }
+      }
+      reveal(labButton);
+      focusLab();
+    });
+  }
+
   let refresh = false;
-  dialog.addEventListener('close', () => { request++; });
-  function openCatalog(status = '', workshops = false) {
-    dialog.showModal();
+  function openCatalog(button: HTMLButtonElement, status = '', workshops = false) {
+    reveal(button);
     if (related) related.checked = true;
     interactive.checked = workshops;
     statusFilter.value = status;
@@ -613,20 +669,20 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     browse();
   }
   function launch(target?: string) {
-    if (!target && guideItems.length > 1) return openCatalog();
-    dialog.showModal();
-    if (scenario && !refresh && (target ? target === scenario.id : home || guideIds.includes(scenario.id))) {
-      return showLesson();
-    }
+    if (guideItems.length > 1 && (refresh || (!scenario && catalog.hidden))) return openCatalog(open);
+    reveal(target && resume ? resume : open);
+    if (!home && !catalog.hidden && !refresh) return browse();
+    if (scenario && !refresh && (!target || target === scenario.id)) return showLesson();
     refresh = false;
     const initial = home ? scenarios : guideItems;
     const id = target ?? (home || read('last-guide') === location.pathname ? read('last') : null);
     load(initial.find((item) => item.id === id) ?? initial[0], initial);
   }
   open.addEventListener('click', () => launch());
-  launcher.querySelector('#workshops')?.addEventListener('click', () => openCatalog('', true));
+  const workshops = launcher.querySelector<HTMLButtonElement>('#workshops');
+  workshops?.addEventListener('click', () => openCatalog(workshops, '', true));
   for (const button of launcher.querySelectorAll<HTMLButtonElement>('.shortcuts button')) {
-    button.addEventListener('click', () => openCatalog(button.value));
+    button.addEventListener('click', () => openCatalog(button, button.value));
   }
   resume?.addEventListener('click', () => launch(resume.value));
   window.addEventListener('storage', (event) => {
@@ -641,5 +697,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     }
   });
   updateLearning();
-  launcher.hidden = false;
+  if (home) launcher.hidden = false;
+  else panel.hidden = false;
+  if (location.hash === '#start-lab') labButton?.click();
 }

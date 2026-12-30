@@ -13,12 +13,14 @@ function readPage(html) {
   const ids = new Set();
   const links = new Set();
   const lessons = new Set();
+  let embedded = false;
   let canonical;
 
   function walk(node) {
     const attributes = Object.fromEntries((node.attrs ?? []).map(({ name, value }) => [name, value]));
     if (attributes.id) ids.add(attributes.id);
     if (attributes.id === 'playground') {
+      embedded = node.tagName === 'section' && attributes['aria-modal'] !== 'true';
       for (const id of JSON.parse(attributes['data-related'] ?? '[]')) lessons.add(id);
     }
     if (node.tagName === 'a' && attributes.href) links.add(attributes.href);
@@ -27,7 +29,7 @@ function readPage(html) {
   }
 
   walk(parse(html));
-  return { canonical, ids, links, lessons };
+  return { canonical, ids, links, lessons, embedded };
 }
 
 function collectSlugs(items) {
@@ -47,13 +49,17 @@ const covered = new Set();
 const errors = [];
 let checked = 0;
 
+for (const slug of ['index', ...guides]) {
+  const file = slug === 'index' ? 'index.html' : `${slug}/index.html`;
+  if (!pages.get(file)?.embedded) errors.push(`${file}: missing embedded practice panel`);
+}
 for (const id of ['playground', 'overall', 'resume', 'workshops', 'status-filter', 'config-fields', 'check-config', 'options', 'review-steps']) {
   if (!pages.get('index.html').ids.has(id)) errors.push(`Missing #${id} on the home page`);
 }
 for (const slug of guides) {
   if (!pages.get('index.html').links.has(`${home.pathname}${slug}/#start-lab`))
     errors.push(`${slug}: missing terminal link on the home page`);
-  for (const id of ['start-lab', 'lab-prompt', 'lab-editor']) {
+  for (const id of ['start-lab', 'lab', 'lab-prompt', 'lab-editor', 'lesson', 'catalog']) {
     if (!pages.get(`${slug}/index.html`)?.ids.has(id)) errors.push(`${slug}: missing #${id}`);
   }
 }
