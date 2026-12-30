@@ -27,3 +27,8 @@ ENV/
 Thumbs.db
 
 engine-readme.md
+
+# Local Playground audits and work notes
+/GEMINI-AUDIT.md
+/GEMINI-LEARNING-GAPS.md
+/PLAYGROUND-TODO.md
