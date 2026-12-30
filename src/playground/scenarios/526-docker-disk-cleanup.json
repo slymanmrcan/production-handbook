@@ -1,0 +1,75 @@
+{
+  "id": "docker-disk-cleanup",
+  "title": "Docker disk tüketimini yorumla ve güvenli temizlik planla",
+  "description": "Sunucuda Docker disk alanı %88 doluluğa ulaştı. Host üzerinde önceki sürümün geri dönüş imajı orders:2.4.1 ve durdurulmuş bakım işine ait pgdata_backup hacmi bulunuyor. Disk kullanımını incele, korunacak veriyi belirle ve temizlik politikasını güvenli hâle getir.",
+  "category": "Docker",
+  "difficulty": "Orta",
+  "directory": "/srv/ops",
+  "relatedGuide": ["reference/commands/docker", "cloud/shared/cost-guardrails", "how-to/docker", "scripts/library/maintenance"],
+  "steps": [
+    {
+      "question": "Docker’ın imaj, konteyner, yerel hacim ve derleme önbelleği tüketimini docker system df ile özet tablo olarak görüntüle.",
+      "acceptedCommands": ["docker system df", "sudo docker system df"],
+      "expectedOutput": "TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE\nImages          6         2         2.4GB     1.1GB (45%)\nContainers      3         2         48MB      12MB (25%)\nLocal Volumes   3         2         18.2GB    6.4GB (35%)\nBuild Cache     84        0         14.6GB    14.6GB (100%)",
+      "table": true,
+      "hint": "Docker kaynak disk özetini gösteren system alt komutunu çalıştır.",
+      "explanation": "En büyük geri kazanılabilir alan 14.6GB ile tamamen kullanılmayan Build Cache katmanında. Local Volumes altında aktif görünmeyen 6.4GB ise kalıcı veri barındırıyor olabilir.",
+      "verification": "Docker disk kullanımını bileşen bazında inceledin."
+    },
+    {
+      "type": "answer",
+      "question": "Tabloda geri kazanılabilir alanı en büyük olan ve aktif kullanımı 0 görünen kategori hangisi? TYPE sütunundaki tam adını yaz.",
+      "acceptedCommands": ["Build Cache"],
+      "hint": "RECLAIMABLE sütununda 14.6GB (100%) görünen satırın ilk sütunundaki adı harf büyüklüğünü koruyarak yaz.",
+      "explanation": "Build Cache yeniden derleme sırasında tekrar oluşturulabilir. Hacim veya geri dönüş imajı silmeden en büyük alanı buradan açabilirsin."
+    },
+    {
+      "type": "decision",
+      "question": "Geri dönüş imajı orders:2.4.1 ile pgdata_backup hacmini koruyarak en güvenli biçimde yer açmak için hangi işlemi seçersin?",
+      "choices": [
+        { "text": "docker system prune -a --volumes çalıştırmak", "feedback": "-a kullanılmayan geri dönüş imajını, --volumes ise aktif konteynere bağlı olmayan pgdata_backup hacmini geri dönüşsüz siler." },
+        { "text": "docker volume prune ile aktif görünmeyen hacmi kaldırmak", "feedback": "Aktif konteyneri olmayan bir hacim hâlâ yedek veya durdurulmuş servis verisi taşıyabilir. Sahipliği doğrulanmadan silinmemelidir." },
+        { "text": "Yalnızca docker builder prune ile derleme önbelleğini temizlemek" }
+      ],
+      "correct": 2,
+      "hint": "Kalıcı veri hacimlerine ve durdurulmuş sürüm imajlarına dokunmayan temizlik komutunu seç.",
+      "explanation": "docker builder prune yalnızca derleme önbelleğini temizleyerek 14.6GB alan açar; imajlara ve hacimlere dokunmaz.",
+      "verification": "Veri ve geri dönüş imajını koruyan güvenli temizlik adımını seçtin."
+    },
+    {
+      "type": "fix",
+      "file": "maintenance-policy.env",
+      "question": "Haftalık bakım politikasında hacim temizleme izni açık bırakılmış ve imaj temizleme yaş filtresi 0h ayarlanmış. Hacim temizliğini kapat (0) ve yaş filtresini 7 gün (168h) olarak düzelt.",
+      "template": "ALLOW_VOLUME_PRUNE={{}}\nPRUNE_UNTIL={{}}",
+      "fields": [
+        { "label": "Hacim temizleme izni", "initial": "1", "answers": ["0"], "hint": "Otomatik bakımda hacim silmeyi kapalı tutmak için 0 değerini yaz." },
+        { "label": "Temizlik yaş filtresi", "initial": "0h", "answers": ["168h"], "hint": "Yedi güne karşılık gelen saat değerini 168h biçiminde yaz." }
+      ],
+      "hint": "Otomatik bakımda hacimler korunmalı, eski katmanlar ise belirli bir yaş eşiğiyle temizlenmelidir.",
+      "explanation": "ALLOW_VOLUME_PRUNE=0 kalıcı veriyi korur. 168h eşiği son yedi gün içinde üretilmiş geri dönüş imajlarının silinmesini önler.",
+      "verification": "Bakım politikasında hacim korumasını ve 168h yaş eşiğini düzelttin."
+    },
+    {
+      "question": "Ekip yalnızca derleme önbelleğini temizledi. Yerel hacim adlarını docker volume ls ile yalnız ad olarak listele ve korunduklarını doğrula.",
+      "acceptedCommands": ["docker volume ls -q", "docker volume ls --quiet", "sudo docker volume ls -q", "sudo docker volume ls --quiet"],
+      "expectedOutput": "ledger_pgdata\npgdata_backup\nredis_data",
+      "hint": "docker volume ls komutuna yalnızca hacim adlarını basan kısa seçeneği (-q) ekle.",
+      "explanation": "Üç yerel hacmin tamamı yerinde duruyor. Derleme önbelleği temizliği kalıcı hacimlere dokunmadı.",
+      "verification": "Temizlik sonrasında tüm yerel hacimlerin korunduğunu doğruladın."
+    },
+    {
+      "type": "answer",
+      "question": "Son çıktıya göre temizlik sonrasında korunduğu doğrulanan yedek hacmin tam adı nedir?",
+      "acceptedCommands": ["pgdata_backup"],
+      "hint": "Listelenen üç hacim adından yedek verisini taşıyanı birebir yaz.",
+      "explanation": "pgdata_backup hacmi korunmuş durumda. Kullanılmayan bir hacim ancak sahibinin ve yedek gereksiniminin doğrulanmasından sonra kaldırılmalıdır."
+    }
+  ],
+  "verification": "Temizlik öncesi ve sonrası docker system df -v çıktısını karşılaştır. docker image ls ile geri dönüş imajının, docker volume ls ile veri hacimlerinin korunduğunu ve df -h ile disk doluluğunun düştüğünü doğrula.",
+  "quiz": {
+    "question": "docker system df çıktısında bir hacmin RECLAIMABLE görünmesi neyi ifade eder?",
+    "choices": ["Hacmin yedeklendiğini ve güvenle silinebileceğini", "Hacmin şu an hiçbir konteynere bağlı olmadığını", "Hacim içindeki veritabanı dosyalarının bozulduğunu"],
+    "correct": 1,
+    "explanation": "RECLAIMABLE yalnızca o anda hacmi kullanan bir konteyner olmadığını gösterir. İçindeki verinin artık gereksiz olduğunu kanıtlamaz."
+  }
+}

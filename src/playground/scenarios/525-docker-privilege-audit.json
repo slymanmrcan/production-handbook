@@ -1,0 +1,82 @@
+{
+  "id": "docker-privilege-audit",
+  "title": "Konteyner yetki kaçaklarını ve kaynak sınırlarını denetle",
+  "description": "Canlıya geçiş öncesi yapılan güvenlik denetiminde report-worker konteynerinin aşırı yetkiyle ve açık portla çalıştığı görüldü. Çalışan konteynerdeki kaçakları tespit et, Compose yapılandırmasını sertleştir ve yeniden oluşturulan konteyneri doğrula.",
+  "category": "Docker",
+  "difficulty": "İleri",
+  "directory": "/srv/worker",
+  "relatedGuide": ["security/docker", "security/docker-bench", "security/apparmor", "checklists/app-launch"],
+  "steps": [
+    {
+      "question": "Test ortamındaki report-worker konteynerinin Privileged, NetworkMode, SecurityOpt ve PidsLimit alanlarını docker inspect ile tek satırda görüntüle.",
+      "acceptedCommands": ["docker inspect -f '{{.HostConfig.Privileged}} {{.HostConfig.NetworkMode}} {{json .HostConfig.SecurityOpt}} {{.HostConfig.PidsLimit}}' report-worker", "docker inspect --format '{{.HostConfig.Privileged}} {{.HostConfig.NetworkMode}} {{json .HostConfig.SecurityOpt}} {{.HostConfig.PidsLimit}}' report-worker"],
+      "expectedOutput": "true host [\"seccomp=unconfined\"] 0",
+      "hint": "Dört HostConfig alanını -f şablonunda boşlukla ayır. SecurityOpt için json biçimleyici kullan.",
+      "explanation": "Konteyner ayrıcalıklı modda, host ağında, seccomp kapalı ve PID sınırı olmadan çalışıyor. Bu dört ayar birlikte kritik kaçış riski doğurur.",
+      "verification": "Çalışan konteynerdeki dört kritik güvenlik kaçağını tespit ettin."
+    },
+    {
+      "type": "decision",
+      "question": "Ekip, metrik toplamak için bu konteynere /var/run/docker.sock dosyasını salt okunur (:ro) bağlamayı öneriyor. Nasıl karar verirsin?",
+      "choices": [
+        { "text": "Salt okunur (:ro) bağlandığı için yeni konteyner açılamayacağını düşünüp onaylamak", "feedback": "docker.sock bir Unix soket API’sidir. :ro bağlama bayrağı soket üzerinden ayrıcalıklı konteyner oluşturma çağrılarını engellemez." },
+        { "text": "docker.sock bağlamasını reddetmek ve yalnızca gereken dar kapsamlı metrik kaynağını sunmak" },
+        { "text": "Soketi bağlamayıp aynı erişimi sağlamak için network_mode: host bırakmak", "feedback": "network_mode: host ağ izolasyonunu tamamen kaldırır ve metrik erişimi için güvenli bir çözüm değildir." }
+      ],
+      "correct": 1,
+      "hint": "Docker soketine erişen bir konteynerin host üzerinde hangi güce sahip olduğunu düşün.",
+      "explanation": "Docker soketine erişim host üzerinde root eşdeğeri yetki verir. Uygulama ve işçi konteynerlerine soket bağlanmamalıdır.",
+      "verification": "Docker soket bağlama riskini reddedip en az yetki ilkesini korudun."
+    },
+    {
+      "type": "fix",
+      "file": "compose.yaml",
+      "question": "report-worker servisinde ayrıcalıklı modu kapat, tüm Linux yeteneklerini düşür, yeni ayrıcalık kazanımını engelle ve 9105 metrik portunu yalnızca loopback adresine bağla.",
+      "template": "services:\n  worker:\n    privileged: {{}}\n    cap_drop:\n      - {{}}\n    security_opt:\n      - {{}}\n    ports:\n      - \"{{}}:9105:9105\"",
+      "fields": [
+        { "label": "Ayrıcalıklı mod", "initial": "true", "answers": ["false"], "hint": "Host cihazlarına tam erişim veren privileged ayarını kapat." },
+        { "label": "Düşürülecek yetenekler", "initial": "NET_RAW", "answers": ["ALL"], "hint": "Tek bir yetenek yerine önce tüm Linux yeteneklerini düşüren anahtar kelimeyi büyük harflerle yaz." },
+        { "label": "Güvenlik seçeneği", "initial": "seccomp=unconfined", "answers": ["no-new-privileges:true"], "hint": "seccomp=unconfined yerine exec yoluyla yetki yükselmesini engelleyen seçeneği yaz." },
+        { "label": "Host dinleme adresi", "initial": "0.0.0.0", "answers": ["127.0.0.1"], "hint": "Metrik portunun dış ağa açılmaması ve UFW’yi atlamaması için IPv4 loopback adresini yaz." }
+      ],
+      "hint": "Önce tüm yetkileri ve dış maruziyeti kapat. Varsayılan seccomp profili kaldırılmadığında etkin kalır.",
+      "explanation": "Ayrıcalıklı mod kapatıldı, tüm yetenekler düşürüldü, no-new-privileges açıldı ve 9105 portu yalnızca 127.0.0.1 üzerinde sınırlandı.",
+      "verification": "Servisin yetki ve port maruziyeti kaçaklarını düzelttin."
+    },
+    {
+      "type": "config",
+      "file": "compose.yaml",
+      "question": "Aynı servise 512M bellek sınırı ve 100 süreçlik (PID) üst sınır ekle.",
+      "template": "services:\n  worker:\n    deploy:\n      resources:\n        limits:\n          memory: {{}}\n    pids_limit: {{}}",
+      "fields": [
+        { "label": "Bellek sınırı", "answers": ["512M", "512m", "\"512M\"", "\"512m\""], "hint": "512 megabayt bellek sınırını 512M biçiminde yaz." },
+        { "label": "PID sınırı", "answers": ["100"], "hint": "Fork bomb koruması için izin verilen en fazla süreç sayısını 100 olarak yaz." }
+      ],
+      "hint": "Bellek sınırı deploy.resources.limits altında, süreç sınırı ise pids_limit anahtarında tanımlanır.",
+      "explanation": "Bellek ve PID sınırları, konteyner içindeki hatalı veya ele geçirilmiş bir sürecin tüm host kaynaklarını tüketmesini engeller.",
+      "verification": "Bellek ve PID kaynak sınırlarını ekledin."
+    },
+    {
+      "question": "Ekip değişikliği uygulayıp konteyneri yeniden oluşturdu. Privileged, CapDrop, PidsLimit ve PortBindings alanlarını docker inspect ile doğrula.",
+      "acceptedCommands": ["docker inspect -f '{{.HostConfig.Privileged}} {{json .HostConfig.CapDrop}} {{.HostConfig.PidsLimit}} {{json .HostConfig.PortBindings}}' report-worker", "docker inspect --format '{{.HostConfig.Privileged}} {{json .HostConfig.CapDrop}} {{.HostConfig.PidsLimit}} {{json .HostConfig.PortBindings}}' report-worker"],
+      "expectedOutput": "false [\"ALL\"] 100 {\"9105/tcp\":[{\"HostIp\":\"127.0.0.1\",\"HostPort\":\"9105\"}]}",
+      "hint": "CapDrop ve PortBindings alanlarını json biçimleyiciyle, diğer iki alanı doğrudan yazdır.",
+      "explanation": "Konteyner artık ayrıcalıksız, tüm yetenekleri düşürülmüş, 100 PID ile sınırlı ve 9105 portu yalnızca loopback üzerinde bağlı.",
+      "verification": "Yeniden oluşturulan konteynerin sertleştirme alanlarını doğruladın."
+    },
+    {
+      "type": "answer",
+      "question": "Son çıktıya göre 9105 portu host üzerinde yalnızca hangi IP adresine bağlı?",
+      "acceptedCommands": ["127.0.0.1"],
+      "hint": "PortBindings JSON nesnesindeki HostIp değerini yaz.",
+      "explanation": "127.0.0.1 bağlaması, portun dış ağ arayüzlerinden erişilmesini ve Docker NAT kurallarının UFW’yi atlamasını engeller."
+    }
+  ],
+  "verification": "docker inspect -f '{{.HostConfig.Privileged}} {{.HostConfig.NetworkMode}} {{json .HostConfig.SecurityOpt}} {{.AppArmorProfile}}' report-worker ile false, özel köprü ağı, no-new-privileges:true ve docker-default değerlerini doğrula. ss -lntp 'sport = :9105' yalnızca 127.0.0.1 göstermeli.",
+  "quiz": {
+    "question": "Bir konteynerde read_only: true ve bellek sınırı ayarlı ama /var/run/docker.sock bağlı. Bu yapılandırmanın riski nedir?",
+    "choices": ["Sadece aynı Compose projesindeki günlükleri okuyabilir", "Docker API üzerinden hostta ayrıcalıklı yeni bir konteyner başlatabilir", "Yalnızca mevcut konteynerin bellek sınırını düşürebilir"],
+    "correct": 1,
+    "explanation": "Docker soketine erişen bir süreç host kök dosya sistemini bağlayan yeni bir ayrıcalıklı konteyner açarak diğer tüm kısıtlamaları aşabilir."
+  }
+}

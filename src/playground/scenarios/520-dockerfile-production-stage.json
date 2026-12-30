@@ -1,0 +1,81 @@
+{
+  "id": "dockerfile-production-stage",
+  "title": "Dockerfile üretim aşamasında sürüm ve sağlık kontrolünü düzelt",
+  "description": "Katalog servisinin Dockerfile dosyasında derleme çıktısı kopyalaması ve root dışı node kullanıcısı hazır. Ancak üretim aşamasında sabitlenmemiş taban imaj, kabuk biçiminde başlatma komutu ve eksik sağlık kontrolü bulunuyor. Üretim aşamasını düzelt ve derlenen imajı doğrula.",
+  "category": "Docker",
+  "difficulty": "Orta",
+  "directory": "/srv/catalog",
+  "relatedGuide": ["how-to/dockerfile-doc", "security/docker", "ai-dev/app-contracts"],
+  "steps": [
+    {
+      "type": "fix",
+      "file": "Dockerfile",
+      "question": "Üretim aşamasının taban imajını node:22.14.0-alpine sürümüne sabitle ve başlatma komutunu kabuk katmanı olmadan exec biçimine çevir.",
+      "template": "FROM {{}} AS production\nWORKDIR /app\nUSER node\nEXPOSE 3000\nCMD {{}}",
+      "fields": [
+        { "label": "Sabit taban imaj", "initial": "node:latest", "answers": ["node:22.14.0-alpine"], "hint": "Değişken latest etiketi yerine belirtilen 22.14.0-alpine sürümünü yaz." },
+        { "label": "Exec biçimi CMD", "initial": "node server.js", "answers": ["[\"node\", \"server.js\"]", "[\"node\",\"server.js\"]"], "hint": "JSON dizisi biçiminde köşeli parantez ve çift tırnak kullanarak node ile server.js argümanlarını ayır." }
+      ],
+      "hint": "Sabit imaj etiketi tekrarlanabilir derleme sağlar. Exec biçimi, sinyallerin doğrudan uygulama sürecine ulaşmasını garanti eder.",
+      "explanation": "Taban imaj 22.14.0-alpine sürümüne sabitlendi. Exec biçimi araya /bin/sh -c koymadığı için node süreci doğrudan PID 1 olarak çalışır.",
+      "verification": "Üretim taban imajını sabitledin ve CMD yönergesini exec biçimine aldın."
+    },
+    {
+      "type": "decision",
+      "question": "Alpine tabanlı bu çalışma imajında curl kurulu değil. Uygulamanın /healthz uç noktasını sınayan HEALTHCHECK için hangi yaklaşımı seçersin?",
+      "choices": [
+        { "text": "Üretim aşamasına apk add curl ekleyip ekstra araç paketi taşımak", "feedback": "Ek paketler imaj boyutunu ve saldırı yüzeyini gereksiz yere büyütür. Çalışma zamanında zaten hazır bir HTTP istemcisi var." },
+        { "text": "İmajda hazır bulunan node ile yerel healthcheck.js betiğini çalıştırmak" },
+        { "text": "HEALTHCHECK eklemeyip yalnızca restart: unless-stopped politikasına güvenmek", "feedback": "Restart politikası yalnızca ana süreç sonlandığında devreye girer. Kilitlenmiş ama ayakta kalan bir süreci algılamaz." }
+      ],
+      "correct": 1,
+      "hint": "İmaja yeni sistem paketi eklemeden uygulamanın hazır yanıtını ölçebilen yolu seç.",
+      "explanation": "Yerleşik node çalışma zamanı ile yapılan kontrol harici paket gerektirmez. Böylece minimal Alpine yüzeyi korunur.",
+      "verification": "Ek paket kurmadan yerleşik çalışma zamanıyla sağlık kontrolünü seçtin."
+    },
+    {
+      "type": "config",
+      "file": "Dockerfile",
+      "question": "Sağlık kontrolünü 30s aralıkla node üzerinden healthcheck.js çalıştıracak biçimde tamamla ve düzgün kapanış için SIGTERM sinyalini tanımla.",
+      "template": "HEALTHCHECK --interval={{}} --timeout=3s --retries=3 \\\n  CMD [\"{{}}\", \"healthcheck.js\"]\nSTOPSIGNAL {{}}",
+      "fields": [
+        { "label": "Kontrol aralığı", "answers": ["30s"], "hint": "Saniye cinsinden 30s değerini yaz." },
+        { "label": "Çalıştırılacak ikili", "answers": ["node"], "hint": "Seçtiğin yerleşik çalışma zamanının komut adını küçük harflerle yaz." },
+        { "label": "Kapanış sinyali", "answers": ["SIGTERM"], "hint": "Uygulamanın açık istekleri bitirip kapanmasını isteyen standart POSIX sinyalini büyük harflerle yaz." }
+      ],
+      "hint": "Aralık değeri s birimiyle, sinyal adı ise büyük harfli SIG ön ekiyle yazılır.",
+      "explanation": "HEALTHCHECK düzenli aralıklarla uygulamanın yanıt verdiğini doğrular. STOPSIGNAL SIGTERM, durdurma sırasında temiz kapanış sinyalini açıkça belgeler.",
+      "verification": "HEALTHCHECK ve STOPSIGNAL yönergelerini üretim aşamasına ekledin."
+    },
+    {
+      "question": "CI’ın derlediği catalog:2.1.0 imajında kayıtlı Healthcheck test dizisini docker image inspect ile JSON biçiminde göster.",
+      "acceptedCommands": ["docker image inspect -f '{{json .Config.Healthcheck.Test}}' catalog:2.1.0", "docker image inspect --format '{{json .Config.Healthcheck.Test}}' catalog:2.1.0"],
+      "expectedOutput": "[\"CMD\",\"node\",\"healthcheck.js\"]",
+      "hint": "docker image inspect ile -f seçeneğini ve {{json .Config.Healthcheck.Test}} şablonunu kullan.",
+      "explanation": "İmajdaki sağlık kontrolü CMD exec biçiminde ve doğrudan node ile tanımlı. Kabuk katmanı olmadan çalışır.",
+      "verification": "Üretilen imajın Healthcheck komutunu doğruladın."
+    },
+    {
+      "question": "Test ortamında çalışan catalog-api konteynerinin sağlık durumunu ve Cmd dizisini docker inspect ile tek satırda göster.",
+      "acceptedCommands": ["docker inspect -f '{{.State.Health.Status}} {{json .Config.Cmd}}' catalog-api", "docker inspect --format '{{.State.Health.Status}} {{json .Config.Cmd}}' catalog-api"],
+      "expectedOutput": "healthy [\"node\",\"server.js\"]",
+      "hint": "Aynı -f şablonunda {{.State.Health.Status}} ve {{json .Config.Cmd}} alanlarını boşlukla ayır.",
+      "explanation": "Konteyner sağlıklı durumda ve kabuk sarmalayıcısı olmadan çalışıyor. Bu yapı durdurma sinyallerinin doğrudan uygulamaya ulaşmasını sağlar.",
+      "verification": "Çalışan konteynerin sağlık durumunu ve exec komutunu doğruladın."
+    },
+    {
+      "type": "answer",
+      "question": "Son çıktıdaki Cmd dizisine göre docker stop çalıştırıldığında SIGTERM sinyali PID 1 olarak doğrudan hangi sürece iletilir?",
+      "acceptedCommands": ["node"],
+      "hint": "Cmd dizisinin ilk elemanındaki çalıştırılabilir ikili adını yaz.",
+      "explanation": "Araya /bin/sh -c girmediği için SIGTERM doğrudan node sürecine iletilir. Uygulama açık bağlantıları kapatıp zaman aşımına düşmeden çıkabilir."
+    }
+  ],
+  "verification": "docker image inspect -f '{{.Config.User}} {{.Config.StopSignal}} {{json .Config.Healthcheck.Test}}' catalog:2.1.0 ile kullanıcı, sinyal ve sağlık kontrolünü doğrula. docker inspect -f '{{.State.Health.Status}}' catalog-api çıktısı healthy dönmeli.",
+  "quiz": {
+    "question": "Dockerfile’da CMD node server.js biçimini kullanmak kapanış sırasında hangi soruna yol açabilir?",
+    "choices": ["Süreç /bin/sh altında başladığı için SIGTERM uygulamaya ulaşmayabilir", "Docker imajı yalnızca root kullanıcıyla derlenip çalıştırılabilir", "Sağlık kontrolü aralığı otomatik olarak devre dışı bırakılır"],
+    "correct": 0,
+    "explanation": "Kabuk biçimi komutu /bin/sh -c içinde başlatır. Kabuk SIGTERM sinyalini alt sürece iletmezse konteyner süre dolunca SIGKILL ile zorla kesilir."
+  }
+}

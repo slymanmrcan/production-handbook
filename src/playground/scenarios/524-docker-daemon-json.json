@@ -1,0 +1,79 @@
+{
+  "id": "docker-daemon-json",
+  "title": "daemon.json ile log rotasyonunu ve daemon güvenliğini düzelt",
+  "description": "Sunucuda konteyner logları sınırsız büyüyor ve aday /etc/docker/daemon.json dosyasında hatalı log ayarları bulunuyor. Log rotasyonu ile temel daemon güvenliğini düzelt, servisi yeniden başlatmadan önce JSON sözdizimini doğrula ve etkin ayarları kontrol et.",
+  "category": "Docker",
+  "difficulty": "Orta",
+  "relatedGuide": ["how-to/docker", "security/docker", "security/docker-bench"],
+  "steps": [
+    {
+      "type": "fix",
+      "file": "/etc/docker/daemon.json",
+      "question": "Günlük sürücüsü none bırakıldığı için loglar kayboluyor ve max-file değeri JSON metni değil. Sürücüyü json-file yapıp max-file değerini tırnaklı 3 olarak düzelt.",
+      "template": "{\n  \"log-driver\": \"{{}}\",\n  \"log-opts\": {\n    \"max-size\": \"10m\",\n    \"max-file\": {{}}\n  }\n}",
+      "fields": [
+        { "label": "Günlük sürücüsü", "initial": "none", "answers": ["json-file"], "hint": "Yerel rotasyon destekleyen standart Docker günlük sürücüsünün adını yaz." },
+        { "label": "Dosya sayısı değeri", "initial": "3", "answers": ["\"3\""], "hint": "Docker log-opts değerleri JSON metni olmak zorundadır. 3 sayısını çift tırnak içine al." }
+      ],
+      "hint": "İlk alan sürücü adını, ikinci alan ise çift tırnaklı sayı metnini bekler.",
+      "explanation": "log-opts içindeki sayısal bir değer tırnaksız yazıldığında dockerd başlangıçta hata verir. json-file ile en fazla üç adet 10m dosya tutulur.",
+      "verification": "Log sürücüsünü ve tırnaklı max-file değerini düzelttin."
+    },
+    {
+      "type": "config",
+      "file": "/etc/docker/daemon.json",
+      "question": "Aynı dosyada varsayılan köprüde konteynerler arası iletişimi (icc) kapat ve daemon yeniden başlarken konteynerlerin çalışmaya devam etmesi için live-restore ayarını aç.",
+      "template": "{\n  \"icc\": {{}},\n  \"no-new-privileges\": true,\n  \"live-restore\": {{}}\n}",
+      "fields": [
+        { "label": "Varsayılan köprü iletişimi", "answers": ["false"], "hint": "Varsayılan köprüde konteynerlerin birbirine doğrudan erişmesini kapatmak için JSON mantıksal değerini yaz." },
+        { "label": "Kesintisiz yeniden başlatma", "answers": ["true"], "hint": "Daemon yeniden başlarken konteynerlerin ayakta kalması için JSON mantıksal değerini yaz." }
+      ],
+      "hint": "Her iki alan da tırnaksız JSON mantıksal değeri (true veya false) bekler.",
+      "explanation": "icc: false varsayılan köprüdeki yatay trafiği sınırlar. live-restore: true daemon bakımında çalışan konteynerlerin kesilmesini önler.",
+      "verification": "Temel daemon sertleştirme bayraklarını yapılandırdın."
+    },
+    {
+      "type": "decision",
+      "question": "/etc/docker/daemon.json dosyasını kaydettikten sonra systemctl restart docker çalıştırmadan önce neden jq ile doğrulama yaparsın?",
+      "choices": [
+        { "text": "Geçersiz JSON sözdizimi docker servisinin açılmasını engelleyeceği için hatayı önceden yakalamak" },
+        { "text": "jq çalıştırıldığında Docker ayarları yeniden başlatma olmadan belleğe yüklediği için", "feedback": "jq yalnızca dosyayı okur ve ayrıştırır. Docker daemon yapılandırmasını uygulamaz." },
+        { "text": "jq dosyadaki her Docker anahtarının çekirdek sürümüyle uyumunu sınadığı için", "feedback": "jq yalnızca JSON sözdiziminin geçerliliğini denetler. Docker anahtarlarının semantik kontrolünü yapmaz." }
+      ],
+      "correct": 0,
+      "hint": "Bozuk bir virgül veya tırnak işaretinin servis yeniden başlatılırken neye yol açacağını düşün.",
+      "explanation": "Sözdizimi hatası olan bir daemon.json dosyası Docker servisinin açılmamasına neden olur. Önceden jq ile sınamak bu kesintiyi önler.",
+      "verification": "Servis yeniden başlatması öncesi JSON doğrulama gerekçesini seçtin."
+    },
+    {
+      "question": "/etc/docker/daemon.json dosyasının geçerli JSON olduğunu çıktıyı bastırarak jq ile denetle. Yalnızca başarılıysa OK yazdır.",
+      "acceptedCommands": ["sudo jq . /etc/docker/daemon.json > /dev/null && echo OK", "jq . /etc/docker/daemon.json > /dev/null && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "jq . ile dosyayı oku, çıktıyı /dev/null içine yönlendir ve && echo OK ekle.",
+      "explanation": "JSON sözdizimi geçerli. Yeniden başlatma sonrasında ayarların gerçekten yüklendiğini docker info ile doğrulamalısın.",
+      "verification": "daemon.json sözdizimini yeniden başlatma öncesi doğruladın."
+    },
+    {
+      "question": "Ekip değişikliği uygulayıp Docker servisini yeniden başlattı. docker info çıktısından yalnızca Logging Driver ve Live Restore Enabled satırlarını süz.",
+      "acceptedCommands": ["docker info | grep -E 'Logging Driver|Live Restore Enabled'", "sudo docker info | grep -E 'Logging Driver|Live Restore Enabled'"],
+      "expectedOutput": " Logging Driver: json-file\n Live Restore Enabled: true",
+      "hint": "docker info çıktısını boru ile grep -E 'Logging Driver|Live Restore Enabled' komutuna aktar.",
+      "explanation": "Docker daemon yeni günlük sürücüsünü ve live-restore ayarını etkinleştirmiş. Eski konteynerler yeniden oluşturulana kadar eski log sürücüsünü korur.",
+      "verification": "Etkin Docker daemon ayarlarını doğruladın."
+    },
+    {
+      "type": "answer",
+      "question": "Son çıktıya göre yeni oluşturulacak konteynerler için etkin günlük sürücüsü nedir?",
+      "acceptedCommands": ["json-file"],
+      "hint": "Logging Driver satırında iki nokta işaretinden sonraki sürücü adını yaz.",
+      "explanation": "Yeni oluşturulan tüm konteynerler aksi servis düzeyinde belirtilmedikçe json-file sürücüsünü ve 10m x 3 rotasyon sınırını kullanır."
+    }
+  ],
+  "verification": "sudo jq . /etc/docker/daemon.json > /dev/null && sudo systemctl restart docker sonrasında systemctl is-active docker ve docker info çıktısında Logging Driver, Live Restore Enabled ve Docker Root Dir değerlerini doğrula.",
+  "quiz": {
+    "question": "/etc/docker/daemon.json içindeki log-opts değiştirilip Docker yeniden başlatıldığında daha önce oluşturulmuş konteynerlere ne olur?",
+    "choices": ["Yalnızca yeniden oluşturulan veya yeni başlayan konteynerler yeni log ayarını alır", "Çalışan tüm eski konteynerlerin mevcut log dosyaları anında silinip 10m sınırına iner", "Eski konteynerler yeni log ayarını alana kadar Docker servisi başlamaz"],
+    "correct": 0,
+    "explanation": "Daemon düzeyindeki günlük ayarları yeni oluşturulan konteynerlere uygulanır. Mevcut konteynerler yeni sınırı almak için yeniden oluşturulmalıdır."
+  }
+}
