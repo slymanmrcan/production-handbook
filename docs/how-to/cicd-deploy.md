@@ -80,10 +80,10 @@ Match User deployer
     X11Forwarding no
     PermitTTY no
     PermitTunnel no
+Match all
 EOF
 
-sudo sshd -t
-sudo systemctl reload ssh
+sudo sshd -t && sudo systemctl reload ssh
 ```
 
 `deployer` kullanıcısının yalnızca root'a ait deploy script'ini çalıştırabilmesi için dar bir `sudoers` kuralı tanımlayın (`SSH_ORIGINAL_COMMAND` değişkenini koruyarak):
@@ -170,6 +170,8 @@ if [[ -f "$STATE_FILE" ]]; then
 fi
 
 cd "$APP_DIR"
+export IMAGE_TAG="$NEW_TAG"
+docker compose config --quiet
 
 wait_healthy() {
   local i status
@@ -205,7 +207,9 @@ docker compose logs --tail=40 "$SERVICE_NAME" >&2 || true
 
 if [[ -n "$PREV_TAG" && "$PREV_TAG" != "$NEW_TAG" ]]; then
   echo "[ROLLBACK] Önceki sağlam sürüme dönülüyor: ${PREV_TAG}" >&2
-  IMAGE_TAG="$PREV_TAG" docker compose up -d --no-deps "$SERVICE_NAME"
+  export IMAGE_TAG="$PREV_TAG"
+  docker compose config --quiet
+  docker compose up -d --no-deps "$SERVICE_NAME"
   if wait_healthy; then
     echo "[ROLLBACK OK] Servis ${PREV_TAG} sürümüyle tekrar sağlıklı." >&2
   else
@@ -356,25 +360,26 @@ sudo visudo -cf /etc/sudoers.d/deployer
 # 2. Script sahipliği ve izinleri doğru mu? (root:root ve 750)
 stat -c '%U:%G %a %n' /usr/local/sbin/deploy-app.sh /home/deployer/.ssh/authorized_keys
 
+# 3 ve 4 yalnızca izole staging ortamında, test anahtarıyla çalıştırılır.
 # 3. Yasaklı komut / latest tag reddediliyor mu? (Başarısız olmalı: exit != 0)
 ssh -i ~/.ssh/id_ed25519_gha_myapp -p 2222 \
   -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
-  deployer@<SERVER_IP> "latest"
+  deployer@staging.example.com "latest"
 
 ssh -i ~/.ssh/id_ed25519_gha_myapp -p 2222 \
   -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
-  deployer@<SERVER_IP> "id && cat /etc/shadow"
+  deployer@staging.example.com "id"
 
 # 4. Geçerli immutable tag ile deploy ve healthcheck kontrolü
 ssh -i ~/.ssh/id_ed25519_gha_myapp -p 2222 \
   -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
-  deployer@<SERVER_IP> "sha-a1b2c3d4e5f6"
+  deployer@staging.example.com "sha-a1b2c3d4e5f6"
 
 # 5. Sunucuda servis durumu, dinlenen adres (127.0.0.1) ve kayıtlı sağlam sürüm
 cd /opt/myapp
-docker compose ps
+IMAGE_TAG="$(sudo cat .last-good-release)" docker compose ps
 ss -tulpn | grep 8080
-cat /opt/myapp/.last-good-release
+sudo cat /opt/myapp/.last-good-release
 curl -fsS http://127.0.0.1:8080/healthz
 ```
 

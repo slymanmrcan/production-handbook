@@ -8,10 +8,9 @@ Prodüksiyon ortamları için en güvenli ve güncel yöntem, Docker'ın kendi `
 
 ### 1.1. Kritik Güvenlik Uyarısı (Firewall) 🛡️
 
-> [!WARNING] > **Docker ve UFW Çatışması:**
-> Docker, container'ları dışarı açarken (binding ports) `iptables` kurallarını doğrudan değiştirir ve UFW'yi **BYPASS EDER**.
-> Yani `ufw status` çıktısında port kapalı görünse bile, Docker container'ınız tüm dünyaya açık olabilir!
-> **Çözüm:** Bu rehberin ilerleyen kısımlarında veya [Firewall Rehberi](../security/firewall.md)'nde bahsedilen `ufw-docker` aracını mutlaka kullanın.
+:::caution[Port yayınını UFW ile sınırlamaya güvenmeyin]
+Docker’ın yönlendirdiği trafik [UFW kurallarından önce işlenebilir](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw). İç servisleri özel Docker ağında tutun. Host erişimi gerekiyorsa Docker Engine 28.0.0 veya üstünde yalnızca `127.0.0.1` adresine bağlayın. [Docker Gateway rehberi](../security/docker-gateway.md)
+:::
 
 ### 1.2. Eski Sürümleri Temizle 🧹
 
@@ -69,25 +68,16 @@ sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin d
 Her şeyin doğru kurulduğunu basit bir imaj çalıştırarak görelim:
 
 ```bash
-sudo docker run hello-world
+sudo docker version
+sudo docker compose version
+sudo docker info --format '{{.DockerRootDir}}'
 ```
 
-_(Ekrana "Hello from Docker!" yazan bir mesaj geldiyse kurulum başarılıdır.)_
+Hem istemci hem sunucu sürümü görünmeli. Aşağıdaki örnekleri Docker erişimine yetkili yönetici hesabından çalıştırın.
 
-### 1.6. Sudo'suz Kullanım (Opsiyonel ama Önerilen)
+### 1.6. Docker erişimi
 
-Her komutun başına `sudo` yazmak yorucudur. Mevcut kullanıcınızı `docker` grubuna ekleyin:
-
-```bash
-sudo usermod -aG docker $USER
-newgrp docker
-```
-
-Artık `sudo` olmadan deneyin:
-
-```bash
-docker version
-```
+[Docker grubuna üyelik](https://docs.docker.com/engine/install/linux-postinstall/#manage-docker-as-a-non-root-user) standart kurulumda root düzeyinde yetki verir. Uygulama ve CI hesaplarına bu üyeliği vermeyin. Mevcut üyeleri `getent group docker` ile denetleyin.
 
 ## 2. Docker Storage (Kritik)
 
@@ -151,70 +141,32 @@ docker compose up -d
 # Logları izle
 docker compose logs -f
 
-# Tüm sistemi temizle (Kullanılmayan imajlar, containerlar)
-docker system prune -a
+# Disk kullanımını incele. Silme kararı öncesinde geri dönüş imajlarını belirle.
+docker system df -v
 ```
 
 ## 4. Docker Compose Mantığı (Neden Kullanıyoruz?)
 
-Eğer Docker'ı "elle" (`docker run ...`) kullanıyorsanız, muhtemelen şöyle uzun komutlar yazıyorsunuzdur:
+Compose dosyası imaj, ağ, depolama ve sağlık denetimini tekrar kullanılabilir biçimde tanımlar. Değişiklikten önce `docker compose config --quiet` çalıştırın.
 
-```bash
-docker run -d --name web -p 80:80 -v ./html:/usr/share/nginx/html --restart always nginx:alpine
-```
+### Dockerfile ve Compose
 
-Bu yöntem yorucudur ve hataya açıktır. Yarın bu komutu hatırlayabilecek misiniz? Muhtemelen hayır.
-
-### Compose: Sizin "Manifesto"nuzdur 📜
-
-Docker Compose, **"Benim sunucumda ne çalışmalı?"** sorusunun yazılı cevabıdır (`docker-compose.yml`).
-
-> **Analoji:**
->
-> - **Docker Run:** Garsona sözlü olarak "Bana hamburger getir, soğansız olsun, yanında kola olsun, buzlu olsun..." demek gibidir.
-> - **Docker Compose:** Masaya "Menü"yü bırakıp "Bunu getir" (`docker compose up -d`) demek gibidir. Mutfak ne yapacağını zaten menüden okur.
-
-### Dockerfile vs Docker Compose: Fark Nedir?
-
-Bu ikisi karıştırılır ama görevleri farklıdır:
-
-1.  **Dockerfile (Tarif):** "Bu yemeğin içinde ne var?"
-    - _Ubuntu üzerine Python kur, kodlarımı kopyala, kütüphaneleri yükle._
-    - Sonuç: Bir **Image (Kalıp)** çıkar.
-2.  **Docker Compose (Servis):** "Bu yemek nasıl servis edilecek?"
-    - _Oluşan Image'ı al, 80 portunu aç, şu veritabanına bağla, şu diski kullan._
-    - Sonuç: Çalışan bir **Container** çıkar.
-
-### Soru: Compose, Dockerfile'ı Nasıl Kullanır? (`image` vs `build`)
-
-Compose dosyasında iki yöntem kullanabilirsiniz:
-
-**Yöntem 1: Hazır Kullan (Image)**
-İnternetten (Docker Hub) hazır paket indirir.
+Dockerfile imajın nasıl üretildiğini tanımlar. Compose hazır imajı `image` ile seçebilir veya `build` ile projenin Dockerfile dosyasını kullanabilir. Aşağıda yalnızca bu seçim ve ağ üyelikleri gösteriliyor. Tam çalışma ayarlarını [Compose şablonunda](../file-templates/docker-compose.md) inceleyin.
 
 ```yaml
 services:
   web:
-    image: nginx:latest # Hazır indir
-    ports:
-      - "80:80"
-```
-
-**Yöntem 2: Kendin Pişir (Build) 👨‍🍳**
-Sizin sorduğunuz senaryo budur. `build: .` dediğinizde Compose şunları yapar:
-
-1.  Klasördeki `Dockerfile`'ı okur.
-2.  Ondan bir Image oluşturur (Build eder).
-3.  Sonra o Image'ı çalıştırır.
-
-```yaml
-services:
+    image: nginxinc/nginx-unprivileged:1.28-alpine
+    expose: ["8080"]
+    networks: [frontend]
   api:
-    build: . # Buradaki Dockerfile'a bak ve build et!
-    ports:
-      - "5000:5000"
-    volumes:
-      - .:/app
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    expose: ["5000"]
+    networks: [frontend]
+networks:
+  frontend: {}
 ```
 
-Böylece `docker build ...` komutuyla uğraşmadan, tek bir `docker compose up -d --build` komutuyla hem kodunuzu derler hem sunucuyu ayağa kaldırırsınız.
+İki servise de aynı ağdaki proxy servis adıyla ulaşabilir. `expose` portu belgeler. Erişim sınırını ağ üyeliği belirler. `docker compose ps` çıktısında web ve API için host port yönlendirmesi bulunmamalı.

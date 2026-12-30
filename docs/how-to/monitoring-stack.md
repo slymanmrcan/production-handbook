@@ -27,7 +27,10 @@ Bir Docker Compose tabanı için temiz dizin yapısı kullanın:
 
 ```bash
 sudo mkdir -p /opt/monitoring/{prometheus,alertmanager,grafana/provisioning/datasources,grafana/provisioning/dashboards}
+sudo install -d -m 700 /opt/monitoring/secrets
 cd /opt/monitoring
+(umask 077; set -C; openssl rand -hex 24 > secrets/grafana_admin_password.txt)
+sudo chown 472:472 secrets/grafana_admin_password.txt
 ```
 
 ## 3. Docker Compose Örneği
@@ -38,6 +41,7 @@ cd /opt/monitoring
 services:
   prometheus:
     image: prom/prometheus:v2.54.1
+    user: "65534:65534"
     container_name: prometheus
     restart: unless-stopped
     ports:
@@ -50,9 +54,28 @@ services:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./prometheus/rules.yml:/etc/prometheus/rules.yml:ro
       - prometheus-data:/prometheus
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 1g
+    cpus: 1.0
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
   alertmanager:
     image: prom/alertmanager:v0.28.0
+    user: "65534:65534"
     container_name: alertmanager
     restart: unless-stopped
     ports:
@@ -63,23 +86,66 @@ services:
     volumes:
       - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
       - alertmanager-data:/alertmanager
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 256m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9093/-/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
 
   grafana:
     image: grafana/grafana:11.1.0
+    user: "472:472"
     container_name: grafana
     restart: unless-stopped
     ports:
       - "127.0.0.1:3001:3000"
     environment:
       GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: change-this-password
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
       GF_USERS_ALLOW_SIGN_UP: "false"
+    secrets:
+      - grafana_admin_password
     volumes:
       - grafana-data:/var/lib/grafana
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 512m
+    cpus: 1.0
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
 
   node-exporter:
     image: prom/node-exporter:v1.8.2
+    user: "65534:65534"
     container_name: node-exporter
     restart: unless-stopped
     command:
@@ -89,6 +155,28 @@ services:
       - /:/host:ro,rslave
     ports:
       - "127.0.0.1:9100:9100"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 128m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9100/metrics"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+secrets:
+  grafana_admin_password:
+    file: ./secrets/grafana_admin_password.txt
 
 volumes:
   prometheus-data:
@@ -222,7 +310,8 @@ Alertmanager datasource veya plugin kullanıyorsanız sonradan ekleyin.
 
 ```bash
 cd /opt/monitoring
-docker compose up -d
+docker compose config --quiet
+docker compose up -d --wait
 docker compose ps
 ```
 
@@ -263,4 +352,4 @@ Grafana'da ilk bakılacak dashboard'lar:
 - Tek sunucu için bu stack yeterli midir? Evet, başlangıç için yeterlidir.
 - Remote host'lar nasıl eklenir? `scrape_configs` içine yeni target'lar eklenir.
 - Node exporter şart mı? Host health için evet, en azından bir host exporter gerekir.
-- Grafana admin password'ü ne olacak? İlk login sonrası değiştirin ve secrets yönetimine taşıyın.
+- Grafana admin password'ü ne olacak? Yukarıdaki gibi `GF_SECURITY_ADMIN_PASSWORD__FILE` (çift alt çizgi) üzerinden yalnızca `472:472` (`600`) izinli bir secret dosyasından okutun; parolayı düz `environment` içine yazmayın.

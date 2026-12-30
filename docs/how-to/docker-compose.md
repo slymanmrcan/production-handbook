@@ -31,99 +31,80 @@ Tüm bunları elle (`docker run ...`) yönetmek kabus olur. Compose, tüm bu ser
 
 ### 2.1. Minimal Örnek
 
+Aşağıdaki eğitim kesitlerinde yalnızca ilgili alanlar gösterilir. Çalışan bir sistem için [Compose şablonunu](../file-templates/docker-compose.md) ve her servisin güvenlik, sağlık, log ve kaynak ayarlarını birlikte kullanın. Compose v2 dosyasına `version` alanı eklemek gerekmez.
+
 ```yaml
-# Modern syntax (Compose V2+)
 services:
   web:
-    image: nginx:alpine
-    ports:
-      - "80:80"
+    image: nginxinc/nginx-unprivileged:1.28-alpine
+    expose: ["8080"]
 ```
-
-> [!WARNING]
-> **`version:` Artık Obsolete!**
-> Docker Compose V2'de `version:` key'i **tamamen görmezden geliniyor**. Belirtmenize gerek yok, hatta Docker resmi olarak kaldırmanızı öneriyor.
-
-Bu kadar! `docker compose up -d` dediğinizde Nginx ayağa kalkar.
 
 ### 2.2. Gerçek Dünya Örneği (Full-Stack App)
 
-```yaml
-# Modern syntax (version key yok)
+Proxy ve uygulama aynı Docker ağındaysa tarayıcı API’ye aynı alan adındaki `/api` yolundan ulaşır. Yolu proxy, `backend:5000` hedefine iletir. Servis adları yalnızca ortak Docker ağında çözümlenir.
 
+```yaml
 services:
-  # Frontend (React/Next.js)
+  proxy:
+    image: nginxinc/nginx-unprivileged:1.28-alpine
+    ports: ["80:8080", "443:8443"]
+    networks: [frontend_net]
+    volumes:
+      - ./default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs:/etc/nginx/certs:ro
   frontend:
     build: ./frontend
-    ports:
-      - "3000:3000"
-    environment:
-      - NEXT_PUBLIC_API_URL=http://backend:5000
-    depends_on:
-      - backend
-    restart: unless-stopped
-
-  # Backend (Node.js/Python/.NET)
+    expose: ["3000"]
+    networks: [frontend_net]
   backend:
     build: ./backend
-    ports:
-      - "5000:5000"
+    expose: ["5000"]
+    networks: [frontend_net, backend_net]
     environment:
-      - DATABASE_URL=postgresql://user:pass@db:5432/myapp
-      - REDIS_URL=redis://cache:6379
+      DB_HOST: db
+      DB_USER: app
+      DB_PASSWORD_FILE: /run/secrets/app_password
+    secrets: [app_password]
     depends_on:
       db:
         condition: service_healthy
-      cache:
-        condition: service_started
-    volumes:
-      - ./backend/uploads:/app/uploads
-    restart: unless-stopped
-
-  # PostgreSQL Database
   db:
     image: postgres:16-alpine
+    user: postgres
+    networks: [backend_net]
     environment:
-      POSTGRES_USER: user
-      POSTGRES_PASSWORD: pass
       POSTGRES_DB: myapp
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_admin
+    secrets: [db_admin]
+    volumes: [db_data:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U user"]
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "myapp"]
       interval: 10s
       timeout: 5s
       retries: 5
-    restart: unless-stopped
-
-  # Redis Cache
-  cache:
-    image: redis:7-alpine
-    command: redis-server --appendonly yes
-    volumes:
-      - redis_data:/data
-    restart: unless-stopped
-
-  # Nginx Reverse Proxy
-  nginx:
-    image: nginx:alpine
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./nginx/ssl:/etc/nginx/ssl:ro
-    depends_on:
-      - frontend
-      - backend
-    restart: unless-stopped
-
 volumes:
-  postgres_data:
-  redis_data:
+  db_data:
+networks:
+  frontend_net: {}
+  backend_net:
+    internal: true
+secrets:
+  db_admin:
+    file: ./secrets/db_admin
+  app_password:
+    file: ./secrets/app_password
 ```
 
----
+Proxy yapılandırmasında `8080` ve `8443` dinleyicilerini, TLS dosyalarını ve upstream adreslerini tanımlayın. İlk kurulumda [uygulama rolünü](../recipes/postgres.md) ayrı oluşturun. API, `DB_PASSWORD_FILE` dosyasını okumalı ve `myapp` veritabanını hedeflemeli. `pg_isready` yalnızca sunucunun bağlantı kabul ettiğini sınar. API hesabının yetkilerini ayrıca test edin.
+
+```bash
+docker compose config --quiet
+docker compose ps
+docker inspect -f '{{json .HostConfig.PortBindings}}' "$(docker compose ps -q db)"
+```
+
+Son iki komutu dağıtım sonrasında çalıştırın. DB port eşlemesi boş olmalı. Cache gerekiyorsa [Redis şablonundaki](../file-templates/redis.md) kimlik doğrulama ve kalıcılık ayarlarını kullanın.
 
 ## 3. Servis Tanımlama (Services) 🔧
 
@@ -159,7 +140,7 @@ services:
       context: .
       dockerfile: Dockerfile.prod
       cache_from:
-        - myapp:latest
+        - myapp:1.4.2
       labels:
         - "com.example.version=1.0"
       shm_size: "2gb"
@@ -167,29 +148,24 @@ services:
 
 ### 3.2. Ports (Port Mapping)
 
-```yaml
-services:
-  web:
-    ports:
-      - "8080:80" # Host:Container
-      - "443:443"
-      - "127.0.0.1:5432:5432" # Sadece localhost'tan erişilebilir
-```
-
-> [!WARNING]
-> **Güvenlik Uyarısı:** `ports:` kullanmak container'ı **tüm dünyaya** açar (UFW bypass eder).
-> Sadece localhost'tan erişim istiyorsanız: `127.0.0.1:8080:80`
-
-**Expose (Sadece Container'lar Arası):**
+Proxy host üzerindeyse Docker Engine 28.0.0 veya daha güncel bir sürümde uygulamayı yalnızca loopback adresine yayınlayın.
 
 ```yaml
 services:
   api:
-    expose:
-      - "5000" # Sadece diğer container'lar erişebilir, dışarıya açık DEĞİL
+    ports:
+      - "127.0.0.1:4000:5000"
 ```
 
+Host üzerindeki Nginx `http://127.0.0.1:4000` adresine gider. Proxy de konteynerdeyse `ports` satırını kaldırıp ortak ağdaki `http://api:5000` adresini kullanın. `expose` portu belgeler. Ağ üyeliği erişimi belirler.
+
+:::caution
+Host IP’si atlandığında Docker portu dış arayüzlere de yayımlayabilir. UFW'nin gelen trafik politikası bu yayını engellemeyebilir. [Port yayınlama](https://docs.docker.com/engine/network/port-publishing/) ve [Docker Gateway](../security/docker-gateway.md) kurallarını inceleyin.
+:::
+
 ### 3.3. Environment Variables
+
+Bu örnekleri hassas olmayan ayarlar için kullanın. `.env` ve ortama özel dosyaları Git dışında tutun. Parolaları [dosya tabanlı secret](../security/secrets.md) olarak verin.
 
 **Yöntem 1: Doğrudan Tanımlama**
 
@@ -198,7 +174,7 @@ services:
   app:
     environment:
       - NODE_ENV=production
-      - DATABASE_URL=postgresql://user:pass@db:5432/myapp
+      - DB_HOST=db
       - DEBUG=false
 ```
 
@@ -218,7 +194,7 @@ services:
 services:
   app:
     environment:
-      - API_KEY=${API_KEY} # Host'taki $API_KEY değişkenini kullan
+      - LOG_LEVEL=${LOG_LEVEL:-info}
 ```
 
 ### 3.4. Volumes (Veri Saklama)
@@ -280,6 +256,7 @@ services:
 networks:
   frontend_net:
   backend_net:
+    internal: true
 ```
 
 **İleri Seviye Network:**
@@ -437,8 +414,7 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    cap_add:
-      - NET_BIND_SERVICE
+    # Uygulama ayrıcalıksız bir portta dinler.
 ```
 
 ### 4.2. Logging
@@ -612,40 +588,7 @@ docker system prune -a --volumes
 
 ### 6.1. Basit Web App (Konsept)
 
-```yaml
-services:
-  # Backend
-  api:
-    build: ./backend
-    environment:
-      - DATABASE_URL=postgresql://user:pass@db:5432/myapp
-    depends_on:
-      db:
-        condition: service_healthy
-    restart: unless-stopped
-
-  # Database
-  db:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-    volumes:
-      - db_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 10s
-
-volumes:
-  db_data:
-```
-
-**Önemli Noktalar:**
-
-- ✅ `depends_on` ile service_healthy kullanımı
-- ✅ Named volumes (production için)
-- ✅ Environment variables
-- ✅ Health checks
-- ✅ Restart policy
+Bölüm 2.2’deki API ve PostgreSQL ikilisini kullanın. API yalnızca DB hazır olduğunda başlar. DB daha sonra yeniden başlarsa API bağlantıyı sınırlı aralıklarla yeniden denemelidir. `docker compose ps` ve uygulamanın hazır olma uç noktasıyla doğrulayın.
 
 ### 6.2. Microservices (Konsept)
 
@@ -653,23 +596,14 @@ volumes:
 services:
   gateway:
     build: ./gateway
-    ports:
-      - "80:80"
-    networks:
-      - frontend
-      - backend
-
+    networks: [frontend]
   service-a:
     build: ./services/a
-    expose:
-      - "5001"
-    networks:
-      - backend # Sadece backend network'ünde
-
+    expose: ["5001"]
+    networks: [frontend, backend]
   db:
     image: postgres:16-alpine
-    networks:
-      - backend # Dış dünyadan izole
+    networks: [backend]
 
 networks:
   frontend:
@@ -771,7 +705,7 @@ docker volume ls
 docker volume inspect <volume_name>
 
 # Volume'ü backup al
-docker run --rm -v <volume_name>:/data -v $(pwd):/backup alpine tar czf /backup/backup.tar.gz /data
+docker run --rm -v <volume_name>:/data -v "$(pwd):/backup" alpine:3.22 tar czf /backup/backup.tar.gz /data
 ```
 
 ### 7.2. Debug Teknikleri
@@ -839,14 +773,14 @@ services:
 ```yaml
 services:
   app:
-    image: myapp
+    image: myapp:1.4.2
 
   db:
     image: postgres:16-alpine
 
   # Sadece debug modunda çalışsın
   debug-tools:
-    image: nicolaka/netshoot
+    image: alpine:3.22
     profiles:
       - debug
     command: sleep infinity
@@ -890,7 +824,7 @@ services:
 
 ## 9. Checklist: Production-Ready Compose 📋
 
-- [ ] **Secrets yönetimi** - Şifreler `.env` veya secrets ile
+- [ ] **Secrets yönetimi** - Parolalar dosya tabanlı secret olarak teslim ediliyor
 - [ ] **Health checks** - Tüm kritik servislerde
 - [ ] **Resource limits** - CPU/Memory limitleri tanımlı
 - [ ] **Restart policy** - `unless-stopped` veya `always`

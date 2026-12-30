@@ -1,111 +1,79 @@
 # Otomasyon Rehberi: GitHub Actions 🤖
 
-Sürekli sunucuya girip `git pull`, `docker compose up -d` yapmaktan yoruldunuz mu?
-GitHub Actions ile "Push to Deploy" (Kodu at, sunucu güncellensin) yapısını kuralım.
+Bu akış, CI tarafından derlenip taranmış bir imajı onaydan sonra sunucuya dağıtır. Dağıtım sırasında kaynak ağacı veya anahtar dosyaları sunucuya kopyalanmaz.
 
-## 1. Mantık Nedir?
+## 1. Dağıtım sınırı
 
-1.  Bilgisayarınızda kodu düzenler ve `git push` yaparsınız.
-2.  GitHub bunu görür ve **Action** (işçi) başlatır.
-3.  GitHub'ın işçisi, sizin sunucunuza **SSH** ile bağlanır.
-4.  Belirlediğiniz komutları (örn: `deploy.sh`) çalıştırır.
+[Güvenli CI/CD hattındaki](../how-to/cicd-deploy.md) `build-and-push` işini, kısıtlı `deployer` hesabını ve root sahipliğinde `deploy-app.sh` betiğini hazırlayın. Sunucunun Compose dizinine, betiğe ve sürüm kaydına `deployer` yazamamalı. Registry’de sürüm etiketlerinin üzerine yazılmasını engelleyin.
 
----
+## 2. Hazırlık
 
-## 2. Hazırlık (Secrets) 🔐
+GitHub'da `production` ortamını koruyun. Yalnızca korumalı `main` dalından dağıtıma izin verin ve onaylayıcıları belirleyin. Aşağıdaki değerleri ortam sırlarına ekleyin.
 
-Sunucu şifrenizi kodun içine (yml dosyasına) **ASLA** yazmayın. GitHub'ın "Secrets" kasasını kullanın.
+| Ad | İçerik |
+| --- | --- |
+| `DEPLOY_HOST` | Sunucunun doğrulanmış DNS adı |
+| `DEPLOY_PORT` | SSH yönetim portu |
+| `DEPLOY_SSH_KEY` | Yalnızca bu dağıtıma ayrılmış özel anahtar |
+| `DEPLOY_HOST_KEY` | Güvenilir yönetim kanalından doğrulanmış tam `known_hosts` satırı. Özel portta adres biçimi `[host]:port` olur. |
 
-1.  GitHub Reponuz -> **Settings** -> **Secrets and variables** -> **Actions** -> **New repository secret**.
-2.  Şu bilgileri ekleyin:
+Kişisel SSH anahtarını kullanmayın. Anahtarı terminale veya iş günlüklerine yazdırmayın. [GitHub’ın önerdiği gibi](https://docs.github.com/en/actions/reference/security/secure-use) tüm `uses:` referanslarını kaynağını doğruladığınız tam commit SHA değerine sabitleyin.
 
-| Secret Adı | Değer (Örnek)           | Açıklama                                  |
-| :--------- | :---------------------- | :---------------------------------------- |
-| `HOST_IP`  | `1.2.3.4`               | Sunucunuzun IP adresi.                    |
-| `SSH_USER` | `deployer`              | Bağlanacak kullanıcı (root kullanmayın).  |
-| `SSH_KEY`  | `-----BEGIN OPENSSH...` | Private Key'inizin (`id_ed25519`) tamamı. |
+## 3. Dağıtım işi
 
-> **İpucu:** Private Key'i almak için: `cat ~/.ssh/id_ed25519` (Kendi bilgisayarınızdaki değil, sunucuya erişimi olan bir key olmalı. Genelde yeni bir key pair üretilip Public olan sunucuya, Private olan GitHub'a verilir.)
-
----
-
-## 3. Workflow Dosyası (`.yml`) 📄
-
-Reponuzda `.github/workflows/deploy.yml` dosyasını oluşturun ve yapıştırın:
+Aşağıdaki `deploy` işini mevcut workflow'un `jobs` bölümüne ekleyin. `build-and-push` işi `image_tag` çıktısını `sha-` ve commit'in ilk 12 karakteri biçiminde sağlamalı. İmaj taraması başarısız olduğunda bu iş çalışmamalı.
 
 ```yaml
-name: Deploy to Server 🚀
-
-# Ne zaman çalışsın? (Sadece main branch'e push gelince)
-on:
-  push:
-    branches:
-      - main
-
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: build-and-push
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {}
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v3
-
-      - name: Pre-Flight Check (Uçuş Öncesi Kontrol) 🛡️
-        uses: appleboy/ssh-action@master
-        with:
-          host: ${{ secrets.HOST_IP }}
-          username: ${{ secrets.SSH_USER }}
-          key: ${{ secrets.SSH_KEY }}
-          port: 2222
-          script: |
-            # 1. Disk Dolu mu? (>%90 ise Dur)
-            if [ $(df / | awk 'NR==2 {print $5}' | tr -d %) -gt 90 ]; then
-              echo "❌ DISK DOLU! Deploy iptal ediliyor."
-              exit 1
-            fi
-
-            # 2. Docker çalışıyor mu?
-            if ! systemctl is-active --quiet docker; then
-               echo "❌ Docker çalışmıyor!"
-               exit 1
-            fi
-            echo "✅ Sistem deploy için uygun."
-
-      - name: Copy Files via SCP (Dosyaları Yükle)
-        uses: appleboy/scp-action@master
-        with:
-          host: ${{ secrets.HOST_IP }}
-          username: ${{ secrets.SSH_USER }}
-          key: ${{ secrets.SSH_KEY }}
-          port: 2222
-          source: "."
-          target: "/home/${{ secrets.SSH_USER }}/app"
-
-      - name: Execute Remote SSH (Komut Çalıştır)
-        uses: appleboy/ssh-action@master
-        with:
-          host: ${{ secrets.HOST_IP }}
-          username: ${{ secrets.SSH_USER }}
-          key: ${{ secrets.SSH_KEY }}
-          port: 2222
-          script: |
-            echo "🚀 Deployment Basliyor..."
-            cd /home/${{ secrets.SSH_USER }}/app
-
-            # Sunucuda /usr/local/bin altinda tuttugunuz scriptlerin varligini kontrol et
-            test -x /usr/local/bin/maintenance.sh
-
-            # Docker containerlari yenile (Ornek)
-            # docker compose down && docker compose up -d --build
-
-            # Bakim scriptini calistir
-            /usr/local/bin/maintenance.sh
-
-            echo "✅ Deployment Tamamlandi!"
+      - name: Onaylı sürümü dağıt
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+          IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$IMAGE_TAG" == "sha-${GITHUB_SHA:0:12}" ]]
+          [[ "$DEPLOY_PORT" =~ ^[0-9]{1,5}$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -f -- "$tmp/key" "$tmp/known_hosts"; rmdir "$tmp"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$DEPLOY_HOST_KEY" > "$tmp/known_hosts"
+          unset DEPLOY_SSH_KEY
+          ssh -T -i "$tmp/key" -p "$DEPLOY_PORT" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o GlobalKnownHostsFile=/dev/null \
+            "deployer@$DEPLOY_HOST" "$IMAGE_TAG"
 ```
 
-> **Not:** Bu repoda scriptler Markdown olarak dokümante edilir. `docs/scripts/library/*.md` içindeki kod bloklarını önce sunucuda `/usr/local/bin/*.sh` olarak oluşturup sonra CI içinde çağırın.
+### Sunucuda ön kontrol
 
----
+Aşağıdaki kontrolleri root sahipliğindeki dağıtım betiğinde etiket doğrulamasından sonra ve imaj çekilmeden önce çalıştırın. Dağıtım anahtarıyla ikinci bir kabuk açmayın.
+
+```bash
+set -Eeuo pipefail
+systemctl is-active --quiet docker
+docker_root=$(docker info --format '{{.DockerRootDir}}')
+used=$(df -P "$docker_root" | awk 'NR == 2 {gsub(/%/, "", $5); print $5}')
+[[ "$used" =~ ^[0-9]+$ && "$used" -lt 90 ]] || exit 1
+cd /opt/myapp
+IMAGE_TAG="$NEW_TAG" docker compose config --quiet
+```
 
 ## 4. Kritik: Ne Yapılır, Ne Yapılmaz? (Do's & Don'ts) 🛑
 
@@ -122,23 +90,20 @@ GitHub Actions çok güçlüdür ama yanlış kullanılırsa sunucuyu patlatır.
 ### ❌ YAPILMAMASI GEREKENLER (Don'ts)
 
 - **Root Kullanmak:** Asla `root` ile bağlanmayın. Bir hata tüm sunucuyu siler.
-- **Hassas Veri:** `.env` dosyasını repoya atmayın. Onu sunucuda elle oluşturun veya GitHub Secrets ile enjekte edin.
+- **Hassas Veri:** `.env` dosyasını repoya atmayın. Hassas değerleri yalnızca ilgili servisin okuyabildiği dosyalara teslim edin.
 - **Database Migration:** Otomatik yapmayın! Veri kaybı riski vardır. DB işlerini manuel ve yedekli yapın.
 
 ---
 
-## 5. Güvenlik Uyarısı ⚠️
+## 5. Doğrulama
 
-Bu yöntemde GitHub'a (Microsoft'a) sunucunuzun anahtarını veriyorsunuz.
+Sunucuda yönetici hesabıyla çalıştırın.
 
-- **Risk:** GitHub hacklenirse veya hesabınız çalınırsa sunucunuza girebilirler.
-- **Önlem 1:** GitHub hesabınızda **2FA (İki Aşamalı Doğrulama)** mutlaka açık olsun.
-- **Önlem 2:** Kullandığınız SSH Key'i sunucuda `root` yetkisine boğmayın. Sadece deploy yapabilen kısıtlı bir kullanıcı (`deployer`) kullanın.
+```bash
+sudo bash -n /usr/local/sbin/deploy-app.sh
+sudo visudo -cf /etc/sudoers.d/deployer
+sudo sshd -t
+sudo stat -c '%U:%G %a %n' /usr/local/sbin/deploy-app.sh /opt/myapp/compose.yaml
+```
 
-## 6. Özet
-
-Bu yapı kurulduktan sonra:
-
-1.  Kodda değişiklik yap.
-2.  `git push origin main` de.
-3.  Arkanı yaslan, GitHub 1 dakika içinde sunucunu güncellesin. ☕
+İzole staging ortamında bilinmeyen host anahtarının bağlantıyı, hatalı sürüm etiketinin dağıtımı durdurduğunu doğrulayın. Geçerli sürümde sağlık kontrolü geçmeli. Başarısız kontrolde [geri dönüş kaydını](../runbooks/deploy-rollback.md) ve son sağlam sürümün sağlık yanıtını doğrulayın.

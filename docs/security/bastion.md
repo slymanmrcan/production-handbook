@@ -26,15 +26,29 @@ Bu sunucu üzerinde **hiçbir uygulama çalışmamalıdır**. Sadece SSH servisi
 
 Standart güvenlik önlemlerini (Key-only auth, root login disable) uygulayın. Ek olarak:
 
-**_/etc/ssh/sshd_config_**
+Bu örnekte geçiş hesabı `jumpops`, hedef `10.0.0.5:2222` ve bastion portu `22`. Genel ayarları etkin SSH yapılandırmasının global bölümünde, `Match` bloğunu dosyanın sonunda düzenleyin. Mevcut anahtar ve ikinci faktör kurallarınızı koruyun.
 
-```bash
-# Sadece forwarding ve jump için izin ver
-AllowTcpForwarding yes
+```text
+PermitRootLogin no
+AllowAgentForwarding no
 X11Forwarding no
 PermitTunnel no
-AllowAgentForwarding yes
+AllowTcpForwarding no
+
+Match User jumpops
+    AllowTcpForwarding local
+    PermitOpen 10.0.0.5:2222
+    AllowStreamLocalForwarding no
+    MaxSessions 0
 ```
+
+[OpenSSH ayarlarında](https://man.openbsd.org/sshd_config) `MaxSessions 0` bu hesaptan kabuk ve alt sistem oturumlarını engeller. `ProxyJump` için hedefe giden yerel TCP yönlendirmesi açık kalır. Sunucuyu ayrı bir yönetici hesabıyla yönetin. `DisableForwarding yes` veya anahtar kısıtları yönlendirmeyi engelliyorsa bağlantı kurulmaz.
+
+```bash
+sudo sshd -t && sudo sshd -T -C user=jumpops,host=ops.example.com,addr=192.0.2.10 | grep -E '^(allowagentforwarding|allowtcpforwarding|permitopen|maxsessions|disableforwarding) '
+```
+
+Beklenen değerler sırasıyla ayar adlarına göre `no`, `local`, `10.0.0.5:2222`, `0` ve `no`. Testte yönetici IP’nizi kullanın. Bağımsız konsol erişimini doğrulayın. Mevcut oturumu kapatmadan `sudo sshd -t && sudo systemctl reload ssh` çalıştırıp ikinci bir terminalden bağlantıyı sınayın.
 
 ### Adım 2: 2FA (Google Authenticator)
 
@@ -43,13 +57,15 @@ _(Detaylar için [Google Auth (2FA)](2fa.md) sayfasına bakın)_
 
 ### Adım 3: Firewall (Kritik!)
 
-Sadece yöneticilerin IP adreslerine izin verin.
+Önce mevcut kuralları denetleyin. Örnek adresi gerçek yönetim adresinizle değiştirin. Bu örnekte UFW etkin ve varsayılan gelen trafik politikası `deny` olmalıdır.
 
 ```bash
-sudo ufw default deny incoming
-sudo ufw allow from 88.241.x.x to any port 22
-sudo ufw enable
+sudo ufw status verbose
+sudo ufw insert 1 allow from 192.0.2.10 to any port 22 proto tcp
+sudo ufw status numbered
 ```
+
+İkinci bir terminalden doğrulama yapmadan eski erişim kuralını kaldırmayın. Geniş izinleri hem IPv4 hem IPv6 için ayrıca denetleyin.
 
 ## 3. Bağlantı (Client Usage)
 
@@ -60,42 +76,46 @@ Bastion kullanmak zor veya yavaş değildir. `ProxyJump` özelliği ile sanki di
 ```bash
 # Format: ssh -J <bastion-user>@<bastion-host> <target-user>@<target-host>
 
-ssh -J admin@bastion.example.com root@10.0.0.5
+ssh -J jumpops@bastion.example.com -p 2222 ops@10.0.0.5
 ```
 
-Terminal size önce Bastion şifresini/anahtarını sorar (veya bilgisayarınızdaki key'i kullanır), sonra hedef sunucuya sizi fırlatır.
+İki sunucunun anahtar parmak izlerini ayrı ayrı güvenilir kanaldan doğrulayın.
 
-### Yöntem 2: SSH Config (Otomatik) 🚀
+### Yöntem 2: SSH Config
 
-Bilgisayarınızdaki `~/.ssh/config` dosyasına şu ayarı yapın.
+İstemcinin `~/.ssh/config` dosyasında daha geniş `Host *` kurallarından önce tanımlayın. [ProxyJump](https://man.openbsd.org/ssh_config#ProxyJump) kullanırken hedef anahtarı istemcide kalır.
 
 ```ssh
-# 1. Bastion Sunucusu
-Host bastion
+Host jump
     HostName bastion.example.com
-    User admin
-    IdentityFile ~/.ssh/id_rsa
+    User jumpops
+    Port 22
+    IdentityFile ~/.ssh/id_ed25519_jump
+    IdentitiesOnly yes
+    ForwardAgent no
 
-# 2. Arka Plandaki Sunucular (Private IP)
-Host app-server
+Host db-lab
     HostName 10.0.0.5
-    User root
-    # Sihirli satır: Bastion üzerinden yap
-    ProxyJump bastion
+    User ops
+    Port 2222
+    IdentityFile ~/.ssh/id_ed25519_ops
+    IdentitiesOnly yes
+    ForwardAgent no
+    ProxyJump jump
 ```
-
-Artık sadece sunucu ismini yazmanız yeterli:
 
 ```bash
-ssh app-server
+ssh -G jump | grep -E '^(user|hostname|port|forwardagent) '
+ssh -G db-lab | grep -E '^(user|hostname|port|forwardagent|proxyjump) '
+ssh db-lab
 ```
 
-_Arka planda otomatik olarak Bastion üzerinden tünel açılır._
+Her iki istemci profilinde `forwardagent no`, hedefte `proxyjump jump` beklenir. Hedef sunucunun olay kayıtlarını da kontrol edin.
 
 ## 4. Avantajlar
 
 1.  **Tek Noktadan Denetim:** Kimin ne zaman bağlandığını sadece Bastion loglarına bakarak görebilirsiniz.
-2.  **Yama Yönetimi:** Sadece tek bir sunucunun SSH servisini güncellemek ve korumakla yükümlüsünüz.
+2.  **Yama Yönetimi:** Bastion ve hedef sunucuların SSH güncellemelerini birlikte planlayın.
 3.  **İzolasyon:** Arka plandaki veritabanı veya uygulama sunucularını `0.0.0.0`'a açmanıza gerek kalmaz.
 
 ## 5. Farklı Ağ Senaryoları
@@ -115,20 +135,15 @@ Saldırgan App Server'a istese de ulaşamaz çünkü internete kapalıdır. Bast
 
 Eğer Bastion AWS'de, App Server ise başka bir veri merkezindeyse ve aralarında özel bir ağ (VPN/VPC Peering) yoksa:
 
-- **Bastion:** Public IP (`88.x.x.x`)
-- **App Server:** Public IP (`99.x.x.x`)
+- Bastion çıkış adresi için `198.51.100.10`, hedef için `203.0.113.20` örneğini kendi sabit adreslerinizle değiştirin.
+- `PermitOpen` ve hedef `HostName` değerlerini yeni adresle eşleştirin. Özel ağdaki örneğin `2222` yönetim portunu koruyun. SSH değişikliğini yukarıdaki yöntemle sınayın.
 
-**Güvenlik Kuralı (Whitelist):**
-App Server 'herkese' açık IP'ye sahip olsa bile, Firewall (UFW) kuralı ile **sadece Bastion'un IP'sini** kabul etmelidir.
-
-**App Server üzerinde:**
+Hedef sunucuda varsayılan gelen trafik politikası `deny` iken önce bastion kaynağını izin listesine alın.
 
 ```bash
-# 1. Herkese kapat
-sudo ufw deny 22
-
-# 2. SADECE Bastion sunucusuna aç
-sudo ufw allow from 88.x.x.x to any port 22
+sudo ufw status verbose
+sudo ufw insert 1 allow from 198.51.100.10 to any port 2222 proto tcp
+sudo ufw status numbered
 ```
 
-Böylece App Server internete açık olsa bile, Bastion dışında kimse SSH yapamaz.
+İkinci terminalden `ssh db-lab` ile doğrulayın. Sonra geniş SSH izinlerini [güvenlik duvarı rehberine](firewall.md) göre kaldırın. Bulut güvenlik grubunda ve IPv6 kurallarında da aynı erişim sınırını kontrol edin.

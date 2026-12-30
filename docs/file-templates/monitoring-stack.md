@@ -1,24 +1,28 @@
 # Monitoring Stack (Production Ready) 📊
 
-Modern production ortamlarında **Prometheus + Grafana + Exporters** kombinasyonu endüstri standardıdır. Bu template ile tam bir monitoring altyapısı kurabilirsiniz.
+Modern production ortamlarında **Prometheus + Grafana + Alertmanager + Node Exporter** kombinasyonu standart izleme temelidir. Bu şablon, sabitlenmiş imaj sürümleri, dosya tabanlı sırlar ve konteyner sertleştirmesi ile üretime hazır bir yapı sunar.
 
 ## Hardening Kararları
 
-Bu stack doğası gereği host ve container metriklerine dokunur; yani normal bir web uygulamasından daha yüksek güven ilişkisi ister.
+Bu stack host ve konteyner metriklerine erişir; bu nedenle dar yetki ve ağ izolasyonu kritiktir:
 
-- Bütün UI portlarını localhost'a bind edin, dış erişimi reverse proxy + auth ile açın.
-- Kör `latest` tag kullanmayın; ilk kurulumdan önce sürüm pinleyin.
-- Grafana admin parolasını düz environment satırında bırakmayın; secret file veya opsiyonel env dosyasına taşıyın.
-- cAdvisor host düzeyi erişim ister; container metrikleri gerekmiyorsa tamamen kaldırın.
-- Exporter'lar için ayrı public port açmayın; Prometheus'un aynı network içinden scrape etmesi yeterlidir.
+- Bütün arayüz ve tanılama portları yalnızca `127.0.0.1` loopback arayüzüne bağlanır; dış erişim gerekiyorsa reverse proxy + kimlik doğrulama veya SSH tüneli kullanılır.
+- `:latest` etiketi kullanılmaz; tüm imajlar açık sürüm etiketiyle sabitlenir.
+- Grafana yönetici parolası (`GF_SECURITY_ADMIN_PASSWORD__FILE` — **çift alt çizgi**), Alertmanager SMTP/webhook sırları (`smtp_auth_password_file`, `api_url_file`) ve exporter parolaları düz `environment` yerine Docker `secrets` dosyalarından okunur.
+- `cAdvisor` host düzeyinde geniş erişim istediği için varsayılan başlatmada kapalıdır (`profiles: ["cadvisor"]`); konteyner metrikleri gerekmiyorsa etkinleştirmeyin.
+- Prometheus'a `/var/run/docker.sock` bağlamayın; hedefleri sabit liste veya ayrı izole exporter'lar üzerinden toplayın.
 
 ---
 
 ## 🏗️ Klasör Yapısı
 
 ```text
-monitoring/
+/opt/monitoring/
 ├── docker-compose.yml
+├── secrets/
+│   ├── grafana_admin_password.txt
+│   ├── alertmanager_smtp_password.txt
+│   └── alertmanager_slack_webhook.txt
 ├── prometheus/
 │   ├── prometheus.yml
 │   ├── alerts.yml
@@ -28,8 +32,7 @@ monitoring/
 │   │   ├── datasources/
 │   │   │   └── prometheus.yml
 │   │   └── dashboards/
-│   │       ├── dashboard.yml
-│   │       └── node-exporter.json
+│   │       └── dashboard.yml
 │   └── data/
 └── alertmanager/
     ├── config.yml
@@ -38,17 +41,58 @@ monitoring/
 
 ---
 
+## 🔐 Sır ve Dizin Hazırlığı
+
+Yeni bir kurulumda veri dizinlerini ve sır dosyalarını ilgili konteyner kullanıcılarının (`65534:65534` Prometheus/Alertmanager, `472:472` Grafana) okuyabileceği şekilde hazırlayın. Sır dosyalarını Git dışında tutun.
+
+```bash
+set -Eeuo pipefail
+umask 077
+
+sudo install -d -m 755 /opt/monitoring
+cd /opt/monitoring
+mkdir -p prometheus/data grafana/data grafana/provisioning/datasources grafana/provisioning/dashboards alertmanager/data
+install -d -m 700 secrets
+
+# Grafana yönetici parolası (472:472)
+(
+  set -C
+  openssl rand -hex 24 > secrets/grafana_admin_password.txt
+)
+sudo chown 472:472 secrets/grafana_admin_password.txt
+
+# Alertmanager sırları (65534:65534) — satır sonu karakteri bırakmadan yazın
+# Aşağıdaki değerleri kendi SMTP uygulama parolanız ve webhook URL'nizle doldurun:
+(
+  set -C
+  printf '%s' 'REPLACE_WITH_SMTP_APP_PASSWORD' > secrets/alertmanager_smtp_password.txt
+  printf '%s' 'https://hooks.slack.com/services/REPLACE/ME/WEBHOOK' > secrets/alertmanager_slack_webhook.txt
+)
+sudo chown 65534:65534 secrets/alertmanager_smtp_password.txt secrets/alertmanager_slack_webhook.txt
+
+# Veri dizini sahiplikleri
+sudo chown -R 65534:65534 prometheus/data alertmanager/data
+sudo chown -R 472:472 grafana/data
+
+sudo stat -c '%u:%g %a %n' secrets/*.txt
+```
+
+> [!NOTE]
+> Alertmanager `smtp_auth_password_file` ve `api_url_file` okurken sondaki fazladan yeni satır karakteri kimlik doğrulama hatasına yol açabilir; bu nedenle sır dosyalarını `printf '%s'` ile yazın.
+
+---
+
 ## 🐳 Docker Compose Dosyası
 
-```yaml
-version: "3.8"
+`/opt/monitoring/docker-compose.yml`:
 
+```yaml
 services:
-  # Prometheus - Metrics toplama
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:v2.54.1
+    user: "65534:65534"
     container_name: prometheus
-    restart: always
+    restart: unless-stopped
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
@@ -64,20 +108,37 @@ services:
       - ./prometheus/data:/prometheus
     networks:
       - monitoring
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
     mem_limit: 1g
     cpus: 1.0
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
-  # Grafana - Görselleştirme
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:11.1.0
+    user: "472:472"
     container_name: grafana
-    restart: always
+    restart: unless-stopped
     environment:
-      - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=admin123 # ÖNEMLİ: Değiştirin!
-      - GF_USERS_ALLOW_SIGN_UP=false
-      - GF_SERVER_ROOT_URL=http://monitoring.example.com
-      - GF_INSTALL_PLUGINS=grafana-piechart-panel
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_ROOT_URL: https://monitoring.example.com
+    secrets:
+      - grafana_admin_password
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
@@ -86,14 +147,32 @@ services:
     networks:
       - monitoring
     depends_on:
-      - prometheus
+      prometheus:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
     mem_limit: 512m
+    cpus: 1.0
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
 
-  # Node Exporter - Sistem metrikleri
   node-exporter:
-    image: prom/node-exporter:latest
+    image: prom/node-exporter:v1.8.2
+    user: "65534:65534"
     container_name: node-exporter
-    restart: always
+    restart: unless-stopped
     command:
       - "--path.procfs=/host/proc"
       - "--path.sysfs=/host/sys"
@@ -104,16 +183,73 @@ services:
     volumes:
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
-      - /:/rootfs:ro
+      - /:/rootfs:ro,rslave
     networks:
       - monitoring
     pid: host
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 128m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9100/metrics"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
-  # cAdvisor - Container metrikleri
+  alertmanager:
+    image: prom/alertmanager:v0.28.0
+    user: "65534:65534"
+    container_name: alertmanager
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/alertmanager/config.yml"
+      - "--storage.path=/alertmanager"
+    ports:
+      - "127.0.0.1:9093:9093"
+    secrets:
+      - alertmanager_smtp_password
+      - alertmanager_slack_webhook
+    volumes:
+      - ./alertmanager/config.yml:/etc/alertmanager/config.yml:ro
+      - ./alertmanager/data:/alertmanager
+    networks:
+      - monitoring
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 256m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9093/-/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # İsteğe bağlı: Yalnızca konteyner içi metrik gerekiyorsa
+  # `docker compose --profile cadvisor up -d` ile etkinleştirin.
   cadvisor:
-    image: gcr.io/cadvisor/cadvisor:latest
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
     container_name: cadvisor
-    restart: always
+    profiles: ["cadvisor"]
+    restart: unless-stopped
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
@@ -124,36 +260,39 @@ services:
       - /dev/disk/:/dev/disk:ro
     networks:
       - monitoring
-    privileged: true
-    devices:
-      - /dev/kmsg
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 256m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
-  # Alertmanager - Alarm yönetimi
-  alertmanager:
-    image: prom/alertmanager:latest
-    container_name: alertmanager
-    restart: always
-    command:
-      - "--config.file=/etc/alertmanager/config.yml"
-      - "--storage.path=/alertmanager"
-    ports:
-      - "127.0.0.1:9093:9093"
-    volumes:
-      - ./alertmanager/config.yml:/etc/alertmanager/config.yml:ro
-      - ./alertmanager/data:/alertmanager
-    networks:
-      - monitoring
+secrets:
+  grafana_admin_password:
+    file: ./secrets/grafana_admin_password.txt
+  alertmanager_smtp_password:
+    file: ./secrets/alertmanager_smtp_password.txt
+  alertmanager_slack_webhook:
+    file: ./secrets/alertmanager_slack_webhook.txt
 
 networks:
   monitoring:
     driver: bridge
 ```
 
+> [!WARNING]
+> **cAdvisor güvenlik notu:** `cadvisor` host dosya sistemini salt-okunur da olsa geniş biçimde okur (`/var/run`, `/var/lib/docker`). İhtiyacınız yoksa `--profile cadvisor` bayrağını kullanmayın ve servisi kapalı tutun.
+
 ---
 
 ## ⚙️ Prometheus Konfigürasyonu
 
-`prometheus/prometheus.yml`:
+`/opt/monitoring/prometheus/prometheus.yml`:
 
 ```yaml
 global:
@@ -163,89 +302,56 @@ global:
     cluster: "production"
     region: "eu-west-1"
 
-# Alertmanager bağlantısı
 alerting:
   alertmanagers:
     - static_configs:
         - targets:
             - alertmanager:9093
 
-# Alert kuralları
 rule_files:
   - "alerts.yml"
 
-# Scrape hedefleri
 scrape_configs:
-  # Prometheus kendisi
   - job_name: "prometheus"
     static_configs:
-      - targets: ["localhost:9090"]
+      - targets: ["prometheus:9090"]
 
-  # Node Exporter (Sistem metrikleri)
   - job_name: "node-exporter"
     static_configs:
       - targets: ["node-exporter:9100"]
         labels:
           instance: "production-server"
 
-  # cAdvisor (Container metrikleri)
-  - job_name: "cadvisor"
-    static_configs:
-      - targets: ["cadvisor:8080"]
+  # cAdvisor profilini etkinleştirdiyseniz açın:
+  # - job_name: "cadvisor"
+  #   static_configs:
+  #     - targets: ["cadvisor:8080"]
 
-  # Docker container'ları otomatik keşfet
-  - job_name: "docker-containers"
-    docker_sd_configs:
-      - host: unix:///var/run/docker.sock
-    relabel_configs:
-      - source_labels: [__meta_docker_container_name]
-        target_label: container
-
-  # Postgres Exporter (eğer kuruluysa)
-  - job_name: "postgres"
-    static_configs:
-      - targets: ["postgres-exporter:9187"]
-
-  # Redis Exporter (eğer kuruluysa)
-  - job_name: "redis"
-    static_configs:
-      - targets: ["redis-exporter:9121"]
-
-  # Nginx Exporter (eğer kuruluysa)
-  - job_name: "nginx"
-    static_configs:
-      - targets: ["nginx-exporter:9113"]
-
-  # Blackbox Exporter (HTTP/HTTPS health check)
-  - job_name: "blackbox"
-    metrics_path: /probe
-    params:
-      module: [http_2xx]
-    static_configs:
-      - targets:
-          - https://example.com
-          - https://api.example.com
-    relabel_configs:
-      - source_labels: [__address__]
-        target_label: __param_target
-      - source_labels: [__param_target]
-        target_label: instance
-      - target_label: __address__
-        replacement: blackbox-exporter:9115
+  # Ek exporter kuruluysa ilgili hedefleri açın:
+  # - job_name: "postgres"
+  #   static_configs:
+  #     - targets: ["postgres-exporter:9187"]
+  #
+  # - job_name: "redis"
+  #   static_configs:
+  #     - targets: ["redis-exporter:9121"]
+  #
+  # - job_name: "nginx"
+  #   static_configs:
+  #     - targets: ["nginx-exporter:9113"]
 ```
 
 ---
 
 ## 🚨 Alert Kuralları
 
-`prometheus/alerts.yml`:
+`/opt/monitoring/prometheus/alerts.yml`:
 
 ```yaml
 groups:
   - name: system_alerts
     interval: 30s
     rules:
-      # Yüksek CPU kullanımı
       - alert: HighCPUUsage
         expr: 100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 80
         for: 5m
@@ -255,7 +361,6 @@ groups:
           summary: "High CPU usage on {{ $labels.instance }}"
           description: "CPU usage is above 80% (current: {{ $value }}%)"
 
-      # Yüksek Memory kullanımı
       - alert: HighMemoryUsage
         expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 85
         for: 5m
@@ -265,17 +370,15 @@ groups:
           summary: "High memory usage on {{ $labels.instance }}"
           description: "Memory usage is above 85% (current: {{ $value }}%)"
 
-      # Disk doluluk
       - alert: DiskSpaceLow
-        expr: (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) * 100 < 15
+        expr: (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"}) * 100 < 15
         for: 5m
         labels:
           severity: critical
         annotations:
           summary: "Low disk space on {{ $labels.instance }}"
-          description: "Disk space is below 15% (current: {{ $value }}%)"
+          description: "Disk space is below 15% on {{ $labels.mountpoint }}"
 
-      # Servis down
       - alert: ServiceDown
         expr: up == 0
         for: 2m
@@ -285,20 +388,19 @@ groups:
           summary: "Service {{ $labels.job }} is down"
           description: "{{ $labels.instance }} has been down for more than 2 minutes"
 
-      # Container restart
+      # cAdvisor etkinse konteyner yeniden başlama döngüsünü yakalar
       - alert: ContainerRestarting
-        expr: rate(container_last_seen{name!=""}[5m]) > 0
+        expr: changes(container_start_time_seconds{name!=""}[10m]) > 2
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: "Container {{ $labels.name }} is restarting"
-          description: "Container has restarted {{ $value }} times in the last 5 minutes"
+          summary: "Container {{ $labels.name }} is restarting frequently"
+          description: "Container restarted more than 2 times in 10 minutes"
 
   - name: application_alerts
     interval: 30s
     rules:
-      # HTTP 5xx hatalar
       - alert: HighErrorRate
         expr: rate(http_requests_total{status=~"5.."}[5m]) > 0.05
         for: 5m
@@ -308,7 +410,6 @@ groups:
           summary: "High error rate on {{ $labels.instance }}"
           description: "Error rate is {{ $value }} req/s"
 
-      # Yavaş response time
       - alert: SlowResponseTime
         expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m])) > 1
         for: 5m
@@ -323,17 +424,16 @@ groups:
 
 ## 📧 Alertmanager Konfigürasyonu
 
-`alertmanager/config.yml`:
+`/opt/monitoring/alertmanager/config.yml`:
 
 ```yaml
 global:
   resolve_timeout: 5m
-  smtp_smarthost: "smtp.gmail.com:587"
+  smtp_smarthost: "smtp.example.com:587"
   smtp_from: "alerts@example.com"
   smtp_auth_username: "alerts@example.com"
-  smtp_auth_password: "your-app-password"
+  smtp_auth_password_file: "/run/secrets/alertmanager_smtp_password"
 
-# Alarm yönlendirme
 route:
   group_by: ["alertname", "cluster", "service"]
   group_wait: 10s
@@ -341,19 +441,16 @@ route:
   repeat_interval: 12h
   receiver: "default"
   routes:
-    # Critical alarmlar hemen gönder
-    - match:
-        severity: critical
+    - matchers:
+        - severity="critical"
       receiver: "critical-alerts"
       continue: true
 
-    # Warning alarmlar 5 dakika bekle
-    - match:
-        severity: warning
+    - matchers:
+        - severity="warning"
       receiver: "warning-alerts"
       group_wait: 5m
 
-# Alıcılar
 receivers:
   - name: "default"
     email_configs:
@@ -365,26 +462,25 @@ receivers:
     email_configs:
       - to: "oncall@example.com"
         headers:
-          Subject: "🚨 [CRITICAL] {{ .GroupLabels.alertname }}"
-    # Slack entegrasyonu
+          Subject: "[CRITICAL] {{ .GroupLabels.alertname }}"
     slack_configs:
-      - api_url: "https://hooks.slack.com/services/YOUR/WEBHOOK/URL"
+      - api_url_file: "/run/secrets/alertmanager_slack_webhook"
         channel: "#alerts"
-        title: "🚨 Critical Alert"
+        send_resolved: true
+        title: "Critical Alert"
         text: "{{ range .Alerts }}{{ .Annotations.description }}{{ end }}"
 
   - name: "warning-alerts"
     email_configs:
       - to: "team@example.com"
         headers:
-          Subject: "⚠️ [WARNING] {{ .GroupLabels.alertname }}"
+          Subject: "[WARNING] {{ .GroupLabels.alertname }}"
 
-# Alarm susturma
 inhibit_rules:
-  - source_match:
-      severity: "critical"
-    target_match:
-      severity: "warning"
+  - source_matchers:
+      - severity="critical"
+    target_matchers:
+      - severity="warning"
     equal: ["alertname", "instance"]
 ```
 
@@ -392,7 +488,7 @@ inhibit_rules:
 
 ## 📊 Grafana Datasource Provisioning
 
-`grafana/provisioning/datasources/prometheus.yml`:
+`/opt/monitoring/grafana/provisioning/datasources/prometheus.yml`:
 
 ```yaml
 apiVersion: 1
@@ -404,151 +500,173 @@ datasources:
     url: http://prometheus:9090
     isDefault: true
     editable: false
-
 ```
 
 Loki datasource ve Grafana Alloy kurulumu için [Merkezi Loglama](../how-to/centralized-logging.md) rehberini kullanın.
 
 ---
 
-## 🚀 Başlatma
+## 🚀 Başlatma ve Doğrulama (Deployment Verification)
+
+Stack'i başlatmadan önce Compose dosyasını doğrulayın, ardından ayağa kaldırın:
 
 ```bash
-# Klasörleri oluştur
-mkdir -p prometheus/data grafana/data alertmanager/data
-
-# İzinleri ayarla
-sudo chown -R 65534:65534 prometheus/data
-sudo chown -R 472:472 grafana/data
-
-# Stack'i başlat
-docker compose up -d
-
-# Logları kontrol et
-docker compose logs -f
+cd /opt/monitoring
+docker compose config --quiet
+docker compose up -d --wait
 ```
 
-> [!WARNING]
-> İlk boot'tan önce en az şu üç şeyi değiştirin: image tag pinleme, Grafana admin parolası, Alertmanager SMTP secret yönetimi.
-
----
-
-## 🔗 Erişim URL'leri
-
-| Servis            | URL                           | Varsayılan Giriş |
-| :---------------- | :---------------------------- | :--------------- |
-| **Grafana**       | http://localhost:3000         | admin / admin123 |
-| **Prometheus**    | http://localhost:9090         | -                |
-| **Alertmanager**  | http://localhost:9093         | -                |
-| **Node Exporter** | http://localhost:9100/metrics | -                |
-| **cAdvisor**      | http://localhost:8080         | -                |
-
----
-
-## Deployment Verification
+Çalışan servisleri, yapılandırma sözdizimini, loopback sınırlarını ve sır izolasyonunu doğrulayın:
 
 ```bash
+# 1. Tüm çekirdek servisler healthy olmalı
 docker compose ps
-ss -ltnp | rg ':(3000|8080|9090|9093|9100) '
+
+# 2. Yalnızca 127.0.0.1 üzerinde dinleme yapılmalı
+ss -ltnp | rg ':(3000|9090|9093|9100) '
+
+# 3. Hazırlık (readiness) uç noktaları 200 dönmeli
 curl -fsS http://127.0.0.1:9090/-/ready
 curl -fsS http://127.0.0.1:9093/-/ready
 curl -fsS http://127.0.0.1:3000/api/health
-docker compose logs --tail=100 prometheus grafana alertmanager
+
+# 4. Prometheus ve Alertmanager yapılandırmaları geçerli olmalı
+docker compose exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
+docker compose exec -T prometheus promtool check rules /etc/prometheus/alerts.yml
+docker compose exec -T alertmanager amtool check-config /etc/alertmanager/config.yml
+
+# 5. Grafana ortam değişkenlerinde düz metin parola bulunmamalı
+docker inspect grafana --format '{{json .Config.Env}}'
 ```
 
 Beklenen sonuç:
 
-- `docker compose ps` içinde ana servisler `Up` görünmeli.
-- Açık portlar sadece beklenen localhost bind'leri olmalı.
-- Prometheus ve Alertmanager readiness endpoint'leri `200` dönmeli.
-- Grafana health endpoint'i başarılı dönmeli.
-- Loglarda permission denied, bind error veya config parse hatası olmamalı.
+- `docker compose ps` çıktısında `prometheus`, `grafana`, `node-exporter` ve `alertmanager` servisleri `healthy` görünmeli.
+- `ss -ltnp` çıktısında `0.0.0.0` veya `[::]` yerine yalnızca `127.0.0.1` kayıtları yer almalı.
+- `promtool` ve `amtool` doğrulamaları `SUCCESS` döndürmeli.
+- `docker inspect grafana` çıktısında düz metin parola değil yalnızca `GF_SECURITY_ADMIN_PASSWORD__FILE=/run/secrets/grafana_admin_password` görünmeli.
 
 ---
 
-## 📈 Önerilen Grafana Dashboard'ları
+## 🔗 Yerel Erişim URL'leri
 
-```bash
-# Grafana'ya giriş yaptıktan sonra:
-# 1. Dashboards → Import
-# 2. Aşağıdaki ID'leri kullan:
-
-# Node Exporter Full
-1860
-
-# Docker Container & Host Metrics
-10619
-
-# Prometheus 2.0 Stats
-3662
-
-# Loki Dashboard
-13639
-```
+| Servis | Yerel Adres | Kimlik Bilgisi |
+| :--- | :--- | :--- |
+| **Grafana** | `http://127.0.0.1:3000` | `admin` + `secrets/grafana_admin_password.txt` |
+| **Prometheus** | `http://127.0.0.1:9090` | Yok (yalnızca loopback) |
+| **Alertmanager** | `http://127.0.0.1:9093` | Yok (yalnızca loopback) |
+| **Node Exporter** | `http://127.0.0.1:9100/metrics` | Yok (yalnızca loopback) |
 
 ---
 
-## 🔧 Ek Exporter'lar
+## 📈 Önerilen Grafana Dashboard ID'leri
+
+Grafana arayüzünde **Dashboards → Import** ekranından aşağıdaki topluluk panolarını içeri aktarabilirsiniz:
+
+- **1860** — Node Exporter Full
+- **3662** — Prometheus 2.0 Stats
+- **10619** — Docker Container & Host Metrics (yalnızca `cadvisor` etkinse)
+- **13639** — Loki Dashboard (merkezi loglama kuruluysa)
+
+---
+
+## 🔧 Ek Exporter Örnekleri (Sabit Sürüm + Dosya Sırları)
+
+Ek exporter'lar yalnızca ilgili veritabanı/servis iç ağına ve `monitoring` ağına bağlanır; host üzerinde public port yayınlamaz (`expose` ile yalnızca Prometheus erişir).
 
 ### Postgres Exporter
 
 ```yaml
 postgres-exporter:
-  image: prometheuscommunity/postgres-exporter
+  image: prometheuscommunity/postgres-exporter:v0.16.0
+  user: "65534:65534"
   container_name: postgres-exporter
-  restart: always
+  restart: unless-stopped
   environment:
-    DATA_SOURCE_NAME: "postgresql://user:password@postgres:5432/dbname?sslmode=disable"
-  ports:
-    - "127.0.0.1:9187:9187"
+    DATA_SOURCE_URI: "postgres:5432/postgres?sslmode=disable"
+    DATA_SOURCE_USER: "pg_exporter"
+    DATA_SOURCE_PASS_FILE: "/run/secrets/postgres_exporter_password"
+  secrets:
+    - postgres_exporter_password
+  expose:
+    - "9187"
   networks:
     - monitoring
+    - db_net
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 64
+  mem_limit: 128m
+  cpus: 0.25
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
 ```
 
 ### Redis Exporter
 
 ```yaml
 redis-exporter:
-  image: oliver006/redis_exporter
+  image: oliver006/redis_exporter:v1.66.0
+  user: "59000:59000"
   container_name: redis-exporter
-  restart: always
+  restart: unless-stopped
   environment:
-    REDIS_ADDR: "redis:6379"
-    REDIS_PASSWORD: "your-redis-password"
-  ports:
-    - "127.0.0.1:9121:9121"
+    REDIS_ADDR: "redis://redis:6379"
+    REDIS_PASSWORD_FILE: "/run/secrets/redis_exporter_password"
+  secrets:
+    - redis_exporter_password
+  expose:
+    - "9121"
   networks:
     - monitoring
+    - redis_net
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 64
+  mem_limit: 128m
+  cpus: 0.25
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
 ```
 
 ### Nginx Exporter
 
 ```yaml
 nginx-exporter:
-  image: nginx/nginx-prometheus-exporter
+  image: nginx/nginx-prometheus-exporter:1.4.0
+  user: "65534:65534"
   container_name: nginx-exporter
-  restart: always
+  restart: unless-stopped
   command:
-    - "-nginx.scrape-uri=http://nginx:8080/stub_status"
-  ports:
-    - "127.0.0.1:9113:9113"
+    - "--nginx.scrape-uri=http://nginx:8080/stub_status"
+  expose:
+    - "9113"
   networks:
     - monitoring
+    - proxy_net
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 64
+  mem_limit: 64m
+  cpus: 0.25
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
 ```
-
----
-
-## 🛡️ Güvenlik Önerileri
-
-> [!WARNING]
-> **Production Ortamı İçin**
->
-> 1. **Grafana şifresini değiştirin** ve düz env yerine secret dosyasına taşıyın.
-> 2. **Image tag'lerini pinleyin**; `latest` ile kontrolsüz upgrade almayın.
-> 3. **Port'ları localhost'a bağlayın** ve dış erişimi reverse proxy ile yönetin.
-> 4. **Alertmanager SMTP secret'larını** `.env` veya secret file ile yönetin.
-> 5. **Retention süresini** disk kapasitenize göre ayarlayın.
-> 6. **cAdvisor** gerekmiyorsa devre dışı bırakın; host erişim yüzeyi gereksiz büyümesin.
 
 ---
 

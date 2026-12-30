@@ -18,7 +18,7 @@ postgres/
 │   └── postgresql.conf
 ├── init-scripts/         # [YENİ] Başlangıçta çalışacak SQL'ler
 │   └── 01-init.sql
-└── data/                 # Verilerin tutulacağı yer
+└── README.md              # Veri dizini bu ağacın dışında, /mnt/blockvolume/postgres-data
 ```
 
 ---
@@ -27,18 +27,24 @@ postgres/
 
 Şifreleri environment variable yerine dosyadan okutmak, `docker inspect` yapıldığında şifrelerin görünmesini engeller.
 
-1.  Klasörü oluşturun: `mkdir secrets`
-2.  Dosyaları oluşturun (Satır sonu boşluğu olmasın):
+Veri diskinin `/mnt/blockvolume` altında bağlı olduğunu doğrulayın. Standart Docker kullanıcı eşlemesinde, yalnızca yeni kurulum için aşağıdaki Bash adımlarını uygulayın. Mevcut veri dizininin üzerine yazmayın. Başka bir ana sürümden geçiyorsanız ayrı bir [yedek ve geri dönüş planı](../how-to/disaster-recovery-drill.md) hazırlayın.
 
 ```bash
-echo "CokGizliSifre123" > secrets/db_password.txt
-chmod 600 secrets/* # Dosyaları sadece root okuyabilsin
+set -Eeuo pipefail
+mkdir -p configs init-scripts
+install -d -m 700 secrets
+docker pull postgres:15-alpine
+pg_uid=$(docker run --rm --network none --entrypoint id postgres:15-alpine -u postgres)
+pg_gid=$(docker run --rm --network none --entrypoint id postgres:15-alpine -g postgres)
+mountpoint -q /mnt/blockvolume
+test ! -e /mnt/blockvolume/postgres-data
+sudo install -d -m 700 -o "$pg_uid" -g "$pg_gid" /mnt/blockvolume/postgres-data
+(umask 077; set -C; openssl rand -hex 32 > secrets/db_password.txt)
+sudo chown "$pg_uid:$pg_gid" secrets/db_password.txt
+sudo stat -c '%u:%g %a' secrets/db_password.txt
 ```
 
-> [!TIP]
-> PostgreSQL tarafında ek bir "root" parolası kullanmıyorsanız gereksiz secret dosyası üretmeyin. Kullanılmayan secret dosyası operasyonel gürültü ve yanlış güven hissi üretir.
-
----
+İzin `600`, dosya sahibi imajdaki `postgres` kullanıcısının sayısal UID değeri olmalı. `POSTGRES_USER` ile oluşturulan ilk rol yönetici yetkilidir. Örnekteki `app_user` yalnızca kurulum ve doğrulama içindir. API için [ayrı bir kısıtlı rol](../recipes/postgres.md) oluşturun. Parola dosyasını ve veri dizinini repoya eklemeyin.
 
 ## 📜 2. Başlangıç Scriptleri (Init Scripts)
 
@@ -70,13 +76,14 @@ services:
   db:
     image: postgres:15-alpine
     container_name: production_db
-    restart: always
+    restart: unless-stopped
+    user: postgres
     init: true
     stop_grace_period: 30s
     # Özel config dosyasını kullanması için komut:
     command: postgres -c "config_file=/etc/postgresql/postgresql.conf"
-    ports:
-      - "127.0.0.1:5432:5432" # SADECE localhost'a aç
+    expose: ["5432"]
+
     environment:
       POSTGRES_DB: app_production
       POSTGRES_USER: app_user
@@ -85,9 +92,9 @@ services:
       # Veri Kalıcılığı
       - /mnt/blockvolume/postgres-data:/var/lib/postgresql/data
       # Özel Config
-      - ./configs/postgresql.conf:/etc/postgresql/postgresql.conf
+      - ./configs/postgresql.conf:/etc/postgresql/postgresql.conf:ro
       # [YENİ] Başlangıç Scriptleri
-      - ./init-scripts:/docker-entrypoint-initdb.d
+      - ./init-scripts:/docker-entrypoint-initdb.d:ro
     secrets:
       - db_password
 
@@ -95,12 +102,8 @@ services:
     # Container'ın gereksiz tüm Linux yetkilerini alıyoruz
     cap_drop:
       - ALL
-    # Sadece Postgres'in çalışması için gerekenleri geri veriyoruz
-    cap_add:
-      - CHOWN
-      - SETGID
-      - SETUID
-      # Bazı durumlarda DAC_OVERRIDE gerekebilir ama önce bunlar denenmeli
+
+
     security_opt:
       - no-new-privileges:true
     tmpfs:
@@ -136,7 +139,8 @@ networks:
 
 ## Hardening Notları
 
-- `ports:` satırı bilinçli olarak `127.0.0.1` ile sınırlandı; public erişim gerekiyorsa önce reverse proxy veya SSH tunnel düşünün.
+- Veritabanına aynı özel ağa bağlı API erişir. Host portu yayımlanmaz. Mevcut bir kurulumda veri dizini yolunu değiştirmeyin. SQL ve ayar dosyalarını konteyner kullanıcısının okuyabildiğini doğrulayın.
+
 - `security_opt: no-new-privileges:true` privilege escalation riskini daraltır.
 - `pids_limit` ve log rotation, runaway query veya kötü niyetli süreçlerde host'u korur.
 - `init-scripts/` sadece ilk init sırasında çalışır; mevcut data volume ile tekrar beklemeyin.
@@ -166,10 +170,7 @@ work_mem = 10MB
 
 # --- LOGLAMA ---
 log_destination = 'stderr'
-logging_collector = on
-log_directory = 'log'
-log_filename = 'postgresql-%Y-%m-%d_%H%M%S.log'
-log_statement = 'ddl'
+logging_collector = off
 ```
 
 ---
@@ -177,7 +178,8 @@ log_statement = 'ddl'
 ## 🚀 5. Başlatma
 
 ```bash
-docker compose up -d
+docker compose config --quiet
+docker compose up -d --wait
 ```
 
 ## Deployment Verification
@@ -188,13 +190,13 @@ docker inspect production_db --format '{{json .HostConfig.PortBindings}}'
 docker inspect production_db --format '{{json .HostConfig.CapDrop}} {{json .HostConfig.SecurityOpt}} {{.HostConfig.PidsLimit}}'
 docker exec production_db pg_isready -U app_user -d app_production
 docker exec production_db psql -U app_user -d app_production -c 'SHOW config_file;'
-ss -ltnp | grep 5432
+docker port production_db
 ```
 
 Beklenen sonuç:
 
 - Container `healthy` görünmeli.
-- Port binding sadece `127.0.0.1:5432` olmalı.
+- `docker port production_db` çıktı üretmemeli.
 - `CapDrop` içinde `ALL`, `SecurityOpt` içinde `no-new-privileges` görünmeli.
 - `pg_isready` başarılı dönmeli.
 - `SHOW config_file;` çıktısı bind ettiğiniz özel config dosyasını göstermeli.

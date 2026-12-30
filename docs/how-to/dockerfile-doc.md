@@ -966,13 +966,13 @@ docker run -it myapp:debug sh
 
 ```bash
 # Image history
-docker history myapp:latest
+docker history myapp:1.4.2
 
 # Detaylı bilgi
-docker inspect myapp:latest
+docker inspect myapp:1.4.2
 
 # Dive ile layer analizi
-dive myapp:latest
+dive myapp:1.4.2
 ```
 
 ### 8.3. Build Cache'i Temizle
@@ -1014,7 +1014,7 @@ CMD ["node", "server.js"]
 docker buildx build --platform linux/amd64 -t myapp:amd64 .
 
 # Multi-platform (ARM64 + AMD64)
-docker buildx build --platform linux/amd64,linux/arm64 -t myapp:latest --push .
+docker buildx build --platform linux/amd64,linux/arm64 -t myapp:1.4.2 --push .
 ```
 
 ### 9.2. Heredoc Syntax (BuildKit 1.4+)

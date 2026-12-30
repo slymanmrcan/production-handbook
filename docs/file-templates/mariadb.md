@@ -20,14 +20,13 @@ MariaDB, MySQL'in açık kaynak fork'u olup, Oracle kontrolünden bağımsız, t
 ```text
 mariadb/
 ├── docker-compose.yml
-├── .env
 ├── secrets/
-│   └── db_root_password.txt
+│   ├── db_root_password.txt
+│   ├── db_app_password.txt
+│   └── dump.cnf
 ├── configs/
 │   └── my.cnf
-├── data/                    # Veritabanı dosyaları
-└── init-scripts/            # İlk çalıştırmada çalışacak SQL'ler
-    └── 01-create-users.sql
+└── data/                    # Veritabanı dosyaları
 ```
 
 ---
@@ -37,42 +36,40 @@ mariadb/
 `docker-compose.yml`:
 
 ```yaml
-version: "3.8"
-
 services:
   mariadb:
-    image: mariadb:11.2-jammy # LTS sürümü
+    image: mariadb:11.4
+    user: mysql
     container_name: production_mariadb
-    restart: always
+    restart: unless-stopped
 
     # Güvenlik - Docker Secrets kullanımı
     secrets:
       - db_root_password
+      - db_app_password
+      - dump_config
 
     environment:
       MARIADB_ROOT_PASSWORD_FILE: /run/secrets/db_root_password
       MARIADB_DATABASE: app_db
       MARIADB_USER: app_user
-      MARIADB_PASSWORD: AppUserPassword123!
+      MARIADB_ROOT_HOST: localhost
+      MARIADB_PASSWORD_FILE: /run/secrets/db_app_password
       TZ: Europe/Istanbul
 
-    ports:
-      # Sadece localhost'a aç (dışarıya kapalı)
-      - "127.0.0.1:13306:3306"
+    expose: ["3306"]
 
     volumes:
       - ./data:/var/lib/mysql
       - ./configs/my.cnf:/etc/mysql/conf.d/custom.cnf:ro
-      - ./init-scripts:/docker-entrypoint-initdb.d:ro
 
     # --- GÜVENLİK (HARDENING) ---
     cap_drop:
       - ALL
-    cap_add:
-      - CHOWN
-      - SETGID
-      - SETUID
-      - DAC_OVERRIDE # Dosya izinleri için gerekli
+    pids_limit: 384
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
 
     security_opt:
       - no-new-privileges:true
@@ -96,26 +93,44 @@ services:
 secrets:
   db_root_password:
     file: ./secrets/db_root_password.txt
+  db_app_password:
+    file: ./secrets/db_app_password.txt
+  dump_config:
+    file: ./secrets/dump.cnf
 
 networks:
   backend_net:
     driver: bridge
+    internal: true
 ```
 
 ---
 
-## 🔐 Secrets Oluşturma
+## 🔐 İlk kurulum için dosyalar
+
+Boş bir dizinde, standart Docker kullanıcı eşlemesiyle çalışın. Üretimde önceden yönetilen parolaları güvenli kasadan teslim edin. Aşağıdaki Bash örneği yeni bir kurulumda iki bağımsız parola üretir. Dosyaları ve yedekleri Git dışında tutun. Mevcut veriye veya kullanıcı eşlemesi farklı bir sisteme bu hazırlığı uygulamayın.
 
 ```bash
-# Secrets klasörü
-mkdir -p secrets
-
-# Root şifresi (GÜVENLİ bir şifre belirleyin!)
-echo "SuperSecureRootPassword123!" > secrets/db_root_password.txt
-chmod 600 secrets/db_root_password.txt
+set -Eeuo pipefail
+umask 077
+mkdir -p configs
+install -d -m 700 secrets
+docker pull mariadb:11.4
+db_uid=$(docker run --rm --network none --entrypoint id mariadb:11.4 -u mysql)
+db_gid=$(docker run --rm --network none --entrypoint id mariadb:11.4 -g mysql)
+test ! -e data
+sudo install -d -m 700 -o "$db_uid" -g "$db_gid" data
+(
+  set -C
+  openssl rand -hex 32 > secrets/db_root_password.txt
+  openssl rand -hex 32 > secrets/db_app_password.txt
+  { printf '[client]\nuser=app_user\npassword='; cat secrets/db_app_password.txt; } > secrets/dump.cnf
+)
+sudo chown "$db_uid:$db_gid" secrets/{db_root_password.txt,db_app_password.txt,dump.cnf}
+sudo stat -c '%u:%g %a %n' secrets/{db_root_password.txt,db_app_password.txt,dump.cnf}
 ```
 
----
+Üç dosya da `600` ve `mysql` hesabının sayısal UID/GID değerleriyle görünmeli. İstemci dosyası, parolanın süreç argümanlarında yer almasını önler. Parola değişiminde bu dosyayı da yenileyin. [MariaDB imajının başlangıç ayarları](https://mariadb.com/docs/server/server-management/automated-mariadb-deployment-and-administration/docker-and-mariadb/mariadb-server-docker-official-image-environment-variables) yalnızca boş veri dizininde kullanıcı oluşturur.
 
 ## ⚙️ Performans Ayarları (`my.cnf`)
 
@@ -135,12 +150,10 @@ innodb_buffer_pool_size = 1G
 innodb_log_file_size = 256M
 innodb_log_buffer_size = 16M
 
-# Query cache (MariaDB 10.5+ için kaldırıldı, eski sürümlerde kullanılır)
-# query_cache_size = 0
-# query_cache_type = 0
+
 
 # --- PERFORMANS ---
-innodb_flush_log_at_trx_commit = 2  # 1=Güvenli ama yavaş, 2=Hızlı
+innodb_flush_log_at_trx_commit = 1
 innodb_flush_method = O_DIRECT
 innodb_file_per_table = 1
 
@@ -149,13 +162,13 @@ character-set-server = utf8mb4
 collation-server = utf8mb4_unicode_ci
 
 # --- LOGLAMA ---
-log_error = /var/log/mysql/error.log
+# Hata günlüğü stderr üzerinden Docker log sürücüsüne gider.
 slow_query_log = 1
-slow_query_log_file = /var/log/mysql/slow.log
+slow_query_log_file = /var/lib/mysql/slow.log
 long_query_time = 2
 
 # --- GÜVENLİK ---
-# Uzaktan root girişini engelle
+# Bu adres konteynerin kendi ağ ad alanındadır.
 bind-address = 0.0.0.0  # Docker network içinde erişim için
 skip-name-resolve = 1   # DNS lookup'ı atla (performans)
 
@@ -165,97 +178,40 @@ aria_pagecache_buffer_size = 128M
 
 ---
 
-## 📝 İlk Kurulum Script'i
+## 🚀 Başlatma ve doğrulama
 
-`init-scripts/01-create-users.sql`:
-
-```sql
--- Ek kullanıcılar oluştur
-CREATE USER IF NOT EXISTS 'readonly_user'@'%' IDENTIFIED BY 'ReadOnlyPass123!';
-GRANT SELECT ON app_db.* TO 'readonly_user'@'%';
-
--- Yedekleme kullanıcısı
-CREATE USER IF NOT EXISTS 'backup_user'@'localhost' IDENTIFIED BY 'BackupPass123!';
-GRANT SELECT, LOCK TABLES, SHOW VIEW, EVENT, TRIGGER ON *.* TO 'backup_user'@'localhost';
-
-FLUSH PRIVILEGES;
-```
-
----
-
-## 🚀 Başlatma
+`configs/my.cnf` dosyasını `mysql` kullanıcısı okuyabilmeli. Bu dosyada parola bulunmaz. Yavaş sorgu günlüğü için ayrıca saklama süresi ve disk alarmı tanımlayın.
 
 ```bash
-docker compose up -d
+chmod 644 configs/my.cnf
+docker compose config --quiet
+docker compose up -d --wait
+docker port production_mariadb
+docker compose exec -T mariadb mariadb --defaults-extra-file=/run/secrets/dump_config app_db -e 'SELECT CURRENT_USER(), DATABASE();'
 ```
 
-### Bağlantı Testi
-
-```bash
-# Container içinden
-docker exec -it production_mariadb mariadb -u root -p
-
-# Host'tan (port 13306)
-mariadb -h 127.0.0.1 -P 13306 -u app_user -p
-```
-
----
+Port listesi boş olmalı. Sorgu `app_user` hesabıyla `app_db` veritabanında çalışmalı. Bu kullanıcı başlangıçta kendi veritabanında geniş yetkilere sahiptir. Uygulama için gereken izinleri daraltın. Ayrı bir yedekleme hesabı kullanıyorsanız istemci dosyasını ve izinlerini bu hesaba göre hazırlayın.
 
 ## 💾 Yedekleme
 
-### Manuel Yedekleme
+Bu örnek InnoDB tabloları için mantıksal bir `app_db` yedeğidir. Kullanıcı hesaplarını, diğer veritabanlarını ve saklı yordamları kapsamaz. Yedek sırasında şema değişikliği yapmayın.
 
 ```bash
-# Tüm veritabanlarını yedekle
-docker exec production_mariadb mariadb-dump \
-  -u root -p$(cat secrets/db_root_password.txt) \
-  --all-databases \
-  --single-transaction \
-  --quick \
-  --lock-tables=false \
-  > backup_$(date +%Y%m%d_%H%M%S).sql
-
-# Sadece app_db'yi yedekle
-docker exec production_mariadb mariadb-dump \
-  -u root -p$(cat secrets/db_root_password.txt) \
-  --databases app_db \
-  --single-transaction \
-  > app_db_backup.sql
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+cd /opt/mariadb
+mkdir -p backups
+tmp=$(mktemp backups/app_db.XXXXXXXX)
+trap 'rm -f -- "$tmp"' EXIT
+docker compose exec -T mariadb mariadb-dump \
+  --defaults-extra-file=/run/secrets/dump_config \
+  --single-transaction --quick --skip-lock-tables app_db | gzip > "$tmp"
+gzip -t "$tmp"
+mv "$tmp" "$tmp.sql.gz"
 ```
 
-### Otomatik Yedekleme (Cron)
-
-`backup.sh` scripti oluşturun:
-
-```bash
-#!/bin/bash
-BACKUP_DIR="/opt/backups/mariadb"
-DATE=$(date +%Y%m%d_%H%M%S)
-PASSWORD=$(cat /opt/mariadb/secrets/db_root_password.txt)
-
-mkdir -p $BACKUP_DIR
-
-docker exec production_mariadb mariadb-dump \
-  -u root -p$PASSWORD \
-  --all-databases \
-  --single-transaction \
-  --quick \
-  | gzip > $BACKUP_DIR/backup_$DATE.sql.gz
-
-# 7 günden eski yedekleri sil
-find $BACKUP_DIR -name "backup_*.sql.gz" -mtime +7 -delete
-```
-
-Cron'a ekleyin:
-
-```bash
-chmod +x backup.sh
-crontab -e
-# Her gece 02:00'de yedek al
-0 2 * * * /opt/mariadb/backup.sh
-```
-
----
+Zamanlayıcıyı kurmadan önce çalışma dizinini ve yetkileri kontrol edin. `gzip -t` yalnızca arşiv bütünlüğünü sınar. Yedeği sunucu dışına aktarın, saklama politikasını belirleyin ve [izole geri yükleme provası](../how-to/disaster-recovery-drill.md) yapın.
 
 ## 🔧 Bakım Komutları
 
@@ -272,37 +228,26 @@ GROUP BY table_schema;
 ### Tablo Optimizasyonu
 
 ```sql
--- Tüm tabloları optimize et
+-- Bakım aralığında seçilen tabloyu optimize et
 OPTIMIZE TABLE table_name;
 
--- Tüm veritabanını analiz et
+-- Seçilen tabloyu analiz et
 ANALYZE TABLE table_name;
 ```
 
 ### Yavaş Sorguları Görüntüleme
 
 ```bash
-docker exec production_mariadb tail -f /var/log/mysql/slow.log
+docker exec production_mariadb tail -f /var/lib/mysql/slow.log
 ```
 
 ---
 
 ## 🔒 Güvenlik İpuçları
 
-> [!WARNING] > **Üretim Ortamı İçin:**
->
-> 1. `MARIADB_ROOT_PASSWORD` asla `.env` dosyasına yazmayın, Docker Secrets kullanın
-> 2. Port `13306`'yı sadece localhost'a açın (compose dosyasında `127.0.0.1:13306:3306`)
-> 3. Firewall'da 3306 portunu **kapatın** (zaten localhost'a açık)
-> 4. Düzenli yedek alın ve yedekleri **farklı bir sunucuda** saklayın
-
-> [!TIP] > **Performans İyileştirme:**
->
-> - `innodb_buffer_pool_size` → RAM'in %50-70'i
-> - `innodb_flush_log_at_trx_commit = 2` → Hız için (veri kaybı riski az)
-> - `skip-name-resolve = 1` → DNS lookup'ı atla
-
----
+- API yalnızca `backend_net` üzerinden `mariadb:3306` adresine bağlanır. Proxy veri ağına katılmaz.
+- Uygulama parolasını API kullanıcısına ayrı bir dosya olarak teslim edin. Root parolasını uygulamaya vermeyin.
+- `innodb_buffer_pool_size` için konteynerin bellek sınırından bağlantı, sorgu ve diğer önbellek maliyetlerini çıkarın.
 
 ## 🐛 Sorun Giderme
 
@@ -316,7 +261,7 @@ docker logs production_mariadb --tail 50
 
 ```bash
 # Port dinliyor mu?
-docker exec production_mariadb ss -tlnp | grep 3306
+docker exec production_mariadb healthcheck.sh --connect --innodb_initialized
 
 # Kullanıcı var mı?
 docker exec -it production_mariadb mariadb -u root -p -e "SELECT User, Host FROM mysql.user;"

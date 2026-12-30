@@ -39,6 +39,7 @@ RUN dotnet publish "MyApp.csproj" -c Release -o /app/publish /p:UseAppHost=false
 FROM mcr.microsoft.com/dotnet/aspnet:8.0-jammy-chiseled AS final
 WORKDIR /app
 COPY --from=build /app/publish .
+USER $APP_UID
 
 # Port Ayarı (Chiseled imajlar 8080 kullanır)
 ENV ASPNETCORE_HTTP_PORTS=8080
@@ -86,6 +87,7 @@ RUN dotnet publish "MyProject.Api.csproj" -c Release -o /app/publish /p:UseAppHo
 FROM mcr.microsoft.com/dotnet/aspnet:8.0-jammy-chiseled AS final
 WORKDIR /app
 COPY --from=build /app/publish .
+USER $APP_UID
 ENV ASPNETCORE_HTTP_PORTS=8080
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "MyProject.Api.dll"]
@@ -97,44 +99,37 @@ ENTRYPOINT ["dotnet", "MyProject.Api.dll"]
 
 MVC projesi deploy ediyorsanız süreç API ile **%95 aynıdır**. Tek fark, eğer **Frontend Assets (CSS/JS)** için Node.js kullanıyorsanız (örneğin Webpack, TailwindCSS derlemesi gerekiyorsa) Dockerfile içine bir Node katmanı eklenmelidir.
 
-**MVC için Node.js Eklenmiş Build Stage:**
+**MVC için ayrı derleme aşaması**
+
+Aşağıdaki kesitte arayüzün `ClientApp/dist` ürettiği varsayılır. Sonuna yukarıdaki Chiseled çalışma aşamasını ekleyin ve uygulama DLL adını `MyProject.Web.dll` olarak ayarlayın.
 
 ```dockerfile
+FROM node:22-alpine AS frontend
+WORKDIR /ui
+COPY ClientApp/package*.json ./
+RUN npm ci
+COPY ClientApp/ ./
+RUN npm run build
+
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
-
-# Node.js Kurulumu (Build aşamasında gerekli)
-RUN apt-get update && \
-    apt-get install -y curl && \
-    curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && \
-    apt-get install -y nodejs
-
 WORKDIR /src
-# ... (CSProj Restore Adımları Aynı) ...
-
 COPY . .
-
-# Publish öncesi Frontend Build (Örnek)
-WORKDIR "/src/src/MyProject.Web"
-RUN npm install
-RUN npm run build # CSS/JS dosyalarını wwwroot altına atar
-
-# Sonra .NET Publish (wwwroot dahil edilir)
-RUN dotnet publish "MyProject.Web.csproj" -c Release -o /app/publish
+COPY --from=frontend /ui/dist/ ./wwwroot/
+RUN dotnet publish "MyProject.Web.csproj" -c Release -o /app/publish /p:UseAppHost=false
 ```
-
-> [!TIP]
-> Eğer Frontend build işlemini (npm run build) local'de yapıp `wwwroot` klasörünü commit atıyorsanız, yukarıdaki Node.js adımına gerek yoktur. Standart .NET Dockerfile yeterlidir.
->
-> `curl | bash` ile Node kurmak yerine ayrı bir `node:<version>` build stage kullanmak daha güvenlidir. Böylece hem supply-chain yüzeyi daralır hem de SDK imajına ek paket yüklemezsiniz.
 
 ## Deployment Verification
 
+[.NET reçetesindeki](../recipes/dotnet.md) `--healthcheck` dalını uygulamaya ekleyin. Compose denetiminde `["CMD", "dotnet", "MyApp.dll", "--healthcheck"]` kullanın. Katmanlı örnekte DLL adı `MyProject.Api.dll` olur. Chiseled imajda `CMD-SHELL` çalışmaz.
+
 ```bash
-docker inspect <container> --format '{{.Config.Image}} {{.Config.User}}'
-docker inspect <container> --format '{{json .Config.ExposedPorts}}'
-docker exec <container> printenv | rg 'ASPNETCORE_|DOTNET_'
-curl -fsS http://127.0.0.1:8080/health || curl -fsS http://127.0.0.1:8080/healthz
-docker logs <container> --tail 100
+docker compose config --quiet
+docker compose ps
+docker inspect -f '{{.Config.Image}} {{.Config.User}} {{.State.Health.Status}}' "$(docker compose ps -q api)"
+docker compose exec -T api dotnet MyApp.dll --healthcheck
+curl -fsS https://api.example.com/healthz
+docker compose logs --tail 100 api
+
 ```
 
 Beklenen sonuç:
