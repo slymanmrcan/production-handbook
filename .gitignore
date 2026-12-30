@@ -1,5 +1,4 @@
 # Generated site and local dependencies
-site/
 dist/
 .astro/
 node_modules/
@@ -12,7 +11,6 @@ __pycache__/
 .Python
 env/
 venv/
-.venv/
 ENV/
 
 # IDE
