@@ -35,6 +35,34 @@ test('sessions restrict commands and files and never mix with each other', () =>
   }
 });
 
+test('hints preserve prose and match full commands without changing the session', () => {
+  for (const guide of Object.keys(labs)) {
+    const lab = createLab(guide);
+    const goals = lab.goals();
+    for (const { hint } of goals) assert.equal(lab.hintParts(hint).join(''), hint, guide);
+    for (const command of lab.commands) {
+      const text = 'Önce ' + command + ' ile kontrol et.';
+      assert.deepEqual(lab.hintParts(text), ['Önce ', command, ' ile kontrol et.'], guide);
+    }
+    assert.deepEqual(lab.goals(), goals);
+  }
+});
+
+test('hints distinguish alternatives, literal paths and checked reloads', () => {
+  const swap = createLab('how-to/swap');
+  const buttons = (lab, text) => lab.hintParts(text).filter(part => lab.commands.includes(part));
+  assert.deepEqual(buttons(swap, swap.goals()[0].hint), ['free -h', 'sudo fallocate -l 2G /swapfile']);
+  assert.deepEqual(buttons(swap, 'xfree -h / sudo nano /etc/fstab.bak'), []);
+  for (const [slug, command] of [
+    ['security/ssh', 'sudo sshd -t && sudo systemctl reload ssh.service'],
+    ['runbooks/cert-expired', 'sudo nginx -t && sudo systemctl reload nginx'],
+  ]) {
+    const lab = createLab(slug);
+    const goal = lab.goals().find(g => g.hint.includes(command));
+    assert.deepEqual(buttons(lab, goal.hint), [command]);
+  }
+});
+
 test('Compose accepts handwritten YAML and only deploys the checked private network', () => {
   const { run, failed, edit, finished } = session('how-to/docker-compose');
   const path = '/home/ops/compose.override.yaml';

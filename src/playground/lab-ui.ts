@@ -56,6 +56,7 @@ export function setupLab(panel: HTMLElement) {
   function commandButton(command: string) {
     const button = document.createElement('button');
     button.textContent = command;
+    button.title = 'Komut satırına aktar';
     button.addEventListener('click', () => insertCommand(command));
     return button;
   }
@@ -66,16 +67,24 @@ export function setupLab(panel: HTMLElement) {
     help.setAttribute('aria-expanded', String(active === help));
     hint.hidden = !active;
     hint.replaceChildren();
-    hint.setAttribute('role', active === help && !path ? 'group' : 'status');
+    hint.classList.toggle('commands', active === help);
     if (active === tip) {
-      hint.textContent = path && lab.fileHint ? lab.fileHint :
+      const text = path && lab.fileHint ? lab.fileHint :
         lab.goals().find(task => !task.done)?.hint ?? 'Tüm hedefleri tamamladın.';
+      if (path) hint.textContent = text;
+      else hint.append(...lab.hintParts(text).map(part =>
+        lab.commands.includes(part) ? commandButton(part) : part));
     } else if (active === help) {
       if (path) hint.textContent = 'Ctrl+O → Enter   Kaydet\nCtrl+X           Çık\nCtrl+S / ⌘S      Kaydet ve çık';
       else hint.append('Komut satırına aktarmak için bir örnek seç.', ...lab.commands.map(commandButton));
     }
+    const interactive = !!hint.querySelector('button');
+    hint.setAttribute('role', interactive ? 'group' : 'status');
     hint.scrollTop = 0;
-    if (active) hint.scrollIntoView({ block: 'nearest' });
+    if (active) {
+      hint.scrollIntoView({ block: 'nearest' });
+      if (interactive || active === help) hint.focus({ preventScroll: true });
+    }
   }
 
   function updateGoals() {
@@ -88,10 +97,12 @@ export function setupLab(panel: HTMLElement) {
     }
     label.textContent = finished ? 'Tamamlandı' : `${count}/${goals.length} hedef`;
     label.classList.toggle('done', finished);
+    const current = goals.find(task => !task.done);
     find('#lab-goals').replaceChildren(...goals.map(task => {
       const item = document.createElement('li');
       item.textContent = task.label;
       item.classList.toggle('done', task.done);
+      if (task === current) item.setAttribute('aria-current', 'step');
       item.setAttribute('aria-label', `${task.label}, ${task.done ? 'tamamlandı' : 'bekliyor'}`);
       return item;
     }));
@@ -228,10 +239,7 @@ export function setupLab(panel: HTMLElement) {
     reset();
   });
   tip.addEventListener('click', () => showHint(tip));
-  help.addEventListener('click', () => {
-    showHint(help);
-    if (!hint.hidden) hint.focus({ preventScroll: true });
-  });
+  help.addEventListener('click', () => showHint(help));
 
   find('#lab-title').textContent = lab.title;
   find('#lab-intro').textContent = lab.intro;

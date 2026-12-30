@@ -1,8 +1,12 @@
 ---
 import Default from '@astrojs/starlight/components/MarkdownContent.astro';
+import InlineTerminal from './InlineTerminal.astro';
+import { labs } from '../playground/lab';
+const { entry } = Astro.locals.starlightRoute;
 ---
 
 <Default><slot /></Default>
+{Object.hasOwn(labs, entry.id) && <InlineTerminal />}
 
 <script>
   const diagrams = [...document.querySelectorAll<HTMLElement>('.handbook-mermaid')];

@@ -82,7 +82,7 @@ ${dates}
 ${chain}
 sudo grep -c 'BEGIN CERTIFICATE' ${dir}cert.pem ${dir}fullchain.pem
 sudo nginx -t
-sudo systemctl reload nginx`,
+sudo nginx -t && sudo systemctl reload nginx`,
     goals: () => [
       goal('Tarihler', validity, dates),
       goal('Tam zincir', certificate() === 'fullchain.pem', `sudo nano ${path}\nYalnız ssl_certificate satırında cert.pem yerine fullchain.pem kullan. Anahtar yolunu koru.`),

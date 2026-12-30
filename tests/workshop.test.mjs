@@ -23,6 +23,8 @@ for (const [slug, task] of Object.entries(workshops)) {
     const failed = command => assert.equal(lab.run(command).error, true, command);
     const done = () => lab.goals().every(g => g.done);
     const edit = lab.commands.find(cmd => /^(sudo )?nano /.test(cmd));
+    const fileHint = lab.goals().find(goal => goal.label === 'Dosya').hint;
+    assert.deepEqual(lab.hintParts(fileHint), [edit, '\n' + task.target]);
     const path = run(edit).edit;
     assert.ok(path && !path.includes('bulgu.txt'));
     if (!path.startsWith('/home/ops/')) failed('nano ' + path);

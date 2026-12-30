@@ -6,6 +6,10 @@ import type { CatalogItem, Scenario } from './scenarios';
 
 const lessons = import.meta.glob<Scenario>('./scenarios/*.json', { import: 'default' });
 
+export function normalizeSearch(value: string) {
+  return value.toLocaleLowerCase('tr').replaceAll('ı', 'i').normalize('NFD').replace(/\p{M}/gu, '');
+}
+
 // Keep table columns aligned and indicate overflow even with hidden system scrollbars.
 export function updateTables(screen: HTMLElement) {
   if (!screen.clientWidth) return;
@@ -21,7 +25,6 @@ export function setupPlayground(panel: HTMLElement) {
   const open = document.querySelector<HTMLButtonElement>('.practice[aria-controls]')!;
   const launcher = open.parentElement!;
   const resume = launcher.querySelector<HTMLButtonElement>('#resume');
-  const expand = find<HTMLButtonElement>('#expand');
   const lab = panel.querySelector<HTMLElement>('#lab');
   const labButton = panel.querySelector<HTMLButtonElement>('#start-lab');
   const lesson = find('.lesson');
@@ -537,16 +540,13 @@ export function setupPlayground(panel: HTMLElement) {
     showLesson();
   }
 
-  function normalize(value: string) {
-    return value.toLocaleLowerCase('tr').replaceAll('ı', 'i').normalize('NFD').replace(/\p{M}/gu, '');
-  }
   function filter() {
-    const terms = normalize(search.value.trim()).split(/\s+/);
+    const terms = normalizeSearch(search.value.trim()).split(/\s+/);
     const rows = (related?.checked ? guideItems : scenarios).filter((item) =>
       (!interactive.checked || item.interactive) &&
       (!category.value || item.group === category.value) &&
       (!level.value || item.difficulty === level.value) &&
-      terms.every((term) => normalize(`${item.title} ${item.category} ${item.id}`).includes(term))
+      terms.every((term) => normalizeSearch(`${item.title} ${item.category} ${item.id}`).includes(term))
     ).map(savedStatus).filter((row) => !statusFilter.value || row.status === statusFilter.value);
     const matches = rows.map(({ item }) => item);
     find('#matches').textContent = matches.length ? `${matches.length} senaryo` : 'Eşleşme bulunamadı';
@@ -608,7 +608,7 @@ export function setupPlayground(panel: HTMLElement) {
     panel.dataset.mode = practiceLab ? 'lab' : 'lesson';
     if (lab) lab.hidden = !practiceLab;
     panel.hidden = false;
-    if (home && getComputedStyle(panel).position !== 'fixed') panel.scrollIntoView({ block: 'start' });
+    if (home) panel.scrollIntoView({ block: 'start' });
   }
 
   function closePanel() {
@@ -623,13 +623,6 @@ export function setupPlayground(panel: HTMLElement) {
     trigger = undefined;
   }
 
-  expand.addEventListener('click', () => {
-    const expanded = panel.classList.toggle('expanded');
-    expand.setAttribute('aria-pressed', String(expanded));
-    expand.title = expanded ? 'Yan yana göster' : 'Üste taşı';
-    expand.setAttribute('aria-label', expand.title);
-    if (expanded) (home ? panel : document.getElementById('_top')!).scrollIntoView({ block: 'start' });
-  });
   find('#close').addEventListener('click', closePanel);
   panel.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) closePanel();

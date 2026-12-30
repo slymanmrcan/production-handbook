@@ -15,6 +15,7 @@ const swapEntry = '/swapfile none swap sw 0 0';
 function swapLab(): Lab {
   const files = new Map([[fstab, '# <file system> <mount point> <type> <options> <dump> <pass>\n' + root + '\n']]);
   let created = false, privateFile = false, formatted = false, active = false, inspected = false;
+  let swappiness = 60;
   let verified = '';
   const config = () => files.get(fstab)!;
   const entries = () => config().split('\n').map(line => line.split('#')[0].trim().replace(/\s+/g, ' ')).filter(Boolean);
@@ -89,6 +90,26 @@ sudo systemctl daemon-reload`,
         active = true;
         return '';
       }
+      if (command === 'sudo swapoff /swapfile') {
+        if (!active) return fail('swapoff: /swapfile: swapoff failed: Invalid argument');
+        active = inspected = false;
+        return '';
+      }
+      if (command === 'sudo rm /swapfile') {
+        if (!created) return missing;
+        if (active) return fail("rm: cannot remove '/swapfile': Operation not permitted");
+        created = privateFile = formatted = false;
+        verified = '';
+        return '';
+      }
+      if (command === 'sudo sysctl vm.swappiness=10') swappiness = 10;
+      if (cmd === 'sysctl vm.swappiness' || command === 'sudo sysctl vm.swappiness=10') return 'vm.swappiness = ' + swappiness;
+      if (command === "echo 'vm.swappiness=10' | sudo tee -a /etc/sysctl.conf") {
+        const file = '/etc/sysctl.conf';
+        files.set(file, (files.get(file) ?? '') + 'vm.swappiness=10\n');
+        return 'vm.swappiness=10';
+      }
+      if (cmd === "stat -c '%U %G %a' /swapfile") return created ? 'root root ' + (privateFile ? '600' : '644') : missing;
       if (/^echo (['"])\/swapfile none swap sw 0 0\1 \| sudo tee -a \/etc\/fstab$/.test(command)) {
         files.set(fstab, config() + swapEntry + '\n');
         return swapEntry;
@@ -258,7 +279,7 @@ ssh -p 2222 ops@web-01` :
       goal('Yapılandırma', checkSSH() === 2222, `sudo nano ${sshConfig} ile Port satırını 2222 yap. Diğer ayarları koru.`),
       goal('Sözdizimi', tested === config() && !!tested, 'sudo sshd -t ile kaydettiğin dosyayı denetle. Başarıda çıktı gelmez.'),
       goal('Dinleyici', port === 2222 && inspected, port === 2222 ? 'sudo ss -lntp | grep 2222 ile dinleyiciyi doğrula.' :
-        'sudo systemctl reload ssh.service ile doğrulanmış ayarı yükle.'),
+        'sudo sshd -t && sudo systemctl reload ssh.service ile ayarı denetle ve yükle.'),
       goal('Yeni oturum', connected, 'ssh -p 2222 ops@web-01 ile yönetim bilgisayarından ikinci bir bağlantı dene.'),
       goal('Eski kural', !rules.has(22), 'sudo ufw status numbered ile 22/tcp satırını bul. sudo ufw delete NUMARA ile kaldır.'),
     ] : [
@@ -476,7 +497,7 @@ sudo systemctl disable --now app`,
       const unit = readUnit();
       return [
         goal('Hata sonrası', !!unit.policy, unit.error ?? `sudo nano ${path} ile [Service] bölümündeki Restart satırını değiştir ve bekleme süresini ekle.\nRestart=on-failure\nRestartSec=5`),
-        goal('Ayrıcalıklar', !!unit.protected, '[Service] altına NoNewPrivileges=true ekle.'),
+        goal('Ayrıcalıklar', !!unit.protected, `sudo nano ${path} ile [Service] altına NoNewPrivileges=true ekle.`),
         goal('Denetle', !!tested && tested === config(), `systemd-analyze verify ${path} ile birim dosyasını kontrol et.`),
         goal('Yükle', !!loaded && loaded === config(), 'sudo systemctl daemon-reload ile dosyayı systemd’ye okut.'),
         goal('Başlat', enabled && active, 'sudo systemctl enable --now app ile açılışta etkinleştir ve hemen başlat.'),
@@ -821,6 +842,19 @@ export function createLab(guide: keyof typeof labs) {
   const task = workshops[guide];
   commands.splice(task ? commands.indexOf(task.check) : commands.length, 0, ...edit);
   commands.push('clear');
+  function hintParts(text: string) {
+    // A workshop's example file can itself contain commands. Only offer the editor command.
+    if (lab.fileHint && text.endsWith('\n' + lab.fileHint)) {
+      return [text.slice(0, -lab.fileHint.length - 1), '\n' + lab.fileHint];
+    }
+    // A pipeline or checked reload takes precedence over its shorter prefix.
+    const options = commands.filter(command => text.includes(command))
+      .sort((a, b) => b.length - a.length)
+      .map(command => command.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&'));
+    if (!options.length) return [text];
+    return text.split(new RegExp('(?<!\\S)(' + options.join('|') + ')(?!\\S)', 'g'));
+  }
+
   function run(input: string): Output {
     const command = input.trim().replace(/[ \t]+/g, ' ');
     if (command === 'clear') return { text: '', clear: true };
@@ -855,5 +889,5 @@ export function createLab(guide: keyof typeof labs) {
     const text = output.join('\n');
     return { text, table: /^( +total |NAME +(TYPE|SERVICE) |State +Recv-Q|Status: active|Filesystem |COMMAND PID |ID +Time )/.test(text) };
   }
-  return { ...lab, commands, run };
+  return { ...lab, commands, hintParts, run };
 }

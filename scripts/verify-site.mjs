@@ -12,6 +12,7 @@ async function listFiles(dir) {
 function readPage(html) {
   const ids = new Set();
   const links = new Set();
+  const searchableLabs = new Set();
   const lessons = new Set();
   let embedded = false;
   let canonical;
@@ -23,13 +24,18 @@ function readPage(html) {
       embedded = node.tagName === 'section' && attributes['aria-modal'] !== 'true';
       for (const id of JSON.parse(attributes['data-related'] ?? '[]')) lessons.add(id);
     }
-    if (node.tagName === 'a' && attributes.href) links.add(attributes.href);
+    if (node.tagName === 'a' && attributes.href) {
+      links.add(attributes.href);
+      if (attributes['data-title'] && attributes['data-caption'] && attributes['data-commands']) {
+        searchableLabs.add(attributes.href);
+      }
+    }
     if (node.tagName === 'link' && attributes.rel === 'canonical') canonical = attributes.href;
     for (const child of node.childNodes ?? []) walk(child);
   }
 
   walk(parse(html));
-  return { canonical, ids, links, lessons, embedded };
+  return { canonical, ids, links, searchableLabs, lessons, embedded };
 }
 
 function collectSlugs(items) {
@@ -53,13 +59,14 @@ for (const slug of ['index', ...guides]) {
   const file = slug === 'index' ? 'index.html' : `${slug}/index.html`;
   if (!pages.get(file)?.embedded) errors.push(`${file}: missing embedded practice panel`);
 }
-for (const id of ['playground', 'overall', 'resume', 'workshops', 'status-filter', 'config-fields', 'check-config', 'options', 'review-steps']) {
+for (const id of ['playground', 'overall', 'resume', 'workshops', 'lab-search', 'lab-results', 'lab-matches',
+  'status-filter', 'config-fields', 'check-config', 'options', 'review-steps']) {
   if (!pages.get('index.html').ids.has(id)) errors.push(`Missing #${id} on the home page`);
 }
 for (const slug of guides) {
-  if (!pages.get('index.html').links.has(`${home.pathname}${slug}/#start-lab`))
-    errors.push(`${slug}: missing terminal link on the home page`);
-  for (const id of ['start-lab', 'lab', 'lab-prompt', 'lab-editor', 'lesson', 'catalog']) {
+  if (!pages.get('index.html').searchableLabs.has(`${home.pathname}${slug}/#start-lab`))
+    errors.push(`${slug}: missing searchable terminal link on the home page`);
+  for (const id of ['start-lab', 'lab', 'lab-prompt', 'lab-editor', 'lesson', 'catalog', 'jump-command', 'inline-terminal']) {
     if (!pages.get(`${slug}/index.html`)?.ids.has(id)) errors.push(`${slug}: missing #${id}`);
   }
 }
