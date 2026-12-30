@@ -12,11 +12,22 @@ bantime = 1h
 mode = aggressive
 `;
   const files = new Map([[path, initial]]);
-  const config = () => files.get(path)!;
-  let tested = '', loaded = initial;
+  const whitelist = '/etc/fail2ban/jail.d/whitelist.local';
+  const config = () => JSON.stringify([files.get(path), files.get(whitelist)]);
+  const original = config();
+  let tested = '', loaded = original;
+  let ignored: string[] = [];
   let status = false, threshold = false, firewall = false;
   function checkJail() {
-    const lines = config().split('\n').map(line => line.trim()).filter(line => line && !/^[#;]/.test(line));
+    const list = files.get(whitelist)?.split('\n').map(s => s.trim()).filter(s => s && !/^[#;]/.test(s)) ?? [];
+    if (list.length) {
+      const ips = list[1]?.match(/^ignoreip\s*=\s*(.+)$/)?.[1].split(/\s+/);
+      if (list.length !== 2 || list[0] !== '[DEFAULT]' || !ips || !ips.every(ip =>
+        /^(?:\d{1,3}\.){3}\d{1,3}(?:\/(?:[1-9]|[12]\d|3[0-2]))?$/.test(ip) &&
+        ip.split('/')[0].split('.').every(octet => Number(octet) <= 255)))
+        return 'whitelist.local için [DEFAULT] ve geçerli IPv4 adresleri olan bir ignoreip satırı kullan.';
+    }
+    const lines = (files.get(path) ?? '').split('\n').map(line => line.trim()).filter(line => line && !/^[#;]/.test(line));
     if (lines.shift() !== '[sshd]') return 'İlk bölüm başlığını [sshd] olarak yaz.';
     const settings = new Map<string, string>();
     for (const line of lines) {
@@ -47,13 +58,18 @@ sudo iptables -S | grep f2b-sshd`,
     goals: () => [
       goal('SSH kuralı', !checkJail(), `sudo nano ${path}\nport = 2222\nmaxretry = 5\nDiğer satırları koru.`),
       goal('Denetle', !!tested && tested === config(), 'sudo fail2ban-client -t ile son kaydı denetle.'),
-      goal('Yükle', loaded !== initial && loaded === config(), 'sudo fail2ban-client reload ile doğrulanmış ayarları uygula.'),
+      goal('Yükle', loaded !== original && loaded === config(), 'sudo fail2ban-client reload ile doğrulanmış ayarları uygula.'),
       goal('Jail', status, 'sudo fail2ban-client status sshd ile etkin engeli kontrol et.'),
       goal('Eşik', threshold, 'sudo fail2ban-client get sshd maxretry ile çalışan değeri oku.'),
       goal('Port', firewall, 'sudo iptables -S | grep f2b-sshd ile --dports değerini kontrol et.'),
     ],
     run(command) {
-      const updated = loaded !== initial;
+      const updated = loaded !== original;
+      if (command === 'sudo systemctl start fail2ban' && config() === original) {
+        loaded = original;
+        ignored = [];
+        return '';
+      }
       if (command === 'sudo ss -lntp | grep sshd') return 'LISTEN 0 128 0.0.0.0:2222 0.0.0.0:* users:(("sshd",pid=824,fd=3))';
       if (/^sudo fail2ban-client (-t|--test)$/.test(command)) {
         const error = checkJail();
@@ -61,13 +77,16 @@ sudo iptables -S | grep f2b-sshd`,
         tested = config();
         return 'OK: configuration test is successful';
       }
-      if (/^sudo (fail2ban-client reload|systemctl restart fail2ban(\.service)?)$/.test(command)) {
+      if (/^sudo (fail2ban-client reload|systemctl (?:start|restart) fail2ban(\.service)?)$/.test(command)) {
         if (!tested || tested !== config()) return guard('Önce son kaydı sudo fail2ban-client -t ile denetle.');
         loaded = tested;
+        ignored = files.get(whitelist)?.match(/^\s*ignoreip\s*=\s*(.+)$/m)?.[1].trim().split(/\s+/) ?? [];
         status = threshold = firewall = false;
         return command.endsWith('reload') ? 'OK' : '';
       }
-      if (command === 'sudo fail2ban-client status') return 'Number of jail: 1\nJail list: sshd';
+      if (command === 'sudo fail2ban-client get sshd ignoreip') return ignored.length ?
+        'These IP addresses/networks are ignored:\n' + ignored.join('\n') : 'No IP address/network is ignored';
+      if (command === 'sudo fail2ban-client status') return 'Status\n|- Number of jail: 1\n\x60- Jail list: sshd';
       if (command === 'sudo fail2ban-client status sshd') {
         status = updated;
         return 'Status for the jail: sshd\nCurrently banned: 1\nBanned IP list: 198.51.100.23';
@@ -78,7 +97,7 @@ sudo iptables -S | grep f2b-sshd`,
       }
       if (command === 'sudo fail2ban-client get sshd findtime') return '600';
       if (command === 'sudo fail2ban-client get sshd bantime') return '3600';
-      if (/^sudo iptables -S \| grep (-F )?f2b-sshd$/.test(command)) {
+      if (/^sudo iptables -S \| grep (-F )?f2b(?:-sshd)?$/.test(command)) {
         firewall = updated;
         return `-A INPUT -p tcp -m multiport --dports ${updated ? 2222 : 22} -j f2b-sshd\n-A f2b-sshd -s 198.51.100.23/32 -j REJECT`;
       }

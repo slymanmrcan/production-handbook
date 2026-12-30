@@ -58,8 +58,11 @@ Proxy upstream'inde ağdaki benzersiz uygulama servis adını kullanın. DB ve c
 
 `compose.yaml` içinde tek bir üst düzey `services` anahtarı kullanın. Proxy yalnız `frontend`, API hem `frontend` hem `backend`, PostgreSQL yalnız `backend` üyesidir. Üst düzey `networks.backend.internal` değerini `true` yapın. Mevcut imaj, kullanıcı, sağlık kontrolü ve kaynak sınırlarını koruyun.
 
+**Dene** terminalinde `shop` projesi çalışıyor. `docker compose config` ile örnek dosyayı inceleyin. Yukarıdaki `gateway-net` ayrı projeler içindir. Burada [Compose ağlarını](https://docs.docker.com/compose/how-tos/networking/) proje adıyla sorgulayın.
+
 ```bash
 docker compose config -q
+docker compose ps
 NET_FMT='{{.Name}} internal={{.Internal}}{{range .Containers}} {{.Name}}{{end}}'
 PORT_FMT='{{json .HostConfig.PortBindings}}'
 docker network inspect -f "$NET_FMT" shop_frontend shop_backend
@@ -69,7 +72,18 @@ docker inspect -f "$PORT_FMT" shop-postgres-1
 docker compose port postgres 5432
 ```
 
-Proje adı `shop` ise backend ağında `true`, API ve PostgreSQL beklenir. Frontend ağında yalnız proxy ve API olmalı. PostgreSQL için yayımlanmış port beklenmez. Servisin çalıştığını ayrıca doğrulayın. API üzerinden DB kontrolü ve dışarıdan HTTPS çalışırken proxy’nin DB’ye doğrudan bağlanamadığını sınayın.
+Backend ağında `internal=true`, API ve PostgreSQL beklenir. Frontend ağında yalnız proxy ve API olmalı. PostgreSQL için `PortBindings` boş olmalı. [`docker compose port`](https://docs.docker.com/reference/cli/docker/compose/port/) yayımlanmış bir port bulamadığında hata verebilir. Önce `ps` ile servisin çalıştığını doğrulayın.
+
+Örnekte `getent` kurulu. İlk iki sorgu adres döndürmeli, proxy üzerinden PostgreSQL adı çözülememeli. DNS sonucu tek başına ağ yalıtımını kanıtlamaz. Ağ üyeliklerini ve portları da inceleyin. Örnekteki HTTPS uç noktası API üzerinden veritabanını da kontrol eder.
+
+```bash
+docker compose exec proxy getent hosts api
+docker compose exec api getent hosts postgres
+docker compose exec proxy getent hosts postgres
+curl -fsS https://shop.example.com/readyz
+```
+
+**Yalnızca Dene terminalinde** `docker compose stop postgres` yazın. HTTPS kontrolünü tekrarlayın. Port yayını hâlâ yoktur ancak API artık `503` döndürür. `docker compose start postgres` sonrasında aynı istekte `"ready":true` bekleyin.
 
 ## Doğrulama
 

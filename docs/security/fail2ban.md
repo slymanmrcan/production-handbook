@@ -17,11 +17,11 @@
 
 ### 2. Kurdum ve "Active" yazıyor, koruyor mu?
 
-**HAYIR, henüz değil!**
+Servisin çalışması tek başına yeterli değildir. Fail2ban, SSH günlüklerini filtreler. Bir IP'yi engellemek için kullanılan kuralın hangi portlara uygulanacağı ise seçilen eyleme ve jail ayarlarına bağlıdır. SSH portunu değiştirdiyseniz hem çalışan jail'i hem de güvenlik duvarını doğrulayın.
 
-- Fail2ban kurulduğunda varsayılan olarak sadece **22. Portu** dinler.
-- Biz SSH portunu **2222** yaptığımız için, şu an Fail2ban "havaya bakıyor". Saldırgan 2222'den girip denerse Fail2ban bunu **GÖRMEZ**.
-- **Bu yüzden konfigürasyon yapmamız ŞARTTIR.**
+:::tip[Tarayıcıda dene]
+**Dene** boş bir komut satırı açar. Bu sayfadaki sanal sunucuda SSH 2222'de çalışıyor. Önceden bırakılmış `sshd.local` dosyasında port 22 ve eşik 8. Önce paketi kurun, sonra aşağıdaki komutlarla durumu okuyun. Örnek engellenmiş IP, hazır test verisidir.
+:::
 
 ---
 
@@ -33,6 +33,13 @@
 sudo apt update
 sudo apt install -y fail2ban
 sudo systemctl status fail2ban --no-pager
+```
+
+Çalışan SSH portunu ve mevcut eşiği karşılaştırın.
+
+```bash
+sudo ss -lntp | grep sshd
+sudo fail2ban-client get sshd maxretry
 ```
 
 Eğer "active (running)" değilse servisi başlatın:
@@ -113,7 +120,6 @@ sudo nano /etc/fail2ban/jail.d/sshd.local
 
 Dosyanın içine aşağıdaki ayarları yapıştırın. Port kısmının sizin kullandığınız portla (**2222**) aynı olduğundan emin olun.
 
-````ini
 ```ini
 [sshd]
 enabled = true
@@ -122,9 +128,8 @@ port = 2222
 maxretry = 5
 findtime = 10m
 bantime = 1h
-# Public Key hatalarını yakalamak için agresif mod şarttır:
 mode = aggressive
-````
+```
 
 ## 4. İleri Düzey Kavramlar (Filtreler ve Eylemler)
 
@@ -165,11 +170,7 @@ ignoreip = 127.0.0.1/8 192.168.1.50/32
 Ayarları geçerli kılmak için servisi yeniden başlatın:
 
 ```bash
-# Konfigürasyonda hata var mı kontrol et
-sudo fail2ban-client -t
-
-# Servisi yeniden başlat
-sudo systemctl restart fail2ban
+sudo fail2ban-client -t && sudo systemctl restart fail2ban
 ```
 
 ### Durum Sorgulama
@@ -185,7 +186,7 @@ sudo fail2ban-client status sshd
 
 ### Derinlemesine Kontrol (Firewall Seviyesi)
 
-Fail2ban gerçekten iş yapıyor mu? Bunu firewall kurallarına bakarak görebilirsiniz. `iptables` komutu, UFW kullansanız bile arka plandaki kuralları gösterir:
+Bu örnekte `iptables` eylemi kullanılıyor ve etkin bir engel var. Gerçek sistemde henüz engellenen IP yoksa veya farklı bir eylem kullanılıyorsa bu sorgu eşleşme döndürmeyebilir.
 
 ```bash
 sudo iptables -S | grep f2b
@@ -196,28 +197,29 @@ sudo iptables -S | grep f2b
 ```
 -N f2b-sshd
 -A INPUT -p tcp -m multiport --dports 2222 -j f2b-sshd
--A f2b-sshd -s 1.2.3.4/32 -j REJECT --reject-with icmp-port-unreachable
+-A f2b-sshd -s 198.51.100.23/32 -j REJECT
 ```
 
-_(Son satırdaki `1.2.3.4` banlanmış bir saldırgandır)._
+Son satırdaki `198.51.100.23`, örnekte engellenmiş adrestir.
 
-## 7. Test Etme (Ban Testi)
+## 7. Etkin ayarı doğrulama
 
-Ayarlarınızın çalışıp çalışmadığını test etmek için en güvenli yöntem şudur:
+Aşağıdaki sorgular, çalışan servisin belleğindeki değerleri gösterir. Simülasyonda dosyayı kaydettikten sonra ilk sorguyu tekrarlayın. Denetim ve yükleme tamamlanana kadar eşik 8 kalır. Yükleme sonrası eşik 5, izleme süresi 600 saniye ve engel süresi 3600 saniye olmalı.
 
-1.  **Farklı Bir Bağlantı Bulun:** Telefonunuzun mobil internetini (Hotspot) kullanın.
-2.  **Hatalı Giriş Yapın:** Mobil internet üzerinden terminal açın (Termius vb.) ve sunucunuza **yanlış şifre** ile bağlanmayı deneyin.
-    ```bash
-    ssh kullanıcı@sunucu-ip -p 2222
-    ```
-3.  **Tekrarlayın:** 5-6 kez hızlıca yanlış şifre girin.
-4.  **Banlanma:** Bir süre sonra cevap gelmemeye başlayacak veya "Connection Refused" alacaksınız.
-5.  **Ban Kaldırma (Unban):**
-    Şimdi çalışan (Wi-Fi) bağlantınızdan sunucuya dönün ve o banlanan (mobil) IP'yi affedin:
+```bash
+sudo fail2ban-client get sshd maxretry
+sudo fail2ban-client get sshd findtime
+sudo fail2ban-client get sshd bantime
+sudo fail2ban-client get sshd ignoreip
+```
 
-    ```bash
-    sudo fail2ban-client set sshd unbanip <MOBIL_IP_ADRESINIZ>
-    ```
+Bir ayarı değiştirdiğinizde servisi yeniden başlatmadan da denetleyip yükleyebilirsiniz. Son kayıttan sonra tekrar denetim yapmadan yükleme denerseniz simülasyon işlemi durdurur.
+
+```bash
+sudo fail2ban-client -t && sudo fail2ban-client reload
+sudo fail2ban-client status sshd
+sudo iptables -S | grep f2b-sshd
+```
 
 ## 8. Sorun Giderme (Troubleshooting)
 

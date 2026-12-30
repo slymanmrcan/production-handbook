@@ -1,9 +1,11 @@
-import { parseDocument } from 'yaml';
+import { parseDocument, stringify } from 'yaml';
 import { fail, type Output } from './labs/common.ts';
+import { sameConfig } from './labs/workshop.ts';
 import { readings } from './ubuntu-outputs.ts';
 import type { linuxFiles } from './ubuntu-files.ts';
 
-type Container = { id: string; running: boolean; image: string; logs: string[]; options: Record<string,string> };
+type Worker = { pids: number; published: boolean };
+type Container = { id: string; running: boolean; image: string; logs: string[]; options: Record<string,string>; worker?: Worker };
 type Action = () => string | Output;
 const daemon = '/etc/docker/daemon.json';
 const source = '/etc/apt/sources.list.d/docker.list';
@@ -11,11 +13,71 @@ const keyDir = '/etc/apt/keyrings/';
 const trainingKey = 'SIMULATED DOCKER PUBLIC KEY\n';
 export const dockerPackages = ['docker-ce','docker-ce-cli','containerd.io','docker-buildx-plugin','docker-compose-plugin'];
 
+const workerImage = 'reports:1.4.2';
+const workerLogs = { 'max-size': '10m', 'max-file': '3' };
+
+// Local training images include a health probe.
+const shopImages = { proxy:'shop-proxy:1.2', api:'shop-api:1.4', postgres:'shop-db:16.4' };
+function trainingService(image: string, user = '1001:1001') {
+  return {
+    image, user, cap_drop:['ALL'], security_opt:['no-new-privileges:true'], cpus:'0.5', mem_limit:'512m', pids_limit:100,
+    healthcheck:{test:['CMD','/app/healthcheck']}, logging:{driver:'json-file',options:{...workerLogs}},
+  };
+}
+function shopCompose() {
+  const service = (name: keyof typeof shopImages, networks: string[]) => ({
+    ...trainingService(shopImages[name],name === 'postgres' ? '999:999' : undefined), networks,
+  });
+  return stringify({name:'shop',services:{
+    proxy:{...service('proxy',['frontend']),ports:['0.0.0.0:80:8080','0.0.0.0:443:8443']},
+    api:{...service('api',['frontend','backend']),expose:['8080']},
+    postgres:{...service('postgres',['backend']),expose:['5432']},
+  },networks:{frontend:{},backend:{internal:true}}});
+}
+
+function workerCompose({ pids, published }: Worker) {
+  return `name: worker
+services:
+  worker:
+    image: ${workerImage}
+    container_name: report-worker
+    user: "1001:1001"
+    read_only: true
+    tmpfs: [/tmp]
+    privileged: false
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: "0.5"
+    mem_limit: 512m
+    pids_limit: ${pids}
+    ${published ? 'ports: ["127.0.0.1:9105:9105"]' : 'expose: ["9105"]'}
+    logging:
+      driver: json-file
+      options: ${JSON.stringify(workerLogs)}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9105/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+`;
+}
+
 export function dockerSession(guide: string, files: Map<string,string>, fs: ReturnType<typeof linuxFiles>,
-  packages: Set<string>, running: Set<string>) {
-  const main = guide === 'how-to/docker' ? 'api' : 'web';
+  packages: Set<string>, running: Set<string>, variables: Map<string,string>) {
+  // Only a newly created container takes a snapshot of the validated Compose settings.
+  let worker = guide === 'security/docker' ? { pids: 200, published: false } : undefined;
+  const shop = guide === 'security/docker-gateway';
+  const maintenance = guide === 'security/falco';
+  const main = worker ? 'worker' : shop || guide === 'how-to/docker' ? 'api' : 'web';
+  const services = shop ? ['postgres','api','proxy'] : worker || maintenance ? [main] : ['db',main];
+  const network = worker ? 'worker_default' : 'orders_default';
+  const projectNetworks = shop ? ['shop_frontend','shop_backend'] : [network];
+  const member = (service: string, net: string) => shop ?
+    (net === 'shop_frontend' && service !== 'postgres') || (net === 'shop_backend' && service !== 'proxy') : net === network;
   const project = fs.cwd() + '/compose.yaml';
-  const initial = 'services:\n  ' + main + ':\n    image: orders-' + main + ':1.4\n' +
+  const initial = shop ? shopCompose() : worker ? workerCompose(worker) : maintenance ?
+    stringify({services:{web:{...trainingService('orders-web:1.4'),container_name:'web-maint-1',ports:['127.0.0.1:4000:8080']}}}) :
+    'services:\n  ' + main + ':\n    image: orders-' + main + ':1.4\n' +
     '    ports: ["127.0.0.1:4000:8080"]\n    depends_on: [db]\n' +
     '  db:\n    image: postgres:16\n    volumes: [pgdata:/var/lib/postgresql/data]\nvolumes:\n  pgdata: {}\n';
   fs.fixture(project, initial, 0o644, fs.user());
@@ -27,17 +89,33 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
   const stores = new Map([[root,storage()]]);
   let { containers, images, networks, volumes } = stores.get(root)!;
   let indexed = '';
-  const nameOf = (service: string) => 'orders-' + service + '-1';
-  const imageOf = (service: string) => service === 'db' ? 'postgres:16' : 'orders-' + main + ':1.4';
-  const portOf = (service: string) => service === 'db' ? '5432/tcp' : '127.0.0.1:4000->8080/tcp';
+  const nameOf = (service: string) => worker ? 'report-worker' : maintenance && service === 'web' ? 'web-maint-1' :
+    (shop ? 'shop-' : 'orders-') + service + '-1';
+  const imageOf = (service: string) => shop ? shopImages[service as keyof typeof shopImages] :
+    worker ? workerImage : service === 'db' ? 'postgres:16' : 'orders-' + main + ':1.4';
+  function ports(service: string, c: Container) {
+    if (shop) {
+      const edge = service === 'proxy';
+      const bindings = edge ? {'8080/tcp':[{HostIp:'0.0.0.0',HostPort:'80'}],'8443/tcp':[{HostIp:'0.0.0.0',HostPort:'443'}]} : {};
+      return {port:'',address:'',bindings,display:edge ? '0.0.0.0:80->8080/tcp, 0.0.0.0:443->8443/tcp' :
+        service === 'api' ? '8080/tcp' : '5432/tcp'};
+    }
+    const port = c.worker ? '9105/tcp' : service === 'db' ? '5432/tcp' : '8080/tcp';
+    const hostPort = c.worker ? (c.worker.published ? '9105' : '') : service === 'db' ? '' : '4000';
+    const address = hostPort ? '127.0.0.1:' + hostPort : '';
+    return { port, address, display: address ? address + '->' + port : port,
+      bindings: hostPort ? { [port]: [{HostIp:'127.0.0.1',HostPort:hostPort}] } : {} };
+  }
   const status = (c: Container) => c.running ? 'Up 1 minute (healthy)' : 'Exited (0)';
-  const log = (service: string) => service === 'db' ? 'database system is ready to accept connections' : 'Listening on http://0.0.0.0:8080';
+  const log = (service: string) => worker ? 'Report worker ready on port 9105' :
+    service === 'db' || service === 'postgres' ? 'database system is ready to accept connections' : 'Listening on http://0.0.0.0:8080';
   function create(service: string) {
-    networks.add('orders_default');
+    for (const net of projectNetworks) if (member(service,net)) networks.add(net);
     if (service === 'db') volumes.add('orders_pgdata');
     const image = imageOf(service);
     images.add(image);
-    containers.set(service, { id: (nextId++).toString(16).padStart(12,'0'), running:true, image, logs:[log(service)], options });
+    containers.set(service, { id: (nextId++).toString(16).padStart(12,'0'), running:true, image, logs:[log(service)],
+      options: worker || shop || maintenance ? workerLogs : options, worker });
   }
   function config() {
     try {
@@ -66,8 +144,7 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
   }
   if (running.has('docker')) {
     load();
-    create('db');
-    create(main);
+    for (const service of services) create(service);
   }
   function repository(ext: string) {
     return 'deb [arch=amd64 signed-by=' + keyDir + 'docker.' + ext + '] https://download.docker.com/linux/ubuntu noble stable';
@@ -100,18 +177,30 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
       return files.has(daemon) && config() ? 'configuration OK' : fail('unable to configure the Docker daemon with file ' + daemon + ': invalid configuration');
     };
   }
-  // Only the example two-service project is modeled. Never apply arbitrary YAML.
-  function validate() {
+  // Parse only the guide's project. Never apply arbitrary YAML.
+  function validate(raw: string) {
     if (!underProject() || !files.has(project)) return 'no configuration file provided: not found';
     try {
-      if (files.get(project) === initial && !files.get(project.replace('compose.yaml','compose.override.yaml'))?.trim()) return '';
-      const doc = parseDocument(files.get(project)!);
+      if (files.get(project.replace('compose.yaml','compose.override.yaml'))?.trim())
+        return 'Simülasyon ek compose.override.yaml ayarlarını desteklemiyor.';
+      const read = fs.fileAction(raw, 'cat ' + project)!();
+      if (typeof read !== 'string') return read.text;
+      if (!worker && files.get(project) === initial) return '';
+      const doc = parseDocument(read);
       if (doc.errors.length || doc.warnings.length) return 'yaml: ' + (doc.errors[0] ?? doc.warnings[0]).message;
       const model = doc.toJS({ maxAliasCount: 0 });
       if (!model?.services || typeof model.services !== 'object') return 'services must be a mapping';
-      if (JSON.stringify(model) !== JSON.stringify(parseDocument(initial).toJS()) ||
-          files.get(project.replace('compose.yaml','compose.override.yaml'))?.trim())
-        return 'Simülasyon yalnız orders projesinin örnek servislerini destekliyor.';
+      if (worker) {
+        const service = model.services.worker;
+        const pids = service?.pids_limit;
+        if (!Number.isSafeInteger(pids) || pids < 1)
+          return 'Simülasyon · worker.pids_limit pozitif bir tam sayı olmalı.';
+        const next = { pids, published: Object.hasOwn(service,'ports') };
+        if (!sameConfig(model, parseDocument(workerCompose(next)).toJS()))
+          return 'Simülasyon · Yalnız pids_limit ve 9105 eşlemesini değiştir. Portu sadece 127.0.0.1 üzerinde yayımla.';
+        worker = next;
+      } else if (!sameConfig(model, parseDocument(initial).toJS()))
+        return 'Simülasyon yalnız ' + (shop ? 'shop' : 'orders') + ' projesinin örnek servislerini destekliyor.';
       return '';
     } catch { return 'yaml: invalid compose.yaml'; }
   }
@@ -122,31 +211,43 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
   function compose(cmd: string): Action | undefined {
     const args = cmd.slice('docker compose '.length);
     if (['config','config --quiet','config -q','config --services'].includes(args))
-      return () => args === 'config' ? 'name: orders\n' + files.get(project) : args.endsWith('--services') ? main + '\ndb' : '';
+      return () => args === 'config' ? (worker || shop ? '' : 'name: orders\n') + files.get(project) :
+        args.endsWith('--services') ? [...services].reverse().join('\n') : '';
+    if (shop && args === 'port postgres 5432') return () => containers.get('postgres')?.running ?
+      fail('no public port 5432/tcp published for shop-postgres-1') : fail('service "postgres" is not running');
+    const lookup = shop && args.match(/^exec (proxy|api) getent hosts (api|postgres)$/);
+    if (lookup) return () => {
+      const [,from,to] = lookup;
+      if (!containers.get(from)?.running) return fail('service "' + from + '" is not running');
+      const net = projectNetworks.find(n => member(from,n) && member(to,n));
+      if (!net || !containers.get(to)?.running) return fail('getent · Eşleşme yok (çıkış kodu 2).');
+      return addressOf(to,net) + '    ' + to;
+    };
     const ps = args.match(/^ps( -a| --all| --services| -q)?(?: ([\w-]+))?$/);
     if (ps) return () => {
       const [,flag,service] = ps;
-      if (service && ![main,'db'].includes(service)) return fail('no such service: ' + service);
+      if (service && !services.includes(service)) return fail('no such service: ' + service);
       const rows = [...containers].filter(([s,c]) => (!service || service === s) && (c.running || flag === ' -a' || flag === ' --all'));
       if (flag === ' --services' || flag === ' -q') return rows.map(([s,c]) => flag === ' -q' ? c.id : s).join('\n');
       return ['NAME            IMAGE             SERVICE    STATUS                   PORTS', ...rows.map(([s,c]) =>
-        nameOf(s).padEnd(16) + c.image.padEnd(18) + s.padEnd(11) + status(c).padEnd(25) + (c.running ? portOf(s) : ''))].join('\n');
+        nameOf(s).padEnd(16) + c.image.padEnd(18) + s.padEnd(11) + status(c).padEnd(25) + (c.running ? ports(s,c).display : ''))].join('\n');
     };
     if (/^down(?: -v| --volumes| --remove-orphans| --rmi all)?$/.test(args)) return () => {
       const lines = [...containers.keys()].map(s => ' ✔ Container ' + nameOf(s) + ' Removed');
       containers.clear();
-      if (networks.delete('orders_default')) lines.push(' ✔ Network orders_default Removed');
-      if ((args.endsWith(' -v') || args.endsWith('--volumes')) && volumes.delete('orders_pgdata')) lines.push(' ✔ Volume orders_pgdata Removed');
-      if (args.endsWith('--rmi all')) for (const s of [main,'db']) if (images.delete(imageOf(s))) lines.push(' ✔ Image ' + imageOf(s) + ' Removed');
+      for (const net of projectNetworks) if (networks.delete(net)) lines.push(' ✔ Network ' + net + ' Removed');
+      if (services.includes('db') && (args.endsWith(' -v') || args.endsWith('--volumes')) && volumes.delete('orders_pgdata')) lines.push(' ✔ Volume orders_pgdata Removed');
+      if (args.endsWith('--rmi all')) for (const s of services) if (images.delete(imageOf(s))) lines.push(' ✔ Image ' + imageOf(s) + ' Removed');
       return lines.join('\n');
     };
     const change = args.match(/^(up -d(?: --(?:no-deps|wait|build|force-recreate|scale web=3))*|start|stop|restart|pull)((?: \w[\w-]*)*)$/);
     if (change) return () => {
       const [,op,names] = change;
-      const targets = names ? names.trim().split(' ') : ['db',main];
-      for (const s of targets) if (![main,'db'].includes(s)) return fail('no such service: ' + s);
+      const targets = names ? names.trim().split(' ') : [...services];
+      for (const s of targets) if (!services.includes(s)) return fail('no such service: ' + s);
+      if (!services.includes('web') && op.includes('--scale')) return fail('no such service: web');
       if (op.includes('--scale')) return fail('Error response from daemon: Bind for 127.0.0.1:4000 failed: port is already allocated');
-      if (op.startsWith('up') && targets.includes(main) && !targets.includes('db') && !op.includes('--no-deps')) targets.unshift('db');
+      if (services.includes('db') && op.startsWith('up') && targets.includes(main) && !targets.includes('db') && !op.includes('--no-deps')) targets.unshift('db');
       if (!op.startsWith('up') && op !== 'pull') {
         for (const s of targets) if (!containers.has(s)) return fail('service "' + s + '" has no container to ' + op);
       }
@@ -155,8 +256,10 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
         if (op === 'pull') { images.add(imageOf(s)); lines.push(' ✔ ' + s + ' Pulled'); continue; }
         const c = containers.get(s);
         let state = 'Started';
-        if (!c || op.includes('--force-recreate')) create(s);
-        else if (op === 'stop') { c.running = false; state = 'Stopped'; }
+        if (!c || op.includes('--force-recreate') || (op.startsWith('up') && !sameConfig(c.worker,worker))) {
+          create(s);
+          if (c) state = 'Recreated';
+        } else if (op === 'stop') { c.running = false; state = 'Stopped'; }
         else if (op === 'restart' || !c.running) { c.running = true; c.logs.push(log(s)); }
         else state = 'Running';
         lines.push(' ✔ Container ' + nameOf(s) + ' ' + (op.includes('--wait') ? 'Healthy' : state));
@@ -166,32 +269,117 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
     const logs = args.match(/^logs(?: (?:-f|--tail[= ]\d+|[a-z][\w-]*))*$/);
     if (logs) return () => {
       const service = args.replace(/ --tail[= ]\d+| -f/g,'').slice(5);
-      if (service && ![main,'db'].includes(service)) return fail('no such service: ' + service);
+      if (service && !services.includes(service)) return fail('no such service: ' + service);
       const tail = Number(args.match(/--tail[= ](\d+)/)?.[1] ?? Infinity);
       return [...containers].filter(([s]) => !service || service === s).flatMap(([s,c]) =>
-        (tail ? c.logs.slice(-tail) : []).map(line => s + '-1  | ' + line)).join('\n');
+        (tail ? c.logs.slice(-tail) : []).map(line => (worker ? nameOf(s) : s + '-1') + '  | ' + line)).join('\n');
     };
     if (args === 'top') return () => [...containers].filter(([,c]) => c.running).map(([s]) =>
-      nameOf(s) + '\nUID    PID   CMD\n' + (s === 'db' ? '999    2421  postgres' : '1001   2422  /app/' + s)).join('\n');
-    const exec = args.match(/^exec (web|api|db) (env|ping db|nc -zv db 5432|getent hosts db|id)$/);
+      nameOf(s) + '\nUID    PID   CMD\n' + (s === 'db' || s === 'postgres' ? '999    2421  postgres' :
+        '1001   ' + (s === 'proxy' ? 2423 : 2422) + '  /app/' + s)).join('\n');
+    const exec = args.match(/^exec (web|api|db|worker|proxy|postgres) (env|ping db|nc -zv db 5432|getent hosts db|id)$/);
     if (exec) return () => {
       const [,s,what] = exec;
+      if (!services.includes(s)) return fail('no such service: ' + s);
       if (!containers.get(s)?.running) return fail('service "' + s + '" is not running');
       if (what === 'env') return 'HOSTNAME=' + containers.get(s)!.id + '\nPATH=/usr/local/bin:/usr/bin:/bin';
-      if (what === 'id') return s === 'db' ? 'uid=999(postgres) gid=999(postgres)' : 'uid=1001(app) gid=1001(app)';
+      if (what === 'id') return s === 'db' || s === 'postgres' ? 'uid=999(postgres) gid=999(postgres)' : 'uid=1001(app) gid=1001(app)';
       if (!containers.get('db')?.running) return fail('db: Name or service not known');
       if (what === 'ping db') return 'PING db (172.18.0.2): 56 data bytes\n64 bytes from 172.18.0.2: seq=0 ttl=64 time=0.105 ms';
       return what === 'getent hosts db' ? '172.18.0.2 db' : 'db (172.18.0.2:5432) open';
     };
   }
 
+  function addressOf(service: string, net: string) {
+    if (shop) return (net === 'shop_backend' ? '172.19.0.' : '172.18.0.') + (service === 'api' ? '3' : '2');
+    return service === 'db' || worker ? '172.18.0.2' : '172.18.0.3';
+  }
+  function endpoints(net: string) {
+    return [...containers].filter(([s,c]) => c.running && member(s,net));
+  }
+  function attached(service: string, c: Container) {
+    return Object.fromEntries(projectNetworks.filter(net => member(service,net))
+      .map(net => [net,{IPAddress:c.running ? addressOf(service,net) : ''}]));
+  }
+
+  function findContainer(target: string) {
+    return [...containers].find(([s,c]) => nameOf(s) === target || c.id === target ||
+      (c.running && target === '"$(docker compose ps -q ' + s + ')"'));
+  }
+
+  // Accept only literal field selectors. Never execute Go templates or jq programs.
+  function inspect(cmd: string): Action | undefined {
+    const direct = cmd.match(/^docker inspect (?:(?:-f|--format) ('[^']+'|"\$(?:BEFORE|AFTER|PORT)_FMT") )?([\w.-]+|"\$\(docker compose ps -q (?:db|web|api|worker|postgres|proxy)\)")$/);
+    const trailing = worker ? cmd.match(/^docker inspect ([\w.-]+) (?:-f|--format) ('[^']+')$/) : undefined;
+    const limits = worker && cmd === 'docker inspect report-worker | jq -r -f limits.jq';
+    const target = direct?.[2] ?? trailing?.[1] ?? (limits ? 'report-worker' : undefined);
+    if (!target) return;
+    const template = direct?.[1] ?? trailing?.[2];
+    const variable = template?.startsWith('"$') ? template.slice(2,-1) : undefined;
+    const valid = (format: string) => format.startsWith('{{') && format.endsWith('}}') &&
+      format.slice(2,-2).split('}} {{').every(key =>
+        /^(?:json \.HostConfig\.(?:LogConfig|PortBindings)|\.State\.(?:Running|Status))$/.test(key) ||
+        (worker && /^(?:\.Config\.User|\.HostConfig\.(?:NetworkMode|Privileged|ReadonlyRootfs|NanoCpus|Memory|PidsLimit)|json \.HostConfig\.(?:CapDrop|SecurityOpt))$/.test(key)));
+    if (variable && !(variable === 'PORT_FMT' ? shop : worker)) return;
+    if (template && !variable && !valid(template.slice(1,-1))) return;
+    return () => {
+      const pair = findContainer(target);
+      if (!pair) return fail('Error: No such object: ' + target);
+      const [s,c] = pair;
+      const state = { Status:c.running ? 'running' : 'exited', Running:c.running };
+      const config = { Image:c.image, ...(c.worker && { User:'1001:1001' }) };
+      const host = { LogConfig:{Type:'json-file', Config:c.options}, PortBindings:ports(s,c).bindings,
+        ...(c.worker && { NetworkMode:network, Privileged:false, ReadonlyRootfs:true, CapDrop:['ALL'],
+          SecurityOpt:['no-new-privileges:true'], NanoCpus:500000000, Memory:536870912, PidsLimit:c.worker.pids }) };
+      if (limits) {
+        if (!packages.has('jq')) return fail('jq: command not found');
+        const filter = fs.fileAction('cat limits.jq','cat limits.jq')!();
+        if (typeof filter !== 'string') return fail(filter.text.replace(/^cat:/,'jq:'));
+        if (!/^\s*\.\[0\]\.HostConfig\s*\|\s*\[\s*\.NanoCpus\s*,\s*\.Memory\s*,\s*\.PidsLimit\s*\]\s*\|\s*@tsv\s*$/.test(filter))
+          return fail('Simülasyon · limits.jq için rehberdeki üç alanı aynı sırayla seç.');
+        return [host.NanoCpus,host.Memory,host.PidsLimit].join('\t');
+      }
+      const data = { Id:c.id, Name:'/' + nameOf(s), State:state, Config:config, HostConfig:host,
+        NetworkSettings:{Networks:attached(s,c)} };
+      if (!template) return JSON.stringify([data],null,2);
+      const format = variable ? variables.get(variable) : template.slice(1,-1);
+      if (!format || !valid(format)) return fail('Simülasyon · ' + variable + ' için rehberdeki şablonu tanımla.');
+      return format.replace(/\{\{(json )?\.(\w+)\.(\w+)\}\}/g, (_, json, group, key) => {
+        const value = Reflect.get(Reflect.get(data,group),key);
+        return json ? JSON.stringify(value) : String(value);
+      });
+    };
+  }
+
   function engine(cmd: string): Action | undefined {
+    if (maintenance && cmd === 'docker exec web-maint-1 dpkg --version') return () => {
+      const c = containers.get('web');
+      if (!c) return fail('Error response from daemon: No such container: web-maint-1');
+      if (!c.running) return fail('Error response from daemon: container ' + c.id + ' is not running');
+      return 'Debian dpkg package management program version 1.22.6 (amd64).';
+    };
+    if (shop && cmd === 'docker network inspect -f "$NET_FMT" shop_frontend shop_backend') return () => {
+      if (variables.get('NET_FMT') !== '{{.Name}} internal={{.Internal}}{{range .Containers}} {{.Name}}{{end}}')
+        return fail('Simülasyon · Önce rehberdeki NET_FMT şablonunu tanımla.');
+      for (const net of projectNetworks) if (!networks.has(net)) return fail('Error: No such network: ' + net);
+      return projectNetworks.map(net => [net,'internal=' + (net === 'shop_backend'),...endpoints(net).map(([s]) => nameOf(s))].join(' ')).join('\n');
+    };
     if (['docker version','docker --version','docker compose version'].includes(cmd)) return () => readings[cmd];
     if (cmd === "docker version --format '{{.Server.Version}}'") return () => '28.1.1';
     if (cmd === "docker info --format '{{.DockerRootDir}}'") return () => root;
+    if (worker && cmd === "docker info --format '{{.SecurityOptions}}'")
+      return () => '[name=apparmor name=seccomp,profile=builtin name=cgroupns]';
+    if (worker && cmd === "docker exec report-worker grep -E '^(Uid|NoNewPrivs|Seccomp):' /proc/1/status") return () => {
+      const c = containers.get('worker');
+      if (!c) return fail('Error response from daemon: No such container: report-worker');
+      if (!c.running) return fail('Error response from daemon: container ' + c.id + ' is not running');
+      return 'Uid:\t1001\t1001\t1001\t1001\nNoNewPrivs:\t1\nSeccomp:\t2';
+    };
     if (cmd === 'docker info | grep "Docker Root Dir"') return () => ' Docker Root Dir: ' + root;
     if (cmd === "docker info | grep -E 'Logging Driver|Live Restore Enabled'")
       return () => ' Logging Driver: json-file\n Live Restore Enabled: ' + live;
+    if (guide === 'security/apparmor' && cmd === "docker ps -q | xargs -r docker inspect --format '{{.Name}} -> {{.AppArmorProfile}}'")
+      return () => [...containers].filter(([,c]) => c.running).map(([s]) => '/' + nameOf(s) + ' -> docker-default').join('\n');
     if (cmd.startsWith('docker compose ')) return compose(cmd);
     const ps = cmd.match(/^docker ps( -a)?( -q)?(?: --no-trunc)?(?: --format 'table (\{\{\.(?:Names|Image|Status|Ports)\}\}(?:\\t\{\{\.(?:Names|Image|Status|Ports)\}\})*)')?$/);
     if (ps) return () => {
@@ -199,7 +387,7 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
       if (ps[2]) return rows.map(([,c]) => c.id).join('\n');
       const keys = ps[3]?.split('\\t').map(k => k.slice(3,-2)) ?? ['Container ID','Image','Status','Ports','Names'];
       const table = [keys.map(k => k.toUpperCase()), ...rows.map(([s,c]) => {
-        const data: Record<string,string> = { 'Container ID':c.id, Image:c.image, Status:status(c), Ports:c.running ? portOf(s) : '', Names:nameOf(s) };
+        const data: Record<string,string> = { 'Container ID':c.id, Image:c.image, Status:status(c), Ports:c.running ? ports(s,c).display : '', Names:nameOf(s) };
         return keys.map(k => data[k]);
       })];
       const widths = keys.map((_,i) => Math.max(...table.map(row => row[i].length)));
@@ -216,30 +404,32 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
     if (cmd === 'docker volume ls') return () => ['DRIVER    VOLUME NAME', ...[...volumes].map(v => 'local     ' + v)].join('\n');
     const detail = cmd.match(/^docker inspect ([\w.-]+) \| grep -A (?:10 Health|20 Networks)$/);
     if (detail) return () => {
-      const pair = [...containers].find(([s,c]) => nameOf(s) === detail[1] || c.id === detail[1]);
+      const pair = findContainer(detail[1]);
       if (!pair) return fail('Error: No such object: ' + detail[1]);
       const [service,c] = pair;
       return JSON.stringify(cmd.endsWith('Health') ? { Health:{Status:c.running ? 'healthy' : 'unhealthy'} } :
-        { Networks:{orders_default:{IPAddress:c.running ? service === 'db' ? '172.18.0.2' : '172.18.0.3' : ''}} },null,2);
+        { Networks:attached(service,c) },null,2);
     };
+    if (cmd.startsWith('docker inspect ')) return inspect(cmd);
     const resource = cmd.match(/^docker (network|volume) (create|inspect|rm) ([\w.-]+)$/);
     if (resource) return () => {
       const [,kind,op,n] = resource;
       const net = kind === 'network', names = net ? networks : volumes;
       if (op === 'create') {
         if (net && names.has(n)) return fail('Error response from daemon: network with name ' + n + ' already exists');
+        if (net && shop && projectNetworks.includes(n)) return fail('Simülasyon · shop ağlarını docker compose up -d ile oluştur.');
         names.add(n);
         return net ? names.size.toString(16).padStart(12,'0') : n;
       }
       if (!names.has(n)) return fail('Error response from daemon: ' + kind + ' ' + n + ' not found');
       if (op === 'rm') {
-        if (['bridge','host','none'].includes(n) || (n === 'orders_default' && containers.size) || (n === 'orders_pgdata' && containers.has('db')))
+        if (['bridge','host','none'].includes(n) || (net && [...containers.keys()].some(s => member(s,n))) || (n === 'orders_pgdata' && containers.has('db')))
           return fail('Error response from daemon: ' + kind + ' is in use');
         names.delete(n);
         return n;
       }
       return JSON.stringify([{ Name:n, Driver:net ? (n === 'host' ? 'host' : n === 'none' ? 'null' : 'bridge') : 'local',
-        ...(net ? { Containers:n === 'orders_default' ? Object.fromEntries([...containers].filter(([,c]) => c.running).map(([s,c]) => [c.id,{Name:nameOf(s)}])) : {} }
+        ...(net ? { Internal:shop && n === 'shop_backend', Containers:Object.fromEntries(endpoints(n).map(([s,c]) => [c.id,{Name:nameOf(s)}])) }
           : { Mountpoint:root + '/volumes/' + n + '/_data' }) }],null,2);
     };
     if (/^docker (?:stats(?: --no-stream| \$\(docker compose ps -q\))?)$/.test(cmd)) return () =>
@@ -260,26 +450,30 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
       images.add(pull[1]);
       return 'Status: ' + (known ? 'Image is up to date for ' : 'Downloaded newer image for ') + pull[1];
     };
-    const item = cmd.match(/^docker (start|stop|restart|rm(?: -f)?|logs(?: --tail \d+)?|port|inspect(?: -f '(?:\{\{json \.HostConfig\.(?:LogConfig|PortBindings)\}\}|\{\{\.State\.(?:Status|Running)\}\})')?) ([\w.-]+|"\$\(docker compose ps -q (?:db|web|api)\)")$/);
+    const port = worker && cmd.match(/^docker port ([\w.-]+) (\d{1,5})(?:\/tcp)?$/);
+    if (port) return () => {
+      const pair = findContainer(port[1]);
+      if (!pair) return fail('Error response from daemon: No such container: ' + port[1]);
+      const mapping = ports(...pair);
+      if (!pair[1].running || !mapping.address || mapping.port !== port[2] + '/tcp')
+        return fail("Error: No public port '" + port[2] + "/tcp' published for " + port[1]);
+      return mapping.address;
+    };
+    const item = cmd.match(/^docker (start|stop|restart|rm(?: -f)?|logs(?: --tail \d+)?|port) ([\w.-]+|"\$\(docker compose ps -q (?:db|web|api|worker)\)")$/);
     if (item) return () => {
       const [,op,target] = item;
-      const pair = [...containers].find(([s,c]) => nameOf(s) === target || c.id === target || (c.running && target === '"$(docker compose ps -q ' + s + ')"'));
+      const pair = findContainer(target);
       if (!pair) return fail('Error response from daemon: No such container: ' + target);
       const [s,c] = pair;
       if (op.startsWith('logs')) {
         const n = Number(op.split(' ')[2] ?? Infinity);
         return n ? c.logs.slice(-n).join('\n') : '';
       }
-      if (op.startsWith('inspect')) {
-        const bindings = s === 'db' ? {} : { '8080/tcp': [{HostIp:'127.0.0.1',HostPort:'4000'}] };
-        const logConfig = { Type:'json-file', Config:c.options };
-        const state = { Status:c.running ? 'running' : 'exited', Running:c.running };
-        if (op.includes('LogConfig')) return JSON.stringify(logConfig);
-        if (op.includes('PortBindings')) return JSON.stringify(bindings);
-        if (op.includes('.State.')) return op.includes('Running') ? String(c.running) : state.Status;
-        return JSON.stringify([{ Id:c.id, Name:'/' + nameOf(s), State:state, Config:{Image:c.image}, HostConfig:{ LogConfig:logConfig, PortBindings:bindings } }],null,2);
+      if (op === 'port') {
+        const mapping = ports(s,c);
+        if (shop && s === 'proxy' && c.running) return '8080/tcp -> 0.0.0.0:80\n8443/tcp -> 0.0.0.0:443';
+        return c.running && mapping.address ? mapping.port + ' -> ' + mapping.address : '';
       }
-      if (op === 'port') return c.running && s !== 'db' ? '8080/tcp -> 127.0.0.1:4000' : '';
       if (op.startsWith('rm')) {
         if (c.running && op !== 'rm -f') return fail('Error response from daemon: container is running');
         containers.delete(s);
@@ -300,7 +494,7 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
       if (cmd === 'docker --version' || cmd === 'docker compose version') return step();
       if (compose || cmd.includes('$(docker compose ps -q')) {
         if (!packages.has('docker-compose-plugin')) return fail("docker: 'compose' is not a docker command.");
-        const error = validate();
+        const error = validate(raw);
         if (error) return fail(error);
         if (cmd.startsWith('docker compose config')) return step();
       }
@@ -314,5 +508,6 @@ export function dockerSession(guide: string, files: Map<string,string>, fs: Retu
     if (!live) for (const c of containers.values()) c.running = false;
   }
   return { action, load, stop, updateIndex, available: () => !!indexed && indexed === files.get(source)?.trim(),
+    serving: (name: string) => !!containers.get(name)?.running && (live || running.has('docker')),
     online: () => !!containers.get(main)?.running && (live || running.has('docker')) };
 }

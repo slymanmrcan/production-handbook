@@ -46,6 +46,10 @@ sudo FALCO_FRONTEND=noninteractive FALCO_DRIVER_CHOICE=modern_ebpf \
   apt-get install -y falco
 ```
 
+:::tip[Tarayıcıda dene]
+**Dene** terminalinde `0.0.0+lab` sürümü, `falco-modern-bpf` servisi, örnek paket yöneticisi kuralı ve `web-maint-1` konteyneri hazırdır. Otomatik dosya izleme kapalıdır. Terminal yalnızca yerel olayları simüle eder. Gerçek eBPF sürücüsü yüklemez veya merkezi alıcıya veri göndermez.
+:::
+
 Kurulan sürümü kontrol edin ve beklenmeyen yükseltmelere karşı sabitlemek isterseniz sürümü pinleyin:
 
 ```bash
@@ -78,6 +82,12 @@ log_syslog: true
 EOF
 
 sudo chmod 644 /etc/falco/config.d/local.yaml
+```
+
+**Dene** terminalinde dosyayı aşağıdaki komutla açın. `json_output: false` satırını `json_output: true` yapın. `priority: warning` değerini koruyup kaydedin. Aşağıdaki doğrulama ve yeniden başlatma adımlarını tamamlayın.
+
+```bash
+sudo nano /etc/falco/config.d/local.yaml
 ```
 
 ### 2. Özel Kural ve Gürültü Filtreleme (`/etc/falco/falco_rules.local.yaml`)
@@ -194,7 +204,7 @@ Falco olaylarında öncelik sırası ve temel alanlar:
 ## Verification
 
 ```bash
-# 1. Sürüm ve imzalı APT deposu doğrulaması
+# 1. Sürümü ve depo kaydındaki anahtar yolunu kontrol et
 falco --version
 grep -q 'signed-by=/usr/share/keyrings/falco-archive-keyring.gpg' /etc/apt/sources.list.d/falcosecurity.list && echo "OK: signed-by"
 
@@ -210,8 +220,14 @@ sudo grep -E '^(json_output|priority):' /etc/falco/config.d/local.yaml
 
 ```bash
 docker exec web-maint-1 dpkg --version
-sudo journalctl -u falco-modern-bpf --since '2 minutes ago' -o cat --no-pager |
-  jq -Rr 'fromjson? | select(.rule == "Handbook Package Manager in Container") | [.time, .priority, .output_fields["container.name"], .output_fields["proc.name"]] | @tsv'
+sudo journalctl -u falco-modern-bpf --since '2 minutes ago' -o cat --no-pager \
+  | jq -Rr 'fromjson? | select(.rule == "Handbook Package Manager in Container") | [.time, .priority, .output_fields["container.name"], .output_fields["proc.name"]] | @tsv'
+```
+
+**Dene** terminalinde son iki dakikadaki her yeni eşleşme için zaman, `Warning`, `web-maint-1` ve `dpkg` bekleyin. Sonuç boşsa önce filtresiz günlüğü inceleyin. Değişiklikten önce üretilen düz metin olaylar JSON filtresinden geçmez.
+
+```bash
+sudo journalctl -u falco-modern-bpf --since '2 minutes ago' -o cat --no-pager
 ```
 
 Servis `active` olmalı. Test penceresinde `web-maint-1` ve `dpkg` değerlerini hem yerel çıktıda hem merkezi alıcıda arayın. Olay görünmüyorsa yerel kuralların yüklenme sırasını, minimum önem seviyesini ve [çıktı kanalını](https://falco.org/docs/concepts/outputs/channels/) doğrulayın. Ham komut satırlarını bildirimlere taşımayın.

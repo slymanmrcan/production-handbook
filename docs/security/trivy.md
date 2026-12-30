@@ -33,6 +33,12 @@ Mart 2026'da Trivy dağıtım kanalları ele geçirildi: `trivy` **v0.69.4** bin
 
 ## Kurulum (Ubuntu / Debian)
 
+:::tip[Tarayıcıda dene]
+**Dene** ile önce `trivy --version` yazın. Başlangıçta paket kurulu değildir. Aşağıdaki [kurulum](https://trivy.dev/docs/latest/getting-started/installation/) komutlarını sırayla girin.
+
+Simülasyon gerçek paket indirmez, imza doğrulamaz ve registry’ye bağlanmaz. `0.0.0+lab` sürümü, arşivler ve bulgular eğitim verisidir. Bunları gerçek bir imajın güvenliğine dair kanıt olarak kullanmayın.
+:::
+
 Trivy Ubuntu/Debian varsayılan depolarında **yoktur**; `sudo apt install trivy` tek başına çalışmaz. Resmi APT deposunu `signed-by` keyring ile ekleyin (deprecated `apt-key` kullanmayın):
 
 ```bash
@@ -40,13 +46,10 @@ sudo apt-get update
 sudo apt-get install -y wget gnupg ca-certificates
 
 # İmzalama anahtarı (idempotent: dosyayı her seferinde üzerine yazar)
-wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key \
-  | gpg --dearmor \
-  | sudo tee /usr/share/keyrings/trivy.gpg > /dev/null
+wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key | gpg --dearmor | sudo tee /usr/share/keyrings/trivy.gpg > /dev/null
 
 # Depo tanımı (tee -a yerine tee: tekrar çalıştırınca satır çoğalmaz)
-echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb generic main" \
-  | sudo tee /etc/apt/sources.list.d/trivy.list > /dev/null
+echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb generic main" | sudo tee /etc/apt/sources.list.d/trivy.list > /dev/null
 
 sudo apt-get update
 sudo apt-get install -y trivy
@@ -72,6 +75,14 @@ Derleme işi `docker image save -o orders.tar orders:4.8.3` ile kendi ürettiği
 
 Aşağıdaki `trivy.yaml` örneği, [yapılandırma dosyasında](https://trivy.dev/docs/latest/guide/references/configuration/config-file/) düzeltmesi henüz çıkmamış bulgular dahil tüm HIGH ve CRITICAL paket açıklarını kapsar. Bu örnekte engelleyici bulgunun çıkış kodu `2` olarak seçildi.
 
+**Dene** içinde `~/ci` dizininde iki örnek arşiv var. Önce dizine geçin, `nano` ile dosyayı açın ve aşağıdaki YAML içeriğini kaydedin.
+
+```bash
+cd ~/ci
+ls -l
+nano trivy.yaml
+```
+
 ```yaml
 scan:
   scanners: [vuln]
@@ -87,6 +98,12 @@ Temiz bir CI çalışma dizininde tarama işini şu komutla çalıştırın.
 trivy image --config trivy.yaml --input orders.tar --format json --output report.json
 ```
 
+**Dene** içinde aşağıdaki komutu taramanın hemen ardından çalıştırın. Bu komut önceki [çıkış kodunu](https://trivy.dev/docs/latest/guide/configuration/others/#exit-code) gösterir. CI tarama adımını `echo` ile bitirmeyin. Kabuğun son komutu başarılı olduğunda taramanın başarısız sonucu kaybolabilir.
+
+```bash
+echo $?
+```
+
 Sonraki inceleme adımında raporu okuyun. Hata durumunda da rapor toplayan CI adımı, tarama işinin çıkış durumunu korumalıdır.
 
 ```bash
@@ -96,9 +113,31 @@ jq '[.Results[].Vulnerabilities[]?] | length' report.json
 
 Çıkış `2` ise rapordaki bileşenleri inceleyin. Başka bir hata kodu, eksik rapor veya farklı bir imaj görürseniz yayını bekletin. Başarılı sonuç için aynı derlemeye ait geçerli raporu ve `0` çıkışını birlikte arayın. Aşağıdaki `--ignore-unfixed` örnekleri daha dar bir politika kullanır.
 
+**Dene** içinde ilk arşivde üç bulgu beklenir. Birinin düzeltmesi henüz yoktur. Çıkış kodu `2` olmasına rağmen `report.json` okunabilir. Aynı politikayla düzeltilmiş örneği ayrı bir rapora alın.
+
+```bash
+trivy image --config trivy.yaml --input orders-fixed.tar --format json --output gate.json
+```
+
+Sanal terminalde `echo $?` ile `0` döndüğünü kontrol edin. Ardından raporu inceleyin.
+
+```bash
+jq -r '.ArtifactName' gate.json
+jq '[.Results[].Vulnerabilities[]?] | length' gate.json
+jq -e '.Results | type == "array" and length > 0 and any(.[]; .Type == "node-pkg")' gate.json
+```
+
+Sırasıyla `orders-fixed.tar`, `0` ve `true` bekleyin. İlk rapor `report.json` içinde kalır. Geçersiz YAML veya okunamayan arşivle yeni rapor üretilmez. Önceki bir çalışmadan kalan raporu kullanmayın.
+
 ## Kullanım
 
 ### Image Tarama
+
+Simülasyonda `cd ~` ile arşiv politikasının bulunduğu dizinden çıkın. Aşağıdaki üç örnekte aynı imaj için sırasıyla dört, iki ve iki bulgu görünür. Son komut `--exit-code 1` nedeniyle başarısız olur.
+
+```bash
+cd ~
+```
 
 ```bash
 # Tüm bulgular
@@ -144,7 +183,14 @@ jq -r '.components[] | [.name, .version] | @tsv' sbom.cdx.json
 | .version
 ```
 
-Paket adını kendi bağımlılığınızla değiştirin. `jq -er -f component.jq sbom.cdx.json` ile dönen **tüm** sürümleri inceleyin. Eşleşme yoksa veya eski sürüm hâlâ bulunuyorsa düzeltmeyi onaylamayın. Envanteri ve ayrı zafiyet raporunu aynı imaj kimliğiyle erişimi sınırlı alanda saklayın.
+**Dene** içinde filtreyi aşağıdaki editörle kaydedin. Örnek envanterde `cart-codec` için `2.4.1` dönmeli.
+
+```bash
+nano component.jq
+jq -er -f component.jq sbom.cdx.json
+```
+
+Gerçek imajda paket adını kendi bağımlılığınızla değiştirin. Dönen **tüm** sürümleri inceleyin. Eşleşme yoksa veya eski sürüm hâlâ bulunuyorsa düzeltmeyi onaylamayın. Envanteri ve ayrı zafiyet raporunu aynı imaj kimliğiyle erişimi sınırlı alanda saklayın.
 
 ### Registry hedefi ve düzeltme sonrası doğrulama
 
@@ -290,7 +336,8 @@ grep -q 'signed-by=/usr/share/keyrings/trivy.gpg' /etc/apt/sources.list.d/trivy.
 trivy image --severity CRITICAL --ignore-unfixed alpine:3.20
 
 # 4. Gate davranışı: bulgu varsa exit code 1 olmalı
-trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed my-app:1.4.2; echo "exit=$?"
+trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed my-app:1.4.2
+echo $?
 
 # 5. Periyodik tarama kuruluysa
 test -f /etc/cron.d/trivy-weekly && ls -l /var/log/trivy/

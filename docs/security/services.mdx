@@ -84,6 +84,16 @@ _ **Disable:** "Şimdilik çalışma ama dosyalar dursun, belki lazım olur." (G
 _ **Mask:** "Asla ve asla çalışma, kimse seni çağıramazsın." (Daha Güvenli) \* **Purge:** "Kökten sil, dosyalarını da yok et." (En Temiz - Paket adını küçük harfle yazın!)
 :::
 
+**Dene** ile önce ve sonra aşağıdaki değerleri okuyun. Bu örnekte CUPS soketi ayrı bir birimdir. Servis durmuş olsa bile etkin soket yeni bir istek geldiğinde servisi başlatabilir. Yazdırmaya ihtiyaç olmadığını doğruladıysanız ikisini birlikte durdurun.
+
+```bash
+systemctl show cups.service -p ActiveState
+systemctl show cups.socket -p UnitFileState
+sudo systemctl disable --now cups.socket cups.service
+systemctl is-active cups.socket
+systemctl is-enabled cups.service
+```
+
 ### Adım 2: snapd (Snap Paket Yöneticisi)
 
 Canonical'ın konteyner tabanlı paket sistemi.
@@ -221,5 +231,5 @@ sudo systemctl list-units --type=service --state=running | \
   grep -iE "cups|bluetooth|modem|rpcbind|postfix|exim4|multipath|vnstat|udisks2|polkit|alsa|pulse"
 ```
 
-- **Çıktı BOŞSA:** Mükemmel! 🎉 Sunucunuz temiz ve güvenli.
+- **Eşleşme yoksa** `grep` çıkış kodu `1` döndürür. Bu kontrol yalnızca listedeki çalışan servisleri kapsar.
 - **Çıktı VARSA:** Listeyi ve yukarıdaki "İstisnalar"ı tekrar kontrol edin.

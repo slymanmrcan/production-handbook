@@ -77,13 +77,11 @@ Kaydet ve çık (`Ctrl+O`, `Enter`, `Ctrl+X`).
 Ubuntu 22.10 ile OpenSSH varsayılan olarak socket activation kullanmaya başladı. Sürüm ve imaja göre mekanizma değişebildiği için mevcut durumu kontrol edin. Ubuntu 24.04, port ayarını SSH yapılandırmasından bir systemd generator ile okur. [Ubuntu OpenSSH socket activation notları](https://discourse.ubuntu.com/t/sshd-now-uses-socket-based-activation-ubuntu-22-10-and-later/30189/1)
 
 ```bash
-# Socket modunda mısınız kontrol edin
-if systemctl is-active --quiet ssh.socket; then
-    echo "⚠️  Socket Activation aktif - Aşağıdaki adımları uygulayın"
-else
-    echo "✅ Klasik mod - Bu adımı atlayıp Adım 4'e geçebilirsiniz"
-fi
+systemctl is-active ssh.socket
+systemctl is-active ssh.service
 ```
+
+**Dene** ile açılan örnek sunucu klasik servis modunda. İlk sorgu `inactive` döner ve sıfırdan farklı çıkış koduyla biter. İkinci sorgu `active` ise Adım 4'e geçin. Gerçek sunucuda iki birim de etkin değilse bağlantıyı kapatmadan önce servis durumunu araştırın.
 
 **Eğer Socket Aktifse:**
 
@@ -174,7 +172,7 @@ Bu ayarlar sadece "puan artırmak" için değildir; sunucunuzun yeteneklerini k�
 
 1.  **TcpForwarding (Tünelleme):** Varsayılan olarak SSH, sunucunuzu bir "Proxy" gibi kullanmaya izin verir. Bir saldırgan şifrenizi ele geçirirse, sizin sunucunuz üzerinden internete çıkıp başka yerlere saldırabilir (IP'nizi kirletir). Bunu kapatıyoruz.
 2.  **X11Forwarding:** Sunucuda grafik arayüz (pencere, mouse vs.) kullanmıyorsanız bu özellik gereksiz bir güvenlik riskidir. Kapatıyoruz.
-3.  **ClientAlive:** Kullanıcı bilgisayar başından kalktıysa, SSH oturumu sonsuza kadar açık kalmasın, otomatik kapansın istiyoruz.
+3.  **ClientAlive** ile sunucu, yanıt vermeyen istemcileri tespit eder. Bağlı kalan bir kullanıcının klavye etkinliğini ölçmez.
 
 **Uygulama:**
 
@@ -192,7 +190,7 @@ AllowTcpForwarding no
 AllowAgentForwarding no
 X11Forwarding no
 
-# Boş oturumları at (5 dakika sonra)
+# Yanıt vermeyen istemciyi yaklaşık 10 dakika sonra ayır
 ClientAliveInterval 300
 ClientAliveCountMax 2
 

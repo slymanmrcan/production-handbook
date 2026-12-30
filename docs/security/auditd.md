@@ -40,6 +40,22 @@ sudo systemctl enable --now auditd
 
 ## Yapılandırma
 
+:::tip[Tarayıcıda tek dosyayı izle]
+Paketi kurduktan sonra **Dene** ile aşağıdaki dosyayı açın. İçine `-w /etc/ssh/sshd_config -p wa -k ssh_config` yazıp kaydedin. İlk kontrol değişiklik bildirir. Yüklemeden önce yapılan bir `touch` için geriye dönük olay oluşmaz.
+
+```bash
+sudo nano /etc/audit/rules.d/50-ssh.rules
+sudo augenrules --check
+sudo augenrules --load
+sudo auditctl -l | grep ssh_config
+sudo touch /etc/ssh/sshd_config
+sudo ausearch -k ssh_config -i
+sudo aureport -k --summary
+```
+
+Örnek, `-p wa` kurallarını ve açık oturumdaki `nano` kayıtlarını, tek dosyalık mutlak yolla yapılan `touch` ve sayısal `chmod` işlemlerini izler. Son 100 olayı bellekte tutar. Aşağıdaki kapsamlı politika gerçek sunucu için bir şablondur.
+:::
+
 ### 1. Denetim Kuralları (`/etc/audit/rules.d/hardening.rules`)
 
 Kuralları doğrudan `/etc/audit/audit.rules` içine değil, `/etc/audit/rules.d/` altına yazın (`augenrules` bu dizini derler). Aşağıdaki dosya idempotent olarak `tee` ile yazılır:

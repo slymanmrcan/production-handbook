@@ -158,7 +158,8 @@ function updatesLab(): Lab {
   function settings() {
     const values = new Map<string, string>();
     let error = '';
-    for (const [path, body] of files) {
+    for (const path of [periodic, policy]) {
+      const body = files.get(path) ?? '';
       let group = false;
       for (const [index, raw] of body.split('\n').entries()) {
         const line = raw.split('//')[0].trim();
@@ -219,7 +220,7 @@ systemctl status apt-daily-upgrade.timer`,
       if (/^sudo unattended-upgrades? --dry-run(?: --debug)?$/.test(command)) {
         if (!values.has('security')) return fail('No allowed origins found. 50unattended-upgrades içindeki güvenlik kaynağını kontrol et.');
         tested = config();
-        return 'Allowed origins are: o=Ubuntu,a=jammy-security\nChecking: openssl\nDry run complete. No packages installed.';
+        return 'Allowed origins are: o=Ubuntu,a=noble-security\nChecking: openssl\nDry run complete. No packages installed.';
       }
     },
   };
@@ -234,9 +235,10 @@ function networkLab(ssh: boolean): Lab {
   const files = new Map<string, string>();
   if (ssh) files.set(sshConfig, '# SSH service\nPort 22\nPermitRootLogin no\nPasswordAuthentication no\n');
   const rules = new Set(ssh ? [22] : []);
+  const comments = new Map<number,string>();
   let enabled = ssh, deny = ssh, inspected = false, connected = false;
   let port = 22, tested = '';
-  const config = () => files.get(sshConfig)!;
+  const config = () => files.get(sshConfig) ?? '';
   function checkSSH() {
     const options = new Map<string, string>();
     for (const [index, line] of config().split('\n').entries()) {
@@ -245,13 +247,18 @@ function networkLab(ssh: boolean): Lab {
       const [key, value, ...rest] = text.split(/\s+/);
       if (options.has(key) || rest.length || !value ||
           !(key === 'port' ? ['22', '2222'].includes(value) :
-            ['permitrootlogin', 'passwordauthentication'].includes(key) && ['no', 'yes'].includes(value))) {
-        return guard(`${sshConfig} · Satır ${index + 1} geçersiz veya yinelenmiş. Bu derste tek bir Port (22 veya 2222) ve iki giriş ayarı kullanılabilir.`);
+            ['clientaliveinterval','clientalivecountmax','maxauthtries','maxsessions'].includes(key) ?
+              /^\d{1,5}$/.test(value) :
+              ['permitrootlogin','passwordauthentication','allowtcpforwarding','allowagentforwarding','x11forwarding'].includes(key) &&
+              ['no', 'yes'].includes(value))) {
+        return guard(`${sshConfig} · Satır ${index + 1} geçersiz veya yinelenmiş. Port (22 veya 2222) ve rehberdeki SSH ayarlarını kontrol et.`);
       }
       options.set(key, value);
     }
     if (options.get('permitrootlogin') !== 'no' || options.get('passwordauthentication') !== 'no')
       return guard('PermitRootLogin no ve PasswordAuthentication no satırlarını koru.');
+    if (Number(options.get('maxsessions')) === 0 || Number(options.get('maxauthtries')) === 0)
+      return guard('Yönetim hesabı için oturum açmaya izin veren pozitif sınırlar kullan.');
     return Number(options.get('port') ?? 22);
   }
   const sshHint = `sudo ufw ${allow(22)}`;
@@ -301,14 +308,16 @@ ssh -p 2222 ops@web-01` :
       }
       if (command === 'sudo apt update') return 'Reading package lists... Done';
       if (command === 'sudo apt install ufw') return 'ufw is already the newest version.';
-      if (command === 'sudo ufw show added') return 'Added user rules:\n' + [...rules].map(p => 'ufw ' + allow(p)).join('\n');
+      if (command === 'sudo ufw show added') return 'Added user rules:\n' + [...rules].map(p =>
+        'ufw ' + allow(p) + (comments.has(p) ? " comment '" + comments.get(p) + "'" : '')).join('\n');
       if (/^sudo ufw status( verbose| numbered)?$/.test(command)) {
         if (!enabled) return 'Status: inactive';
         if (!ssh && cmd.endsWith('verbose')) inspected = true;
         const verbose = cmd.endsWith('verbose');
         const rows = [...rules].map((p, i) => {
           const n = cmd.endsWith('numbered') ? `[ ${i + 1}] ` : '';
-          return n + (p + '/tcp').padEnd(12) + (verbose ? 'ALLOW IN    ' : 'ALLOW       ') + (p === 80 || p === 443 ? 'Anywhere' : management);
+          return n + (p + '/tcp').padEnd(12) + (verbose ? 'ALLOW IN    ' : 'ALLOW       ') + (p === 80 || p === 443 ? 'Anywhere' : management) +
+            (comments.has(p) ? ' # ' + comments.get(p) : '');
         });
         return ['Status: active', ...(verbose ? ['Default: deny (incoming), allow (outgoing)'] : []),
           'To          Action      From', ...rows].join('\n');
@@ -341,7 +350,13 @@ ssh -p 2222 ops@web-01` :
           if (ssh && target === 22 && (tested !== config() || checkSSH() !== port))
             return guard('Kayıtlı SSH ayarlarını ve çalışan portu doğrulamadan 22 kuralını silme.');
           rules.delete(target);
+          comments.delete(target);
         } else {
+          const comment = cmd.match(/ comment ['"]([^'"]+)['"]$/)?.[1];
+          if (comment && comments.get(target) !== comment) {
+            comments.set(target,comment);
+            if (rules.has(target)) return 'Rule updated';
+          }
           if (rules.has(target)) return 'Skipping adding existing rule';
           rules.add(target);
         }
@@ -371,7 +386,7 @@ ssh -p 2222 ops@web-01` :
         if (port !== 2222) return fail('ssh: port 2222: Connection refused');
         if (local) return fail('Connection established.\nPermission denied (publickey).');
         connected = true;
-        return `[Yönetim bilgisayarı · ${management}]\nAuthenticated to web-01 using "publickey".\nWelcome to Ubuntu 22.04 LTS`;
+        return `[Yönetim bilgisayarı · ${management}]\nAuthenticated to web-01 using "publickey".\nWelcome to Ubuntu 24.04 LTS`;
       }
     },
   };

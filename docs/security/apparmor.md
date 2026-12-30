@@ -181,6 +181,14 @@ Ardından Compose servisinde `security_opt: ["apparmor=docker-myapp-strict"]` il
 
 ## Verification
 
+**Dene** ile örnek portalın tema dosyasını kontrol edin. İlk istek `403` döner. Günlükte engellenen yolu bulun. Yerel ek dosyasına yalnızca aşağıdaki okuma iznini kaydedin.
+
+```bash
+curl -I https://portal.example.com/theme/main.css
+sudo journalctl -k -g 'main.css' -n 1 --no-pager
+sudo nano /etc/apparmor.d/local/opt.portal.bin.portal
+```
+
 Profil adı `/opt/portal/bin/portal` ise ana profilin `local/opt.portal.bin.portal` ekini içerdiğini doğrulayın. Onaylanan okuma yalnız tek CSS dosyası içinse yerel ek şu kuralla sınırlı kalmalı.
 
 ```text
@@ -192,7 +200,8 @@ Profil adı `/opt/portal/bin/portal` ise ana profilin `local/opt.portal.bin.port
 ```bash
 sudo apparmor_parser -Q /etc/apparmor.d/opt.portal.bin.portal &&
   sudo apparmor_parser -r /etc/apparmor.d/opt.portal.bin.portal
-sudo aa-status
+sudo aa-status | grep portal
+curl -I https://portal.example.com/theme/main.css
 ```
 
 Profili enforce modunda tutun. Yeni isteğin başarılı olduğunu ve izinsiz yazma için kural eklenmediğini denetleyin. Geri dönüşte önceki yerel eki geri yükleyip aynı doğrulamayı tekrarlayın.

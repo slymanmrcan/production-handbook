@@ -51,7 +51,17 @@ Eşleşme doğrulanırsa aynı oturumda yalnız bu depo için anahtarı tanımla
 )
 ```
 
-Aday paketin kaynağı doğruysa `sudo apt-get install -y crowdsec` ile motoru kurun. `sudo cscli collections list` ile algılanan servisleri kontrol edin. Önce log akışını ve yönetim erişimini doğrulayın. Engelleme bileşenini son adımda ekleyin.
+:::tip[Tarayıcıda dene]
+**Dene** terminalinde APT dizini hazırdır. Buradan başlayın. `0.0.0+lab` paketi, geçmiş alarm ve iki karar eğitim verisidir. Gerçek anahtar doğrulaması, paket kurulumu veya ağ engellemesi yapılmaz.
+:::
+
+Aday paketin kaynağı doğruysa motoru kurup algılanan servisleri kontrol edin. Önce log akışını ve yönetim erişimini doğrulayın. Engelleme bileşenini son adımda ekleyin.
+
+```bash
+apt-cache policy crowdsec
+sudo apt-get install -y crowdsec
+sudo cscli collections list
+```
 
 ## 3. Kritik Ayar: Whitelist (Beyaz Liste) 🏳️
 
@@ -129,7 +139,14 @@ sudo test -r /var/log/nginx/access.log && echo OK
 sudo grep -Rn 'nginx' /etc/crowdsec/acquis.yaml /etc/crowdsec/acquis.d/
 ```
 
-Aynı dosya bir joker desenle zaten okunuyorsa ikinci kez eklemeyin. Gerçek erişim günlüğünün yolu aşağıdaki örnekle uyuşuyorsa `/etc/crowdsec/acquis.d/nginx.yaml` içinde kullanın.
+[Kaynak ayarlarında](https://docs.crowdsec.net/docs/configuration/crowdsec_configuration/) `acquisition_dir` değerinin `/etc/crowdsec/acquis.d` dizinini gösterdiğini kontrol edin. Aynı dosya bir joker desenle zaten okunuyorsa ikinci kez eklemeyin. Örnek terminalde ilk `grep` eşleşme bulmaz. Dosya yolu doğruysa ve koleksiyon eksikse şu adımları kullanın.
+
+```bash
+sudo cscli collections install crowdsecurity/nginx
+sudo nano /etc/crowdsec/acquis.d/nginx.yaml
+```
+
+Kaynak dosyasına aşağıdaki içeriği kaydedin.
 
 ```yaml
 filenames:
@@ -145,11 +162,25 @@ sudo cscli metrics show acquisition
 
 Normal bir istekten sonra [kaynak metriklerini](https://docs.crowdsec.net/u/getting_started/post_installation/metrics/) tekrar okuyun. `Lines read` artmıyorsa dosya yolu ve okuma iznini kontrol edin. Okuma artarken `Lines parsed` sıfırda kalıyorsa etiket, koleksiyon ve Nginx log biçimini karşılaştırın.
 
+**Dene** terminalinde aşağıdaki isteği iki kez gönderin. Her istek iki sayacı da bir artırır. Yalnızca metrikleri okumak sayıları değiştirmez.
+
+```bash
+curl -I http://127.0.0.1/
+sudo cscli metrics show acquisition
+```
+
 ### SSH kaynağı ve ayrıştırıcı
 
 SSH kayıtları yalnız [journald](https://docs.crowdsec.net/docs/log_processor/data_sources/journald/) üzerinden geliyorsa `sudo journalctl _COMM=sshd -n 1 -o json | jq -er '._SYSTEMD_UNIT'` ile doğrudan süreç kaydındaki birimi kontrol edin. Çıktı yoksa önce SSH oturumuna ait gerçek kaydı ve süreç adını bulun. Aynı satırlar zaten okunuyorsa ikinci kaynak eklemeyin. `sudo cscli collections list` çıktısında yoksa `sudo cscli collections install crowdsecurity/sshd` ile koleksiyonu ekleyin.
 
-`/etc/crowdsec/acquis.d/ssh.yaml` içinde bu Ubuntu örneğine uygun kaynağı tanımlayın.
+Bu Ubuntu örneğinde birim `ssh.service` ve koleksiyon başlangıçta eksik. **Dene** terminalinde `ssh.log` hazırdır. Dosyayı ayrıştırmak canlı günlüğe yeni bir SSH kaydı eklemez.
+
+```bash
+sudo cscli collections install crowdsecurity/sshd
+sudo nano /etc/crowdsec/acquis.d/ssh.yaml
+```
+
+Kaynak dosyasına şu filtreyi kaydedin.
 
 ```yaml
 source: journalctl
@@ -186,7 +217,15 @@ on_success: break
 
 ## 7. Engelleme ve Docker trafiği
 
-[Firewall bouncer](https://docs.crowdsec.net/u/bouncers/firewall/) paketini host’un etkin güvenlik duvarına göre seçin. Örneğin nftables için `sudo apt-get install crowdsec-firewall-bouncer-nftables`, iptables için `sudo apt-get install crowdsec-firewall-bouncer-iptables` kullanılır. Yalnızca seçilen paketi bakım penceresinde kurun.
+[Firewall bouncer](https://docs.crowdsec.net/u/bouncers/firewall/) paketini host’un etkin güvenlik duvarına göre seçin. iptables için `crowdsec-firewall-bouncer-iptables` kullanılır. Yalnızca seçilen paketi bakım penceresinde kurun. İkinci yönetim oturumunu açık tutun.
+
+**Dene** terminalinde nftables kullanılıyor. Kurulum öncesi ve sonrası tabloyu karşılaştırın. İlk sorguda tablo yoktur. Kurulum sonrası `198.51.100.24` adresini `cscli` kümesinde ve bu kümeyi kullanan `input` kuralını arayın. Simülasyon eşitlemeyi anında yapar. Gerçek paket akışı üretilmediği için sayaç sıfırda kalır.
+
+```bash
+sudo nft list table ip crowdsec
+sudo apt-get install crowdsec-firewall-bouncer-nftables
+sudo nft list table ip crowdsec
+```
 
 Host üzerinde çalışan Nginx ve Docker’ın yönlendirdiği paketler farklı zincirlerden geçebilir. Docker’ın iptables arka ucunda yayımlanan edge portları için `DOCKER-USER` zincirini de inceleyin. [Docker Gateway](docker-gateway.md) kurallarını koruyun. Uygulama servislerine firewall yetkisi veya Docker soketi vermeyin.
 

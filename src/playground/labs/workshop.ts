@@ -17,11 +17,11 @@ export type Workshop = {
 };
 
 // Compare the complete document. Keep scalar types, list order and all keys, including unexpected keys.
-function same(a: unknown, b: unknown): boolean {
+export function sameConfig(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
   return Object.keys(a).length === Object.keys(b).length &&
-    Object.entries(a).every(([k, v]) => Object.hasOwn(b, k) && same(v, Reflect.get(b, k)));
+    Object.entries(a).every(([k, v]) => Object.hasOwn(b, k) && sameConfig(v, Reflect.get(b, k)));
 }
 
 // Only independent systemd settings may move. ExecStart resets and repeated directives stay ordered.
@@ -52,7 +52,7 @@ function problem(task: Workshop, body: string) {
         if (task.file.endsWith('.json')) return JSON.parse(text);
         return doc.toJS({ maxAliasCount: 0 });
       };
-      if (!same(read(body), read(task.target))) return 'Anahtarları, değer türlerini ve iç içe alanları kontrol et. Yalnız istenen ayarları kullan.';
+      if (!sameConfig(read(body), read(task.target))) return 'Anahtarları, değer türlerini ve iç içe alanları kontrol et. Yalnız istenen ayarları kullan.';
     } catch (error) {
       return 'Dosya okunamadı. ' + (error instanceof Error ? error.message.slice(0, 170) : 'Yazımı kontrol et.');
     }

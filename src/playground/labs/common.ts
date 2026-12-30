@@ -1,6 +1,6 @@
 // The lab owns only these in-memory fixtures. No command is passed to a shell.
 type Goal = { label: string; done: boolean; hint: string };
-export type Output = { text: string; error?: boolean; edit?: string; clear?: boolean; table?: boolean };
+export type Output = { text: string; error?: boolean; exitCode?: number; edit?: string; clear?: boolean; table?: boolean };
 export type Lab = {
   title: string;
   intro: string;

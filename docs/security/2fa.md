@@ -33,8 +33,8 @@ Bu sayfa SSH oturumlarına ikinci faktör eklemek için kullanilir. Amaç, bir S
 2. Ilk olarak kullanici bazinda TOTP secret olustur.
 3. SSH config'i bir drop-in dosyasina al.
 4. `sshd -t` ile syntax kontrolu yap.
-5. Yeni bir terminalden girisi test et.
-6. Her sey calisiyorsa servisi reload et.
+5. Etkin olacak ayarları doğrula ve ilk oturumu açık tutarak SSH yapılandırmasını yeniden yükle.
+6. Yeni bir terminalden girişi test et. İkinci oturumu doğrulamadan ilkini kapatma.
 
 ## Kullanici Secret Olusturma
 
@@ -83,6 +83,29 @@ Notlar:
 - Bu ayar, SSHD tarafinda kbd-interactive akisini zorlar.
 - Eski OpenSSH surumlerinde `ChallengeResponseAuthentication yes` kullanilmis olabilir.
 - Ilk rollout'ta eski password login'e bel baglama; once key + TOTP akisini dogrula.
+
+## Tarayıcıda ikinci faktörü dene
+
+**Dene** ile önce yukarıdaki paketi kurun. Sanal `ops` hesabının örnek kaydı hazır. Gerçek anahtar, doğrulama kodu veya kurtarma kodu girmeyin. Bu alıştırma yalnızca yapılandırmayı ve anahtarla tek başına bağlantının sonucunu gösterir.
+
+```bash
+stat -c '%U %a' ~/.google_authenticator
+ssh -o BatchMode=yes ops@web-01 whoami
+sudo cp /etc/pam.d/sshd /etc/pam.d/sshd.bak
+sudo nano /etc/pam.d/sshd
+sudo nano /etc/ssh/sshd_config.d/50-2fa.conf
+```
+
+Sanal PAM dosyasında yalnızca `@include common-auth` satırını yukarıdaki `auth required pam_google_authenticator.so` satırıyla değiştirin. İkinci dosyaya beş SSH ayarını kaydedin. Hesap ve oturum kontrollerini koruyun.
+
+```bash
+sudo grep pam_google_authenticator.so /etc/pam.d/sshd
+sudo sshd -t && sudo sshd -T -C user=ops,host=bastion.internal,addr=10.0.0.2 | grep -E '^(usepam|kbdinteractiveauthentication|passwordauthentication|authenticationmethods) '
+sudo sshd -t && sudo systemctl reload ssh
+ssh -o BatchMode=yes ops@web-01 whoami
+```
+
+İlk bağlantı `ops` döndürür. Yeniden yüklemeden sonraki denemede `BatchMode=yes` ikinci faktörü soramadığı için erişim reddedilmelidir. Bu sonuç tek başına TOTP ile başarılı girişin kanıtı değildir.
 
 ## Uygulama
 

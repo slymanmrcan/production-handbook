@@ -319,33 +319,71 @@ docker_security_check.sh
 
 ## Verification Matrix
 
-Aynı alanları birden fazla örnekten toplarken şablonları bir Bash oturumunda tanımlayın. İlk örneği değişiklik öncesinde, ikinciyi yeniden oluşturma sonrasında alın.
+### Tarayıcıda çalışan konteyneri denetle
+
+**Dene** ile açılan sanal sunucuda `worker` servisi `report-worker` adında çalışıyor. Bu alıştırmada PID sınırını 200’den 100’e düşürecek ve 9105 portunu yalnızca host üzerindeki bir izleme aracı için açacağız. Komutları sırayla yazın. Bu sayfadaki tüm bloklar aynı oturumu kullanır.
+
+Önce konteyner kimliğini ve etkin ayarları kaydedin. `BEFORE_FMT` ve `AFTER_FMT` birer çıktı şablonudur. Her `inspect` çağrısı o andaki değerleri okur.
 
 ```bash
 BEFORE_FMT='{{.HostConfig.Privileged}} {{.HostConfig.NetworkMode}} {{json .HostConfig.SecurityOpt}} {{.HostConfig.PidsLimit}}'
 AFTER_FMT='{{.HostConfig.Privileged}} {{json .HostConfig.CapDrop}} {{.HostConfig.PidsLimit}} {{json .HostConfig.PortBindings}}'
+docker compose ps -q worker
+docker inspect -f "$BEFORE_FMT" report-worker
+docker port report-worker 9105
 ```
 
-`docker inspect -f "$BEFORE_FMT" report-worker` ile başlangıç durumunu kaydedin. Değişiklikten sonra `docker inspect -f "$AFTER_FMT" report-worker` ile yetkileri ve portları karşılaştırın.
+İlk `inspect` sorgusunda `false worker_default ["no-new-privileges:true"] 200` görünmeli. Bu aşamada `docker port` komutunun `No public port` hatası vermesi beklenir. `expose` tek başına host üzerinde port yayımlamaz.
 
-`docker inspect` çıktısında ortam değişkenleri bulunabilir. Yalnız etkin sınırları göstermek için bu filtreyi `limits.jq` olarak kaydedin.
-
-```text
-.[0].HostConfig | [.NanoCpus, .Memory, .PidsLimit] | @tsv
+```bash
+nano compose.yaml
 ```
 
-`docker inspect report-worker | jq -r -f limits.jq` çıktısında 0,5 CPU, 512 MiB ve 100 PID için sırasıyla `500000000`, `536870912` ve `100` bekleyin. Varsayılanlar ve Compose tanımlarıyla uyuşmazsa çalışan konteynerin oluşturulma zamanını ve geçersiz kılan ayarları inceleyin.
+Dosyadaki `pids_limit: 200` ve `expose: ["9105"]` satırlarını aşağıdaki iki satırla değiştirin. Girintiyi ve diğer ayarları koruyup **Kaydet ve çık** düğmesine basın.
 
-Playground’daki worker için `compose.yaml` içinde önce yetki ve port, ardından aynı servis altında kaynak ve günlük alanlarını tamamlayın. `docker compose config -q` ile tüm modeli sınayın. Yeniden oluşturulan konteynerde aşağıdaki değerleri aynı anda kontrol edin.
+```yaml
+    pids_limit: 100
+    ports: ["127.0.0.1:9105:9105"]
+```
+
+```bash
+docker compose config -q
+docker inspect -f "$AFTER_FMT" report-worker
+```
+
+Denetim başarılıysa çıktı vermez. Çalışan konteyner hâlâ `false ["ALL"] 200 {}` döndürür. [`docker compose restart`](https://docs.docker.com/reference/cli/docker/compose/restart/) da eski ayarları korur. Değişen servisi [`docker compose up`](https://docs.docker.com/reference/cli/docker/compose/up/) ile yeniden oluşturun.
+
+```bash
+docker compose config -q && docker compose up -d worker
+docker compose ps -q worker
+docker inspect -f "$AFTER_FMT" report-worker
+docker port report-worker 9105
+```
+
+Konteyner kimliği değişmeli, PID sınırı `100` olmalı ve son komut yalnızca `127.0.0.1:9105` döndürmeli. Aynı dosyayla `up -d` komutunu tekrarladığınızda kimlik korunur. Simülasyonda yalnızca PID sınırı ve 9105 portunun eşlemesi düzenlenebilir. Gerçek bir dağıtımda [port erişimini](https://docs.docker.com/engine/network/port-publishing/) ayrı bir makineden de doğrulayın.
+
+### Süreç ve kaynak sınırlarını doğrula
 
 ```bash
 docker inspect -f '{{.Config.User}} {{.HostConfig.NetworkMode}} {{.HostConfig.Privileged}} {{json .HostConfig.CapDrop}} {{json .HostConfig.SecurityOpt}}' report-worker
 docker inspect -f '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.PidsLimit}} {{json .HostConfig.LogConfig}}' report-worker
 docker exec report-worker grep -E '^(Uid|NoNewPrivs|Seccomp):' /proc/1/status
-docker port report-worker 9105
 ```
 
-Örnekte UID 1001, özel köprü, privileged kapalı, CapDrop ALL ve NoNewPrivs 1 beklenir. Seccomp 2 filtre modudur. [Varsayılan profili](https://docs.docker.com/engine/security/seccomp/) ve daemon ayarını ayrıca kontrol edin. `seccomp=unconfined` olmamalı. NanoCpus 500000000, bellek 536870912 bayt, PID sınırı 100 ve log sınırları 10m × 3 olmalı. Yalnız `127.0.0.1:9105` kabul edin. Uyuşmazlıkta yayını bekletin.
+Örnekte kullanıcı `1001:1001`, ağ `worker_default`, `Privileged` değeri `false` ve `CapDrop` listesi `["ALL"]` olmalı. [PID 1 durumunda](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html) UID değerleri `1001`, `NoNewPrivs` değeri `1` ve `Seccomp` değeri `2` (filtre modu) olmalı. [Varsayılan profili](https://docs.docker.com/engine/security/seccomp/) ve daemon ayarını ayrıca kontrol edin. `seccomp=unconfined` görünmemeli. Günlük sınırları `10m` × `3` olmalı.
+
+Ham `docker inspect` çıktısında ortam değişkenleri bulunabilir. Sadece üç sınırı göstermek için `nano limits.jq` ile şu filtreyi kaydedin.
+
+```text
+.[0].HostConfig | [.NanoCpus, .Memory, .PidsLimit] | @tsv
+```
+
+```bash
+nano limits.jq
+docker inspect report-worker | jq -r -f limits.jq
+```
+
+0,5 CPU, 512 MiB ve 100 PID için sırasıyla `500000000`, `536870912` ve `100` bekleyin. Uyuşmazlıkta yayını bekletin. Konteyner kimliğini ve Compose ayarlarını tekrar kontrol edin.
 
 | Kontrol | Komut | Beklenen Sonuç |
 | :------ | :---- | :------------- |

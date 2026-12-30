@@ -435,7 +435,7 @@ test('APT validates the edited files, dry run and timer separately', () => {
   failed("apt-config dump | grep 'Missing' && systemctl status apt-daily-upgrade.timer");
   failed('sudo unattended-upgrade --dry-run --debug');
   edit(policy, run('cat ' + policy).replace('// ', ''));
-  assert.match(run('sudo unattended-upgrades --dry-run --debug'), /jammy-security/);
+  assert.match(run('sudo unattended-upgrades --dry-run --debug'), /noble-security/);
   assert.equal(finished(), false);
   assert.match(run('systemctl status apt-daily-upgrade.timer'), /active \(waiting\)/);
   assert.equal(finished(), true);

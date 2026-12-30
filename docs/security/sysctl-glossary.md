@@ -2,6 +2,19 @@
 
 Bu sayfa, `sysctl.conf` dosyasında yaptığımız ayarların teknik detaylarını, neden yapıldığını ve değerlerin (0, 1, 2) ne anlama geldiğini açıklar.
 
+## Çalışan değeri dosyayla karşılaştır
+
+**Dene** ile her komutu ayrı girin. Editörde `fs.suid_dumpable = 0` satırını kaydedin. Bu örnekte ilk değer `2` olarak ayarlı. Dosyayı kaydettiğinizde ve çekirdeğe yüklediğinizde hangi okumanın değiştiğine bakın.
+
+```bash
+sysctl fs.suid_dumpable
+sudo nano /etc/sysctl.d/91-dumps.conf
+cat /etc/sysctl.d/91-dumps.conf
+sysctl fs.suid_dumpable
+sudo sysctl -p /etc/sysctl.d/91-dumps.conf
+cat /proc/sys/fs/suid_dumpable
+```
+
 ## 🌐 Ağ Güvenliği (Network)
 
 ### `net.ipv4.conf.all.rp_filter`

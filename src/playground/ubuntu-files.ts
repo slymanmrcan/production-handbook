@@ -54,6 +54,7 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
   account('ops', 1000, ['adm', 'sudo', 'releases']);
   account('www-data', 33, [], '/usr/sbin/nologin', '/var/www');
   account('app', 997, [], '/usr/sbin/nologin', '/opt/app');
+  if (guide === 'security/wireguard') account('deployer',uid++,['sudo']);
   if (guide === 'how-to/cloud-init') account('deployer', uid++, ['sudo']);
   if (guide === 'how-to/user-management') account('opc', uid++);
   // These chapters begin at the provisioning console and include unprefixed admin commands.
@@ -82,6 +83,10 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
     seed(dir, 0o755);
   seed('/tmp', 0o1777);
   for (const [name, info] of users) if (info.uid >= 1000 || !info.uid) seed(info.home, info.uid ? 0o750 : 0o700, name);
+  if (guide === 'security/trivy') {
+    seed('/usr/share/keyrings',0o755);
+    seed('/home/ops/ci',0o700,'ops');
+  }
   for (const [path, content] of files) seed(path, 0o644, path.startsWith('/home/ops/') ? 'ops' : 'root', content);
   function fixture(path: string, content: string, mode = 0o644, owner = 'root') {
     if (!entries.has(path)) seed(path, mode, owner, content);
@@ -94,7 +99,7 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
   fixture('/var/www/html/index.html', '<h1>Welcome to nginx!</h1>\n');
   fixture('/var/log/myapp.log', 'Jan 12 09:00:11 web-01 app: Started\n');
   fixture('/var/log/auth.log', '', 0o640);
-  for (const name of ['root','ops']) {
+  for (const name of guide === 'security/wireguard' ? ['root','ops','deployer'] : ['root','ops']) {
     const dir = users.get(name)!.home + '/.ssh';
     seed(dir, 0o700, name);
     fixture(dir + '/authorized_keys', 'ssh-ed25519 SIMULATED-PUBLIC-KEY ops@web-01\n', 0o600, name);
@@ -188,6 +193,7 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
     }
   }
   function write(path: string, actor: string, data: string, append = false, check = false) {
+    if (under(path, '/proc/sys')) return fail(path + ': Bu simülasyonda çekirdek ayarları için sysctl kullan.');
     const entry = entries.get(path);
     const error = access(path, actor);
     if (error) return fail(path + ': ' + error);
@@ -206,6 +212,16 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
   }
   function actor(raw: string) {
     return raw.startsWith('sudo ') ? raw.match(/^sudo -u ([\w.-]+) /)?.[1] ?? 'root' : user;
+  }
+  function keyAllowed(name: string) {
+    const info = users.get(name);
+    if (!info || name === 'root' || info.shell.endsWith('nologin') || info.expired) return false;
+    const dir = info.home + '/.ssh', key = dir + '/authorized_keys';
+    const allow = files.get('/etc/ssh/sshd_config')?.match(/^AllowUsers (.+)$/m)?.[1].split(/ +/);
+    return (!allow || allow.includes(name)) && !!files.get(key)?.match(/^ssh-(ed25519|rsa) \S+/m) && [info.home,dir,key].every(path => {
+      const e = entries.get(path);
+      return e && [name,'root'].includes(e.owner) && !(e.mode & 0o022);
+    });
   }
   function accounts(raw: string, cmd: string, host: string): Action | undefined {
     const sudo = cmd.match(/^-l(?: -U ([\w.-]+))?$/);
@@ -261,12 +277,7 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
       const name = login[1], info = users.get(name);
       if (!info) return fail(cmd.startsWith('ssh ') ? name + '@sunucu: Permission denied (publickey).' : 'su: user ' + name + ' does not exist');
       if (cmd.startsWith('ssh ')) {
-        const dir = info.home + '/.ssh', key = dir + '/authorized_keys';
-        const allow = files.get('/etc/ssh/sshd_config')?.match(/^AllowUsers (.+)$/m)?.[1].split(/ +/);
-        if (name === 'root' || (allow && !allow.includes(name)) || !files.get(key)?.match(/^ssh-(ed25519|rsa) \S+/m) || [info.home,dir,key].some(path => {
-          const e = entries.get(path);
-          return !e || ![name,'root'].includes(e.owner) || (e.mode & 0o022);
-        })) {
+        if (!keyAllowed(name)) {
           denied.push(name.padEnd(12) + 'ssh:notty   203.0.113.10    Mon Jan 12 09:14');
           return fail(name + '@sunucu: Permission denied (publickey).');
         }
@@ -537,11 +548,12 @@ export function linuxFiles(guide: string, files: Map<string, string>) {
     }
   }
   function canRemove(path: string, who: string) {
+    if (under(path, '/proc/sys')) return false;
     const base = entries.get(parent(path))!;
     return can(base,who,2) && (!(base.mode & 0o1000) || who === 'root' || base.owner === who || entries.get(path)?.owner === who);
   }
   return {
-    accounts, fileAction, actor, member, write, users, groups, entries, fixture,
+    accounts, fileAction, actor, member, keyAllowed, write, users, groups, entries, fixture,
     user: () => user, cwd: () => cwd, home,
     prompt(host: string) {
       return user + '@' + host + ':' + (under(cwd,home()) ? '~' + cwd.slice(home().length) : cwd) + (user === 'root' ? '#' : '$');

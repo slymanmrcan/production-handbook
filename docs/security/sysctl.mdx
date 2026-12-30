@@ -21,7 +21,7 @@ Eğer **Docker** veya **Kubernetes** kullanıyorsanız:
 
 ### IP Forwarding KAPATILAMAZ!
 
-```bash
+```ini
 # Bu satırları YORUMA ALIN veya SİLİN:
 # net.ipv4.conf.all.forwarding = 0
 # net.ipv6.conf.all.forwarding = 0
@@ -32,8 +32,8 @@ Eğer **Docker** veya **Kubernetes** kullanıyorsanız:
 **Kontrol:**
 
 ```bash
-# Docker varsa:
-docker ps &>/dev/null && echo "Docker aktif, forwarding=1 olmalı"
+systemctl is-active docker
+docker ps
 
 # Forwarding durumu:
 sysctl net.ipv4.conf.all.forwarding
@@ -51,17 +51,17 @@ Eğer IPv6 kapalıysa (örn: `sysctl -a | grep ipv6` boş çıkıyorsa), IPv6 ay
 Kernel ayarlarını değiştirmek risklidir. Önce sistemimizde ne var ne yok bakalım.
 
 ```bash
-# Docker veya Kubernetes var mı?
-command -v docker &>/dev/null && echo "⚠️ Docker bulundu: IP Forwarding KAPATILMAMALI!" || echo "✅ Docker yok, Forwarding kapatılabilir."
+systemctl is-active docker
+sysctl net.ipv4.conf.all.forwarding net.ipv6.conf.all.forwarding
 ```
 
 ## 2. Mevcut Ayarları Yedekle 💾
 
-Bir şeyler ters giderse geri dönmek için:
+Değişiklikten önce çalışan değerlerin kaydını alın. Bu listeyi olduğu gibi geri yüklemeyin. Salt okunur anahtarlar da içerebilir.
 
 ```bash
 sudo sysctl -a > ~/sysctl-backup-$(date +%Y%m%d).conf
-echo "Yedek alındı: Ana dizine kaydedildi."
+test -s ~/sysctl-backup-$(date +%Y%m%d).conf
 ```
 
 ## 3. Geçici Test (Reboot ile Sıfırlanır) 🧪
@@ -81,14 +81,28 @@ sudo sysctl -w kernel.yama.ptrace_scope=1
 sudo sysctl -w fs.suid_dumpable=0
 sudo sysctl -w kernel.sysrq=176
 
-echo "✅ Geçici ayarlar uygulandı. Şimdi SSH ve servisleri test edin!"
+sysctl kernel.dmesg_restrict net.ipv4.tcp_syncookies
+sudo ss -lntp | grep sshd
 ```
 
-> **Sorun Çıktı mı?** Sunucuyu yeniden başlatın (`reboot`). Her şey eski haline döner.
+:::tip[Tarayıcıda dene]
+Bu sayfadaki örnek sunucuda Docker çalışıyor. **Dene** ile açılan satıra komutları sırayla yazın. Aşağıdaki dosyaya `kernel.dmesg_restrict = 1` satırını ekleyip kaydedin. İlk okumayla yükleme sonrasını karşılaştırmak için bu deneyi geçici ayarlardan önce de yapabilirsiniz. İlk değer bu alıştırmada `0`. Simülasyon yalnızca rehberdeki çekirdek parametrelerini gösterir.
+
+```bash
+sysctl kernel.dmesg_restrict
+sudo nano /etc/sysctl.d/90-local.conf
+sudo sysctl -p /etc/sysctl.d/90-local.conf
+sysctl kernel.dmesg_restrict net.ipv4.conf.all.forwarding
+```
+:::
 
 ## 4. Kalıcı Uygulama (Scenario Seçimi) 🚀
 
-Testler başarılıysa ayarları kalıcı yapalım. Durumunuza uygun profili seçin:
+Testler başarılıysa sunucunun rolüne uygun profili seçin. Tarayıcıda B profilini denemek için aşağıdaki dosyayı açın. Profilde yalnızca ayar ve yorum satırlarını kopyalayın. `sudo tee` ve `EOF` satırlarını editöre eklemeyin.
+
+```bash
+sudo nano /etc/sysctl.d/99-hardening.conf
+```
 
 <Tabs>
 <TabItem label="🅰️ Senaryo A: Sade Sunucu (Docker YOK)">
@@ -222,12 +236,13 @@ kernel.yama.ptrace_scope = 1
 
 ## 5. Sorun Çıkarsa (Geri Alma)
 
-Eğer bu ayarlar uygulamanızı bozarsa (örneğin Kubernetes IP Forwarding ister), dosyayı silip ayarları eski haline getirebilirsiniz.
+Dosyayı silmek çalışan çekirdek ayarlarını sıfırlamaz. `--system` kalan dosyalardaki değerleri yeniden uygular. Önceki kaydı karşılaştırın ve başka bir dosyada tanımlanmayan ayarları ayrıca eski değerlerine döndürün.
 
 ```bash
 # 1. Dosyayı sil
 sudo rm /etc/sysctl.d/99-hardening.conf
 
-# 2. Ayarları sıfırla (veya sunucuyu yeniden başlat)
+# 2. Kalan yapılandırmayı yükle ve etkin değerleri kontrol et
 sudo sysctl --system
+sysctl kernel.dmesg_restrict net.ipv4.conf.all.forwarding
 ```

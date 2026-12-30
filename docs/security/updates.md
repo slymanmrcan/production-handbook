@@ -108,10 +108,11 @@ Unattended-Upgrade::MailReport "on-change"; // Sadece güncelleme olursa yaz
 Yaptığımız ayarlar çalışıyor mu? Simülasyon yapalım:
 
 ```bash
-sudo unattended-upgrades --dry-run --debug
+apt-config dump | grep Periodic
+sudo unattended-upgrade --dry-run --debug
 ```
 
-Komutun sonunda `Checking (veya Installing)...` gibi çıktılar görüyorsanız sistem çalışıyor demektir.
+Tarayıcıda **Dene** ile önce paketi kurun. `20auto-upgrades` dosyasına günlük ayarları kaydedin ve `50unattended-upgrades` içinde güvenlik kaynağının başındaki `//` işaretini silin. `apt-config` kaydedilen sıklığı gösterir. `--dry-run` paket kurmadan kaynak seçimini sınar. Bu örnek yalnızca yukarıdaki temel ayarları kapsar.
 
 ## 6. Logları İzleme
 
@@ -121,8 +122,8 @@ Gerçekten güncelleme yapıp yapmadığını loglardan takip edebilirsiniz:
 # Ana log dosyası
 cat /var/log/unattended-upgrades/unattended-upgrades.log
 
-# Son gerçekleşen işlemler
-tail -f /var/log/unattended-upgrades/unattended-upgrades.log
+# Son 10 satır
+tail -n 10 /var/log/unattended-upgrades/unattended-upgrades.log
 ```
 
 ## 7. Servis Durumu

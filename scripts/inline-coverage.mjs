@@ -15,7 +15,8 @@ const tools = new Set((
   'apt apt-get apt-cache apt-mark dpkg adduser useradd usermod passwd chage deluser su id getent hostnamectl ' +
   'systemctl journalctl systemd-analyze docker dockerd nginx ssh sshd ufw curl wget git chmod chown chgrp stat ' +
   'install mkdir ls cat cp mv cd find rm tar grep rg sed echo bash shellcheck test ps top htop du df ss ip ' +
-  'getfacl setfacl chronyc sysctl dig openssl jq trivy aws oci gcloud psql redis-cli mysql certbot mount'
+  'aa-status aa-enforce aa-complain apparmor_parser auditctl augenrules ausearch aureport fail2ban-client falco cscli crowdsec ' +
+  'unattended-upgrade unattended-upgrades apt-config iptables nft wg wg-quick snap getfacl setfacl chronyc sysctl dig openssl jq trivy aws oci gcloud psql redis-cli mysql certbot mount'
 ).split(' '));
 const missing = new Map();
 let full = 0, partial = 0, none = 0, supported = 0;
@@ -26,6 +27,7 @@ for (const file of readdirSync('dist', { recursive: true })) {
   if (!template) continue;
   const available = new Set(JSON.parse(attr(template, 'data-commands')));
   const guide = attr(template, 'data-guide');
+  if (process.argv.includes('--security') && !guide.startsWith('security/')) continue;
   const machine = process.argv.includes('--check') ? ubuntu(guide, JSON.parse(attr(template, 'data-examples')), available) : null;
   for (const figure of nodes(doc, 'figure')) {
     if (!attr(figure, 'class')?.split(' ').includes('is-terminal')) continue;

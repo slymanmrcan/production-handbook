@@ -25,6 +25,10 @@ WireGuard, Linux çekirdeğine gömülü, küçük kod tabanlı ve yüksek perfo
 
 ## Kurulum (Ubuntu / Debian)
 
+:::tip[Tarayıcıda dene]
+**Dene** ile aşağıdaki paketleri kurun. Sanal sunucuda SSH portu `2222` ve mevcut yönetim IP’si `203.0.113.10`. İstemci profili ve anahtar yer tutucuları hazır. Gerçek anahtar üretme bölümünü atlayıp [sunucu yapılandırmasına](#1-sunucu-konfigurasyonu) geçin. Terminale gerçek anahtar, parola veya doğrulama kodu girmeyin.
+:::
+
 Ubuntu 22.04/24.04 LTS ve Debian 12 çekirdeklerinde WireGuard modülü yerleşik gelir. Yalnızca kullanıcı alanı araçlarını kurmanız yeterlidir:
 
 ```bash
@@ -86,21 +90,32 @@ PublicKey = <CLIENT_PUBLIC_KEY>
 AllowedIPs = 10.66.66.2/32
 ```
 
-Dosya izinlerini kilitleyin ve servisi başlatmadan **önce** konfigürasyonu doğrulayın:
+**Dene** içinde `sudo nano` ile hazır dosyayı açın. Yalnızca `# AllowedIPs` satırının başındaki yorum işaretini kaldırın. `<SERVER_PRIVATE_KEY>` ve `<CLIENT_PUBLIC_KEY>` metinlerini koruyup **Kaydet ve çık** düğmesine basın. Simülatör bu örnekteki tek istemciyi destekler.
+
+```bash
+sudo nano /etc/wireguard/wg0.conf
+```
+
+Dosya izinlerini kilitleyin. [`wg-quick strip`](https://man7.org/linux/man-pages/man8/wg-quick.8.html) araca özgü seçenekleri ayıklar. Çıktı özel anahtar içerebildiği için `/dev/null` kullanın. Bu adım tek başına anahtarları, rotaları veya bağlantıyı doğrulamaz.
 
 ```bash
 sudo chown root:root /etc/wireguard/wg0.conf
 sudo chmod 600 /etc/wireguard/wg0.conf
 
-# Syntax ve blok doğrulaması (servisi başlatmadan önce zorunlu)
 sudo wg-quick strip wg0 > /dev/null
 ```
 
-Komut hatasız dönüyorsa servisi etkinleştirin:
+Profili kontrol ettikten sonra servisi etkinleştirin. [`wg-quick@` birimi](https://git.zx2c4.com/wireguard-tools/tree/src/systemd/wg-quick%40.service) kurulumu tamamlayınca `active (exited)` gösterebilir. Arayüzü ve istemciye giden rotayı ayrıca kontrol edin.
 
 ```bash
 sudo systemctl enable --now wg-quick@wg0
+sudo systemctl status wg-quick@wg0 --no-pager
+ip -br -4 addr show dev wg0
+ip route get 10.66.66.2
+sudo wg show wg0
 ```
+
+Sunucu adresi `10.66.66.1/24`, istemciye giden arayüz `wg0` olmalı. Sanal istemci henüz trafik göndermediğinden ilk çıktıda `latest handshake` görünmez.
 
 ### 2. İstemci Konfigürasyonu
 
@@ -142,19 +157,35 @@ sudo ufw status numbered
 ssh -p 2222 deployer@10.66.66.1
 ```
 
+İstemciden yeni bir bağlantıyla `sudo` erişimini de kontrol edin. Simülasyon her `ssh` komutunu hazır istemciden gönderir. Parola istemez ve açık kabuk bırakmaz. Gerçek sunucuda ilk yönetim oturumunu açık tutun.
+
+```bash
+ssh -t -p 2222 deployer@10.66.66.1 sudo -v
+```
+
+Sunucuda tekrar kontrol edin. `latest handshake` satırı görünmeli ve veri sayaçları artmalı. El sıkışması başarılı olsa bile `wg0` üzerindeki TCP kuralı eksikse SSH bağlantısı zaman aşımına uğrayabilir.
+
+```bash
+sudo wg show wg0
+sudo ufw status numbered
+```
+
 :::caution[Kilitlenme (Lockout) Koruması]
 VPN üzerinden yeni SSH oturumu açıp `sudo -v` ile doğrulamadan public SSH UFW kuralını **asla silmeyin**. Bulut sağlayıcınızın seri konsol (out-of-band console) erişiminin çalıştığından emin olun. Kilitlenme durumunda [SSH Lockout](../runbooks/ssh-lockout.md) runbook'una başvurun.
 :::
 
 ### 3. Public SSH Kuralını Kaldırın ve `sshd` Dinleme Adresini Daraltın
 
-VPN üzerinden SSH doğrulandıktan sonra eski public SSH kuralını numarasıyla silin:
+VPN üzerinden SSH ve `sudo` erişimini doğruladıktan sonra `<N>` yerine eski yönetim kuralının [güncel numarasını](https://manpages.ubuntu.com/manpages/noble/man8/ufw.8.html) yazın. **Dene** içinde `2222/tcp` ve `203.0.113.10` bulunan satırı seçin. `on wg0` satırını koruyun. Her silme işleminden sonra numaraları yeniden okuyun.
 
 ```bash
 sudo ufw status numbered
 # Public SSH kuralının numarasını (<N>) kontrol edip silin
 sudo ufw delete <N>
+sudo ufw status numbered
 ```
+
+Sanal sunucuda erişimi UFW sınırlar. Sonraki isteğe bağlı `ListenAddress` ve port yönlendirme adımları gerçek kurulumlar içindir. Simülasyonda [doğrulamaya](#verification) geçin.
 
 İsteğe bağlı ama önerilen ek sertleştirme olarak `sshd` servisini yalnızca `wg0` IP'sini dinleyecek şekilde yapılandırın (`/etc/ssh/sshd_config.d/99-wireguard.conf`):
 
@@ -195,7 +226,7 @@ Self-hosted WireGuard yerine daha az anahtar yönetimi istiyorsanız **Tailscale
 
 `sudo wg show` çıktısında şu üç alana bakın:
 
-- **`latest handshake`:** Aktif istemci için son 2–3 dakika içinde güncel bir zaman görünmelidir. Bu satır hiç yoksa UDP `51820` paketi sunucuya ulaşmıyor (UFW, bulut Security Group veya yanlış `PublicKey`) demektir.
+- **`latest handshake`:** İstemci trafik gönderdikten sonra güncel bir zaman arayın. Satır yoksa istemcinin etkinliğini, rotayı, UDP erişimini ve karşılıklı public key tanımlarını kontrol edin.
 - **`transfer`:** Hem `received` hem `sent` değerleri artmalıdır. Sadece `received` artıp `sent` `0 B` kalıyorsa anahtar eşleşmesi veya dönüş rotası hatalıdır.
 - **`allowed ips`:** Her peer için `/32` (tek istemci IP'si) tanımlı olmalıdır; gereksiz geniş alt ağ vermeyin.
 
@@ -205,8 +236,8 @@ Self-hosted WireGuard yerine daha az anahtar yönetimi istiyorsanız **Tailscale
 # 1. Konfigürasyon ve anahtar dosya izinleri 600 mü?
 sudo stat -c '%U:%G %a %n' /etc/wireguard/wg0.conf /etc/wireguard/server.key
 
-# 2. wg0 konfigürasyon sözdizimi geçerli mi?
-sudo wg-quick strip wg0 > /dev/null && echo "OK: wg0 config valid"
+# 2. Profil okunup wg için ayıklanabiliyor mu?
+sudo wg-quick strip wg0 > /dev/null
 
 # 3. Arayüz ayakta ve UDP 51820 dinleniyor mu?
 sudo wg show
