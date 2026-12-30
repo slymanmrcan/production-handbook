@@ -46,6 +46,19 @@
       "hint": "grep -c eşleşen satırları yazdırmadan sayar.",
       "explanation": "İki kayıt yanıt başlığı bekleme aşamasıyla uyumlu. İstek kimliği eşlemesi yapılmadan aynı istekler olduğunu kesinleştirme. Özete kanıtı ve belirsizliği birlikte ekle.",
       "verification": "Ham hata kayıtları olmadan hipotezi destekleyen bir ölçüm daha topladın."
+    },
+    {
+      "type": "decision",
+      "question": "İki 504 yaklaşık 30 saniyede oluştu. Nginx eşiği de 30 saniye. Yetkili olay kaydına nasıl yazarsın?",
+      "choices": [
+        { "text": "Zamanlar eşleştiği için Nginx’i kesin kök neden ilan ederim", "feedback": "Aynı eşiğe yavaş bir bağımlılık yüzünden ulaşılmış olabilir." },
+        { "text": "Yerelde anonim ölçümleri kaydeder, bağımlılık süresini ayrıca sınarım" },
+        { "text": "İlişki kaybolmasın diye ham JSON satırlarını olay özetine eklerim", "feedback": "Ham olaylar kimlik bilgileri ve kişisel veri içeriyor." }
+      ],
+      "correct": 1,
+      "hint": "Dört istekten elde edilen ilişkinin kanıt sınırlarını düşün.",
+      "explanation": "Gözlem, hipotez ve doğrulama adımını ayır. Ham kayıtları dışarı çıkarmadan servis ve bağımlılık gecikmelerini eşleştir.",
+      "verification": "Gizliliği koruyarak hipotezi kanıttan ayırdın."
     }
   ],
   "verification": "jq -r '.status' events.jsonl | sort | uniq -c ile örnek boyutunu doğrula. Özeti elle incele, müşteri verisi ve kimlik bilgisi bulunmadığını kontrol et. Sonraki adım için salt okunur bir doğrulama iste.",
@@ -54,5 +67,6 @@
     "choices": ["Yalnızca bilinen authorization başlığını kara listeyle çıkarmak", "Bağlam kaybolmasın diye ilk hata kaydını ham biçimde iletmek", "Gereken sayısal alanları açıkça seçip sonucu denetlemek"],
     "correct": 2,
     "explanation": "Açık alan seçimi yeni alanların istemeden özete eklenmesini önler. Seçilen değerleri ayrıca denetlemek gerekir."
-  }
+  },
+  "previousStepCount": 5
 }

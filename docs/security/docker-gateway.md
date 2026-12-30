@@ -54,7 +54,26 @@ networks:
 
 Proxy upstream'inde ağdaki benzersiz uygulama servis adını kullanın. DB ve cache yalnızca kendi backend ağına bağlı kalır.
 
+### Tek Compose projesinde ağ ayrımı
+
+`compose.yaml` içinde tek bir üst düzey `services` anahtarı kullanın. Proxy yalnız `frontend`, API hem `frontend` hem `backend`, PostgreSQL yalnız `backend` üyesidir. Üst düzey `networks.backend.internal` değerini `true` yapın. Mevcut imaj, kullanıcı, sağlık kontrolü ve kaynak sınırlarını koruyun.
+
+```bash
+docker compose config -q
+NET_FMT='{{.Name}} internal={{.Internal}}{{range .Containers}} {{.Name}}{{end}}'
+PORT_FMT='{{json .HostConfig.PortBindings}}'
+docker network inspect -f "$NET_FMT" shop_frontend shop_backend
+docker inspect -f "$PORT_FMT" shop-postgres-1
+
+# Sunucuda DB port yayını beklenmiyor.
+docker compose port postgres 5432
+```
+
+Proje adı `shop` ise backend ağında `true`, API ve PostgreSQL beklenir. Frontend ağında yalnız proxy ve API olmalı. PostgreSQL için yayımlanmış port beklenmez. Servisin çalıştığını ayrıca doğrulayın. API üzerinden DB kontrolü ve dışarıdan HTTPS çalışırken proxy’nin DB’ye doğrudan bağlanamadığını sınayın.
+
 ## Doğrulama
+
+Bir veritabanı yanlışlıkla yayımlandıysa önce erişim kanıtını koruyun ve dış yolu sınırlayın. Yalnız özel ağdan erişilen DB için Compose içindeki host portunu kaldırın. Onaylı yeniden oluşturmadan sonra `docker port billing-db` ve `sudo ss -Hlntp 'sport = :5432'` boş olmalı. Yetkili dış denemede bağlantı reddedilirken API gerçek rolüyle sorgu çalıştırabilmeli.
 
 ```bash
 docker version --format '{{.Server.Version}}'

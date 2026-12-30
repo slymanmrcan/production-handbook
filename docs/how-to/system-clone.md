@@ -58,6 +58,8 @@ sudo tar -xvpzf server-full-backup.tar.gz -C /mnt/yeni-disk --numeric-owner
 
 ## 4. Kritik Ayarlar (GRUB & Fstab) 🚨
 
+Kaynak disk bağlıyken yanlış UUID ile yapılan ilk açılış başarılı görünebilir. `findmnt -M /mnt/yeni-disk -o SOURCE,FSTYPE` çıktısını hedef aygıtın `blkid` kimliğiyle eşleştirin. Yalnız hedefin fstab kaydını düzeltin. `sudo findmnt --verify --tab-file /mnt/yeni-disk/etc/fstab` sonrasında hedef önyükleyicisini ayrıca doğrulayın. İlk açılışta `findmnt /` beklenen diski göstermeli.
+
 Dosyaları kopyalamak yetmez. Yeni diskin **UUID**'si (kimliği) eski diskten farklıdır. Bu yüzden sistem açılmaz (boot etmez).
 
 **Chroot (Sanal Kök) Ortamına Geçiş:**

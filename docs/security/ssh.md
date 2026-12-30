@@ -278,6 +278,8 @@ Modele uygun komutu seçin. `sudo ss -lntp` ile portu doğrulayın ve ayrı term
 
 ## 📋 Özet Kontrol Listesi
 
+`authorized_keys` için grup yazma izni saptandıysa tüm anahtarları güvenilir envanterle karşılaştırın. Sahibi doğruladıktan sonra `chmod 600 ~/.ssh/authorized_keys && stat -c '%a' ~/.ssh/authorized_keys` ile modu doğrulayın. Konsolu koruyun. Yönetim istemcisinde önceden doğrulanmış host kaydıyla `ssh -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 -p 2222 ops@web-01 whoami` çalıştırın. Beklenen `ops` yanıtını sunucudaki yeni oturum kaydıyla eşleştirin.
+
 | Adım | İşlem                        | Durum |
 | :--- | :--------------------------- | :---- |
 | 1    | UFW'de 22 ve 2222 açık       | ⬜    |

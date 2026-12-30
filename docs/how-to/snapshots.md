@@ -95,6 +95,8 @@ sudo timeshift --restore
 
 ## 5. Hızlı Kontrol Listesi (Snapshot Öncesi)
 
+`sudo timeshift --list` ile görüntü zamanını doğrulamak yeterli olmaz. Çekirdek değişikliği öncesi SSH bağlantısı olmadan ulaşabileceğiniz sağlayıcı konsolunu veya kurtarma ortamını fiilen sınayın. Bağımsız DB geri yükleme kaydı ya da kurtarma erişimi eksikse bakımı erteleyin.
+
 Kritik bir işlem yapmadan önce:
 
 - [ ] `df -h` → Yeterli disk alanı var mı?

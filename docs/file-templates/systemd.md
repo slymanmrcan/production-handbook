@@ -967,6 +967,20 @@ StandardError=journal+console
 
 ## ✅ Deployment Verification
 
+`catalog.service` başarılı bir çıkıştan sonra beklenmedik şekilde başlıyorsa `systemctl show catalog -p DropInPaths -p Restart` ile etkin politikayı bulun. Yalnız [hata sonrasında başlatma](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html#Restart=) isteniyorsa mevcut `/etc/systemd/system/catalog.service.d/restart.conf` dosyasını düzeltin.
+
+```ini
+[Service]
+Restart=on-failure
+```
+
+```bash
+sudo systemd-analyze verify catalog.service && sudo systemctl daemon-reload
+systemctl show catalog -p Restart -p NRestarts
+```
+
+Pilot süreç kendiliğinden sıfır koduyla çıktığında `NRestarts` artmamalı. Yöneticinin verdiği `systemctl stop` komutu bu farkı göstermez.
+
 ```bash
 sudo systemd-analyze verify /etc/systemd/system/myapp.service
 sudo systemctl daemon-reload

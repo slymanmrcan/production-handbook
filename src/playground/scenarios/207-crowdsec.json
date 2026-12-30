@@ -44,6 +44,19 @@
       "acceptedCommands": ["bouncer", "crowdsec-firewall-bouncer", "crowdsec-firewall-bouncer.service"],
       "hint": "failed görünen birim engeli uygulayan bileşen.",
       "explanation": "Bouncer’ın API erişimini ve firewall bağlantısını incele. Yeni bir karar eklemek bu hatayı çözmez."
+    },
+    {
+      "type": "decision",
+      "question": "Ban kararı hâlâ etkin, bouncer failed. Yönetim bağlantısının kesilmemesi gerekiyor. Hangi sırayı izlersin?",
+      "choices": [
+        { "text": "Kanıtı koruyup bouncer’ı onarır, engeli sınarım" },
+        { "text": "Aynı adres için ikinci bir karar oluşturup alarmı kapatırım", "feedback": "İkinci karar da çalışmayan uygulayıcıya ulaşamaz." },
+        { "text": "Yalnız CrowdSec servisini yeniden başlatıp karar listesine bakarım", "feedback": "Motor çalışırken de firewall entegrasyonu arızalı olabilir." }
+      ],
+      "correct": 0,
+      "hint": "Kararı oluşturan ve uygulayan bileşen farklı.",
+      "explanation": "Yönetim oturumunu koru. Son API sorgusu, etkin firewall seti ve onaylı test kaynağının engeli birlikte doğrulanmalı.",
+      "verification": "Karar ile gerçek engellemeyi ayrı ele aldın."
     }
   ],
   "verification": "sudo journalctl -u crowdsec-firewall-bouncer -n 20 ile hatayı yerel olarak incele. Düzeltme sonrasında sudo cscli bouncers list ile son sorgu zamanını ve firewall üzerindeki kuralı doğrula.",
@@ -52,5 +65,6 @@
     "choices": ["Bouncer paketi düşürdü", "Etkin bir engel kararı var", "SSH servisi erişime kapatıldı"],
     "correct": 1,
     "explanation": "Karar ve uygulama farklı aşamalardır. Sonucu güvenlik duvarında ayrıca doğrula."
-  }
+  },
+  "previousStepCount": 5
 }

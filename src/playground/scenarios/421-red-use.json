@@ -48,6 +48,19 @@
       "hint": "Aranacak istek kimliğini dosya adından önce yaz.",
       "explanation": "Bu istekte işçi 1,7 saniye banka yanıtını bekledi. Tek kayıt genelleme için yetersiz. Daha geniş örneklemi bağımlılık ekibiyle incele.",
       "verification": "Kullanıcı hatasını tekil istek süresi ve işçi beklemesiyle ilişkilendirdin."
+    },
+    {
+      "type": "decision",
+      "question": "Hata oranı %5 ve 40 işçinin tümü dolu. Banka p95 değeri 1720 ms. İlk kontrollü müdahale hangisi?",
+      "choices": [
+        { "text": "Havuzu iki katına çıkarıp istekleri bankaya daha hızlı gönderirim", "feedback": "Darboğaz dış bağımlılıktaysa yük ve bekleme birlikte artabilir." },
+        { "text": "Banka çağrılarını sınırlayıp kuyruğu izlerim" },
+        { "text": "Zaman aşımına uğrayan ödemeleri yeni anahtarlarla tekrar yollarım", "feedback": "Önce işlem sonucu doğrulanmalı. Yeni anahtarla ikinci ödeme oluşabilir." }
+      ],
+      "correct": 1,
+      "hint": "Aynı dakikada hangi bağımlılık işçileri bekletiyor?",
+      "explanation": "Pilot sırasında hata oranı %1 altına, p95 en fazla 500 ms’ye dönmeli. Ödeme tutarlılığını ve reddedilen işleri birlikte izle.",
+      "verification": "Bağımlılık gecikmesini işçi doygunluğuyla ilişkilendirdin."
     }
   ],
   "verification": "Yeni dakika özetlerinde tail -n 5 red.tsv ve tail -n 5 pool.tsv ile p95, hata oranı, kuyruk ve retleri tekrar değerlendir. Benzer yükte hedeflerin sağlandığını doğrula.",
@@ -56,5 +69,6 @@
     "choices": ["3000 HTTP isteği", "182 kuyruktaki iş", "40 işçi kapasitesi"],
     "correct": 1,
     "explanation": "Kullanım tam olsa da bekleyen iş bulunmayabilir. Kuyruk uzunluğu doğrudan beklemeye ilişkin bir sinyaldir."
-  }
+  },
+  "previousStepCount": 5
 }

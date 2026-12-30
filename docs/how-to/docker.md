@@ -132,6 +132,25 @@ Bu yüzden Docker verilerini harici **Block Volume**'e taşımalıyız.
     ```
     Çıktıda `/mnt/blockvolume/docker-data` görüyorsanız işlem başarılıdır! 🎉
 
+### Daemon ayarlarını bakım öncesinde sınayın
+
+Mevcut `daemon.json` dosyasını yedekleyin. `log-opts` değerlerini metin olarak yazın. Başlatma bayraklarıyla çakışma için `systemctl cat docker` çıktısını inceleyin.
+
+```bash
+sudo jq -se 'length == 1 and (.[0] | type == "object")' /etc/docker/daemon.json > /dev/null &&
+  sudo dockerd --validate --config-file=/etc/docker/daemon.json
+```
+
+Boş dosya, ikinci JSON belgesi veya geçersiz Docker ayarı varsa son çalışan dosyaya dönün. [Doğrulama](https://docs.docker.com/reference/cli/dockerd/#validate) geçince planlı bakımda uygulayın. `live-restore` tüm değişikliklerde kesintisiz çalışma garantisi vermez.
+
+```bash
+systemctl is-active docker
+docker info | grep -E 'Logging Driver|Live Restore Enabled'
+docker inspect -f '{{json .HostConfig.LogConfig}}' orders-api-1
+```
+
+Varsayılanlar [yeni oluşturulan konteynerler](https://docs.docker.com/engine/logging/configure/) için geçerlidir. Servis özel ayarlarını ve yeni konteynerde `json-file`, `max-size=10m`, `max-file=3` değerlerini doğrulayın.
+
 ## 3. Temel Komutlar
 
 ```bash
@@ -146,6 +165,8 @@ docker system df -v
 ```
 
 ## 4. Docker Compose Mantığı (Neden Kullanıyoruz?)
+
+API ve DB servislerinin aynı kullanıcı tanımlı ağa üye olduğunu `docker inspect -f '{{json .NetworkSettings.Networks}}' orders-api | jq -r 'keys[]'` ile denetleyin. Aynı kontrolü `orders-db` için de yapın. API’nin mevcut ağını koruyup özel ağı Compose tanımına ekleyin. Onaylı yenileme sonrasında `docker exec orders-api getent hosts orders-db` ve kısıtlı uygulama sorgusunu doğrulayın. DB için host portu açmayın.
 
 Compose dosyası imaj, ağ, depolama ve sağlık denetimini tekrar kullanılabilir biçimde tanımlar. Değişiklikten önce `docker compose config --quiet` çalıştırın.
 

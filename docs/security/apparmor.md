@@ -181,6 +181,22 @@ Ardından Compose servisinde `security_opt: ["apparmor=docker-myapp-strict"]` il
 
 ## Verification
 
+Profil adı `/opt/portal/bin/portal` ise ana profilin `local/opt.portal.bin.portal` ekini içerdiğini doğrulayın. Onaylanan okuma yalnız tek CSS dosyası içinse yerel ek şu kuralla sınırlı kalmalı.
+
+```text
+/srv/theme/main.css r,
+```
+
+[Ayrıştırıcıyla](https://manpages.ubuntu.com/manpages/noble/man8/apparmor_parser.8.html) yerel eki içeren ana profili önce yüklemeden sınayın.
+
+```bash
+sudo apparmor_parser -Q /etc/apparmor.d/opt.portal.bin.portal &&
+  sudo apparmor_parser -r /etc/apparmor.d/opt.portal.bin.portal
+sudo aa-status
+```
+
+Profili enforce modunda tutun. Yeni isteğin başarılı olduğunu ve izinsiz yazma için kural eklenmediğini denetleyin. Geri dönüşte önceki yerel eki geri yükleyip aynı doğrulamayı tekrarlayın.
+
 ```bash
 # 1. Çekirdekte AppArmor etkin mi?
 aa-enabled && echo "OK: AppArmor enabled"

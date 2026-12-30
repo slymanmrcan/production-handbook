@@ -1,20 +1,22 @@
 {
   "id": "postgres-start",
   "title": "PostgreSQL’i özel ağda başlatma",
-  "description": "Boş bir test ortamında PostgreSQL 16 için db servisi hazırlandı. Yalnızca bu servisi başlat ve hangi ayar dosyasını kullandığını doğrula.",
+  "description": "Özel ağdaki db servisi postgres:16.16-alpine kullanıyor. Yönetici imajda postgres UID:GID değerini 70:70 olarak doğruladı. Bu denemede UID eşlemesi değişmiyor. app_user kurulum yöneticisi, API için ayrı kısıtlı rol hazır.",
   "category": "Veritabanı",
   "difficulty": "Orta",
   "directory": "/opt/postgres",
   "relatedGuide": ["file-templates/postgres", "recipes/postgres", "checklists/app-launch"],
   "steps": [
     {
-      "question": "Parolayı okumadan secrets/db_password.txt dosyasının sayısal izinlerini ve sahibini göster.",
-      "acceptedCommands": ["stat -c '%a %U' secrets/db_password.txt", "stat --format='%a %U' secrets/db_password.txt", "stat -c \"%a %U\" secrets/db_password.txt", "stat -c %a:%U secrets/db_password.txt"],
-      "expectedOutput": "600 postgres",
-      "outputByCommand": { "stat -c %a:%U secrets/db_password.txt": "600:postgres" },
-      "hint": "stat -c ile izin için %a, sahip için %U kullan. İki alanı tırnaksız yazmak için %a:%U biçimini seçebilirsin.",
-      "explanation": "Dosyaya yalnızca sahibi okuma ve yazma yetkisiyle erişebilir. Bu kurulumda servis ve dosya sahibinin UID değerleri eşleşiyor.",
-      "verification": "Parolayı terminale yazdırmadan dosya izinlerini kontrol ettin."
+      "question": "stat ile secrets/db_password.txt için sayısal izin ve UID:GID değerlerini göster. Ekip 600 ve 70:70 bekliyor.",
+      "acceptedCommands": ["stat -c '%a %u:%g' secrets/db_password.txt", "stat --format='%a %u:%g' secrets/db_password.txt", "stat -c \"%a %u:%g\" secrets/db_password.txt", "stat -c %a:%u:%g secrets/db_password.txt"],
+      "expectedOutput": "600 70:70",
+      "hint": "stat -c '%a %u:%g' ve dosya yolunu kullan.",
+      "explanation": "Kimlik imajın postgres hesabıyla eşleşiyor. Hosttaki hesap adı farklı olabilir. Çalışan süreçten okuma testini de yap.",
+      "verification": "Sayısal dosya sahipliğini seçilen imajla eşleştirdin.",
+      "outputByCommand": {
+        "stat -c %a:%u:%g secrets/db_password.txt": "600:70:70"
+      }
     },
     {
       "question": "Compose tanımını sessizce doğrula ve başarılı olursa db servisini arka planda sağlık kontrolünü bekleyerek başlat.",
@@ -25,11 +27,11 @@
       "verification": "Compose doğrulamasından sonra yalnızca db servisini başlattın."
     },
     {
-      "question": "production_db için host port eşlemelerini Docker inspect ile JSON olarak göster.",
-      "acceptedCommands": ["docker inspect -f '{{json .HostConfig.PortBindings}}' production_db", "docker inspect production_db --format '{{json .HostConfig.PortBindings}}'", "docker inspect --format '{{json .HostConfig.PortBindings}}' production_db"],
+      "question": "production_db içinde postgres kullanıcısıyla /run/secrets/db_password için test -r çalıştır. Başarıda docker inspect ile host portlarını JSON olarak al.",
+      "acceptedCommands": ["docker exec -u postgres production_db test -r /run/secrets/db_password && docker inspect -f '{{json .HostConfig.PortBindings}}' production_db", "docker exec -u postgres production_db test -r /run/secrets/db_password && docker inspect production_db --format '{{json .HostConfig.PortBindings}}'", "docker exec -u postgres production_db test -r /run/secrets/db_password && docker inspect --format '{{json .HostConfig.PortBindings}}' production_db"],
       "expectedOutput": "{}",
-      "hint": "Go şablonunda json .HostConfig.PortBindings kullan.",
-      "explanation": "Bu konteyner için host portu yayımlanmamış. Uygulama aynı özel ağda çalışacak.",
+      "hint": "exec için -u postgres belirt. Dosyanın okunabilirliğini test -r ile doğrula. inspect içinde HostConfig.PortBindings alanını JSON biçimle.",
+      "explanation": "Okuma testi başarılı ve port eşlemeleri boş. Yetkiyi servis kullanıcısıyla doğruladın.",
       "verification": "Host üzerinde PostgreSQL portu yayımlanmadığını denetledin."
     },
     {
@@ -40,12 +42,12 @@
       "explanation": "Docker DNS db adını çözer. Konteynerin IP adresi yeniden oluşturma sırasında değişebilir."
     },
     {
-      "question": "db içinde app_user olarak app_production veritabanına bağlan. psql ile yalnızca etkin config_file yolunu yazdır.",
-      "acceptedCommands": ["docker compose exec db psql -U app_user -d app_production -Atc 'SHOW config_file;'", "docker exec production_db psql -U app_user -d app_production -Atc 'SHOW config_file;'", "docker compose exec db psql -U app_user -d app_production -Atc \"SHOW config_file;\"", "docker compose exec db psql -U app_user -d app_production -Atc 'SHOW config_file'", "docker compose exec db psql -U app_user -d app_production -tAc 'SHOW config_file;'", "docker compose exec db psql -Atc 'SHOW config_file;' app_production app_user", "docker compose exec db psql -U app_user -d app_production -A -t -c 'SHOW config_file;'"],
-      "expectedOutput": "/etc/postgresql/postgresql.conf",
-      "hint": "docker compose exec db psql ile başla. -Atc 'SHOW config_file;' sonrasında önce veritabanı adını, ardından kullanıcıyı yazabilirsin.",
-      "explanation": "SQL oturumu çalışıyor ve sunucu bağlanan özel dosyayı okuyor. Her ayarın etkin değerini SHOW ile ayrıca sorgulayabilirsin.",
-      "verification": "İlk SQL sorgusuyla yapılandırma yolunu doğruladın."
+      "question": "Kurulum yöneticisi app_user ile db içinde app_production için SHOW config_file çalıştır. Ardından kısıtlı API rolünün api-check.tsv denemesini oku.",
+      "acceptedCommands": ["docker compose exec db psql -U app_user -d app_production -Atc 'SHOW config_file;' && cat api-check.tsv", "docker exec production_db psql -U app_user -d app_production -Atc 'SHOW config_file;' && cat api-check.tsv", "docker compose exec db psql -U app_user -d app_production -Atc \"SHOW config_file;\" && cat api-check.tsv", "docker compose exec db psql -U app_user -d app_production -Atc 'SHOW config_file' && cat api-check.tsv", "docker compose exec db psql -U app_user -d app_production -tAc 'SHOW config_file;' && cat api-check.tsv", "docker compose exec db psql -Atc 'SHOW config_file;' app_production app_user && cat api-check.tsv", "docker compose exec db psql -U app_user -d app_production -A -t -c 'SHOW config_file;' && cat api-check.tsv"],
+      "expectedOutput": "/etc/postgresql/postgresql.conf\npostgres_db_net  db:5432  role=app_runtime  SELECT_1=1  superuser=false",
+      "hint": "db servisine compose exec ile gir. psql için kullanıcıyı -U, veritabanını -d ve sorguyu -c ile ver. Sonra API ölçümünü oku.",
+      "explanation": "Ayar dosyasını kurulum rolüyle gördün. Uygulama ayrı ve sınırlı bir rolle özel ağ üzerinden sorgu çalıştırdı. pg_isready tek başına bu erişimi kanıtlamaz.",
+      "verification": "Yönetici ayarını ve API rolünün sorgusunu ayrı sınadın."
     }
   ],
   "verification": "docker compose exec db pg_isready -U app_user -d app_production ile hazır durumunu kontrol et. API ağından ayrıca yetkili bir SELECT 1 sorgusunu doğrula.",

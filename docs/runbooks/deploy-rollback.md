@@ -118,6 +118,8 @@ curl -fsS https://<app>/healthz
 
 ## 6. Kullanici Etkisini Kontrol Et
 
+Ödeme servisinde önceki sürüm hazır görünse bile çift tahsilat uyarısında trafiği kapalı tutun. Sağlayıcı referansı ve işlem kimliğiyle sonucu uzlaştırın. Belirsiz ödemeyi yeni bir anahtarla tekrar göndermeyin. Veri düzeltmesi ayrı yetki gerektirir.
+
 Rollback sadece servis "aktif" görünüyor diye tamam sayılmaz.
 
 Kontrol et:

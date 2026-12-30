@@ -79,7 +79,7 @@ services:
     secrets: [db_admin]
     volumes: [db_data:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "myapp"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "myapp"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -299,7 +299,7 @@ services:
 
   db:
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -316,6 +316,10 @@ services:
     # restart: always          # Her zaman yeniden başlat
     # restart: on-failure      # Sadece hata durumunda
 ```
+
+Healthcheck ve bağımlılık ayarlarını mevcut `services.db` ve `services.api` altında birleştirin. İkinci bir `services:` bloğu açmayın. PostgreSQL için `pg_isready -h 127.0.0.1` ile TCP kabulünü sınayın. Bu kontrol uygulama hesabının parolasını veya şema sürümünü doğrulamaz.
+
+Staging ortamında ilk terminalde `docker compose events --json` kaydını başlatın. Diğer terminalde `docker compose config -q && docker compose up -d --wait` çalıştırın. DB için ilk `health_status: healthy` olayının API başlangıcından önce geldiğini kontrol edin. `docker compose ps` yalnız güncel durumu gösterir. API’nin hazır olma uç noktasında kendi rolüyle bağlantıyı ve gerekli şemayı sınayın. [Başlangıç koşulu](https://docs.docker.com/compose/how-tos/startup-order/) sağlandıktan sonraki kopmalar için uygulamaya sınırlı yeniden deneme ekleyin.
 
 ### 3.8. Resource Limits (Kaynak Kısıtlama)
 
@@ -350,7 +354,7 @@ services:
 ```yaml
 # PostgreSQL
 healthcheck:
-  test: ["CMD-SHELL", "pg_isready -U postgres"]
+  test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
 
 # MySQL
 healthcheck:
@@ -666,6 +670,15 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ---
 
 ## 7. Troubleshooting 🔍
+
+API günlüğünde `127.0.0.1:5432` reddediliyorsa `docker compose config --services` ile DB servis adını bulun. Aynı ağdaki API için mevcut `environment` altında `DB_HOST: db` ve `DB_PORT: "5432"` kullanın. [Yeniden oluşturma](https://docs.docker.com/reference/cli/docker/compose/up/) sırasında DB’yi çalışır tutun.
+
+```bash
+docker compose config -q && docker compose up -d --no-deps --wait api
+curl -fsS http://127.0.0.1:4000/healthz
+```
+
+Mevcut DB servisinin hazır olması gerekir. API yanıtında uygulamanın DB bağlantısını da kontrol edin. Hata sürerse önceki ayarı ve onunla uyumlu sürümü geri yükleyin.
 
 ### 7.1. Yaygın Sorunlar
 

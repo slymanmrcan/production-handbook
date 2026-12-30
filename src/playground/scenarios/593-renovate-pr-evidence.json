@@ -1,0 +1,86 @@
+{
+  "id": "renovate-pr-evidence",
+  "title": "Renovate PR’ında eski CI kanıtını yakala",
+  "description": "Renovate bir Docker imajı PR’ını yeniledi. İnceleme ortamı PR’ın son commit’inde. İzinli depo registry.internal/runtime. Dal korumasında tek zorunlu kontrol olan pr-gate, atlanan işleri de yakalamalı.",
+  "category": "CI/CD",
+  "difficulty": "Orta",
+  "host": "ci-04",
+  "directory": "/srv/ci/billing",
+  "relatedGuide": ["how-to/renovate"],
+  "steps": [
+    {
+      "question": "PR çalışma kopyasında HEAD’in tam commit kimliğini oku.",
+      "acceptedCommands": ["git rev-parse HEAD", "git rev-parse --verify HEAD"],
+      "expectedOutput": "9ef712af52727b4735b44ecb58b7ce1dc9e1cc82",
+      "hint": "git rev-parse ile HEAD kullan. Kimliği kısaltma.",
+      "explanation": "Bu kimliği CI ve tarama kayıtlarında arayacaksın.",
+      "verification": "Güncel PR ucunu belirledin."
+    },
+    {
+      "question": "PR dosya listesini ortak atadan itibaren incele.",
+      "acceptedCommands": ["git diff --name-only origin/main...HEAD"],
+      "expectedOutput": "api/Dockerfile",
+      "hint": "git diff --name-only ve üç nokta kullan.",
+      "explanation": "Tek dosya değişmiş. İmaj kaynağını da kontrol et.",
+      "verification": "Değişiklik kapsamını belirledin."
+    },
+    {
+      "question": "İnceleme işinin kısaltılmış imaj ve CI özetini evidence.tsv dosyasından oku.",
+      "acceptedCommands": ["cat evidence.tsv"],
+      "expectedOutput": "repository=registry.internal/runtime tag=8.0.17 digest=changed\nrevision=14bc328 build=passed test=passed trivy=passed",
+      "hint": "cat ile evidence.tsv dosyasını aç.",
+      "explanation": "Kayıt izinli depoya ait. Kontrollerde görünen kısa revizyon, HEAD önekiyle uyuşmuyor. Eşleşseydi bile karar için tam SHA gerekirdi.",
+      "verification": "Yeniden oluşturulan PR’da eski kanıtı yakaladın."
+    },
+    {
+      "type": "answer",
+      "question": "Geçersiz kalan eski sonucun kısa commit kimliğini gir.",
+      "acceptedCommands": ["14bc328"],
+      "hint": "revision alanını HEAD’in ilk yedi karakteriyle karşılaştır.",
+      "explanation": "Yeni digest ile yeni bir derleme ve tarama gerekiyor."
+    },
+    {
+      "type": "fix",
+      "file": "renovate.json",
+      "question": "Ayrı bir politika PR’ında yalnız Dockerfile digest yenilemelerini eşleştiren kuralı düzelt. Bu kuralda otomatik birleştirmeyi kapat.",
+      "template": "{\n  \"packageRules\": [{\n    \"matchManagers\": [\"dockerfile\"],\n    \"matchUpdateTypes\": [\"{{}}\"],\n    \"automerge\": {{}}\n  }]\n}",
+      "fields": [
+        { "label": "Değişiklik türü", "initial": "patch", "answers": ["digest"], "hint": "Sabit etiketin içerik kimliği değişti." },
+        { "label": "Otomatik birleştirme", "initial": "true", "answers": ["false"], "hint": "Manuel onay için false kullan." }
+      ],
+      "hint": "Bu ayar hedef dalda ayrıca incelenen politika PR’ına ait.",
+      "explanation": "digest mevcut sabitlemenin yenilenmesidir. İlk sabitleme pinDigest türüdür. Bu kural diğer güncelleme türlerini devre dışı bırakmaz.",
+      "verification": "İmaj politikasını daralttın."
+    },
+    {
+      "type": "config",
+      "file": ".github/workflows/pr.yml",
+      "question": "pr-gate işini sırayla build, test ve trivy işlerine bağla. Önkoşullar atlandığında da sonuçları denetlemek için always() kullan. Üç sonuç da success olmalı.",
+      "template": "pr-gate:\n  needs: [{{}}, {{}}, {{}}]\n  if: {{}}\n  runs-on: ubuntu-24.04\n  permissions: {}\n  steps:\n    - name: Verify job results\n      shell: bash\n      run: |\n        set -Eeuo pipefail\n        test \"${{ needs.build.result }}\" = success\n        test \"${{ needs.test.result }}\" = success\n        test \"${{ needs.trivy.result }}\" = success",
+      "fields": [
+        { "label": "Derleme", "answers": ["build"], "hint": "İmajı üreten iş." },
+        { "label": "Test", "answers": ["test"], "hint": "Uygulama testi." },
+        { "label": "Tarama", "answers": ["trivy"], "hint": "Üretilen imajın taraması." },
+        { "label": "Her sonuçta denetle", "answers": ["always()", "${{ always() }}"], "hint": "Bu kontrol koşulu always() olmalı." }
+      ],
+      "hint": "needs bağımlılıkları sıralar. if: always() ile yalnız sonuç denetimi her durumda çalışır.",
+      "explanation": "Tek zorunlu işin atlanması birleştirmeyi durdurmayabilir. Bu iş kod indirmeden her sonucu sınar. failure, cancelled veya skipped geçemez. Dağıtımda varsayılan başarı koşulunu koru.",
+      "verification": "Atlanmış bir işin PR kontrolünden geçmesini önledin."
+    },
+    {
+      "question": "Güvenilir CI özetinde tam revision ve pr_gate alanlarını doğrula. HEAD’i sha değişkenine al. checks.json için jq -e ile hem revizyon eşleşmesini hem success sonucunu ara.",
+      "acceptedCommands": ["sha=$(git rev-parse HEAD) && jq -e --arg sha \"$sha\" '.revision == $sha and .pr_gate == \"success\"' checks.json", "sha=$(git rev-parse --verify HEAD) && jq -e --arg sha \"$sha\" '.revision == $sha and .pr_gate == \"success\"' checks.json"],
+      "expectedOutput": "true",
+      "hint": "sha=$(git rev-parse HEAD) ardından && jq -e --arg sha \"$sha\" kullan. Filtre .revision == $sha and .pr_gate == \"success\" olmalı.",
+      "explanation": "Güvenilir platformdan alınan son kontrolün tam commit kimliği ve sonucu eşleşti. PR güncellenirse yeni revizyona ait kanıt iste.",
+      "verification": "Yeni PR ucuna ait kanıtı doğruladın."
+    }
+  ],
+  "verification": "git diff origin/main...HEAD -- api/Dockerfile ile tam digest ve kaynak farkını doğrula. Bir önkoşulun atlandığı kontrollü PR’da pr-gate başarısız olmalı. Kontrolü dal korumasında zorunlu tut.",
+  "quiz": {
+    "question": "Tarama işi skipped, diğer işler success. pr-gate nasıl sonuçlanmalı?",
+    "choices": ["İki başarı yeterli olmalı", "Eksik tarama nedeniyle başarısız olmalı", "O da atlanmalı"],
+    "correct": 1,
+    "explanation": "Atlanan bir zorunlu iş başarılı görünebilir. Her önkoşulu gerçekten başarıyla tamamlamak gerekir."
+  }
+}

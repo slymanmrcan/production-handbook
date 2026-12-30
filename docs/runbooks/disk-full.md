@@ -52,24 +52,20 @@ Bakilacak sinyaller:
 
 ## 5. Safe Cleanup / Recovery
 
-Temizlik oncesi neyi sildigini netlestir. Oncelik sirasini bozma.
+Önce alarm veren dosya sistemini belirleyin. Aşağıdaki örnekte `/var` ayrı bir bölümdür. Başka bir bölümde önbellek temizlemek bu alarmı gidermez.
 
 ```bash
-sudo journalctl --vacuum-time=7d
-sudo apt clean
-sudo docker builder prune -f
-sudo docker image prune -f
+df -h /var
+df -i /var
+sudo du -xhd1 /var | sort -h
+sudo du -xhd1 /var/log | sort -h
+sudo logrotate -d /etc/logrotate.conf
 ```
 
-- Aktif log dosyasinda yer acman gerekiyorsa `rm` yerine `truncate -s 0` kullan.
-- Uygulamaya ait cache veya tmp dizinlerini temizle; global `/tmp`'yi rastgele silme.
-- `lsof +L1` deleted-open file gosteriyorsa ilgili process'i kontrollu restart et.
-- Diski veri kaybi ile temizlemek yerine, kalici cozum gerekiyorsa volume genisletmeyi degerlendir.
-
-```bash
-sudo truncate -s 0 /var/log/<service>.log
-sudo systemctl restart <service>
-```
+- Günlükler büyükse saklama süresini ve yedekleri doğrulayın. Yalnız onaylı eski arşivleri taşıyın. Aktif kaydı ve olay kanıtını koruyun.
+- `sudo lsof +L1` açık kalmış bir dosya gösteriyorsa ilgili sürecin [günlüğü yeniden açtığını](../how-to/logrotate.md) doğrulayın.
+- Docker alanı baskınsa `docker system df -v` ile derleme önbelleğini veri hacimlerinden ayırın. [Bakım planını](../scripts/library/maintenance.md) önce deneme kipinde inceleyin. Geri dönüş imajını etkileyen genel temizliği reddedin.
+- Müdahale sonrasında aynı bölümde `df -h` ve `df -i` ölçümlerini tekrarlayın. Yeni günlüklerin yazıldığını ve doluluğun alarm eşiğinin altında kaldığını doğrulayın.
 
 ## 6. Escalation Criteria
 
@@ -81,6 +77,8 @@ sudo systemctl restart <service>
 Bu durumda storage expansion, snapshot-based recovery veya platform ekibine escalation gerekir.
 
 ## 7. Verification
+
+Aynı bağlama noktasında müdahale öncesi ve sonrasını karşılaştırın. Örneğin `/var` için `df -h /var` değeri %98’den %67’ye inerken `df -i /var` hâlâ %6 ise blok kullanımı normale dönmüştür. Büyümeyi durduran rotasyonu ve güncel dosyaya yazmayı da doğrulayın.
 
 ```bash
 df -hT

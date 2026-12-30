@@ -265,6 +265,15 @@ Ek kontrol:
 openssl s_client -connect example.com:443 -servername example.com </dev/null
 ```
 
+TLS doğrudan bu Nginx üzerinde sonlanıyorsa sunulan sertifika ile disk kopyasının parmak izini ve bitiş tarihini karşılaştırın. CDN veya yük dengeleyici varsa aynı SNI ile origin adresini ayrıca sınayın.
+
+```bash
+openssl s_client -connect 127.0.0.1:443 -servername example.com </dev/null 2>/dev/null | openssl x509 -noout -dates -fingerprint -sha256
+sudo openssl x509 -in /etc/letsencrypt/live/example.com/fullchain.pem -noout -dates -fingerprint -sha256
+```
+
+Yol veya yenileme kancası düzeltildiğinde `sudo nginx -t && sudo systemctl reload nginx` sonrasında OpenSSL ve HTTPS kontrollerini tekrarlayın.
+
 ## 9. Kanıt Topla
 
 Olay kaydına şu bilgileri ekleyin:

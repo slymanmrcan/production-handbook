@@ -67,6 +67,16 @@ docker system df -v
 - `rmi` sadece artık kullanılmayan image'larda güvenlidir.
 - `builder prune` disk rahatlatır ama build cache'i atar.
 
+## İmajın kaynağını ve sürümünü doğrulayın
+
+```bash
+docker image inspect -f '{{json .RepoDigests}}' registry.example.com/stock:3.2.1 |
+  jq -er '.[] | select(startswith("registry.example.com/stock@sha256:"))'
+docker inspect -f '{{.Config.Image}} {{.Image}}' stock-api
+```
+
+Aynı imaj birden çok depoda bulunabilir. Listenin ilk elemanına güvenmeyin. Onaylı tam depo ve digest çifti eşleşmiyorsa geçişi durdurun. Konteynerdeki `.Image` yerel imaj kimliğidir. Bunu manifest digest’iyle karşılaştırmayın. `docker pull` çalışan konteyneri değiştirmez. Yeni sürümde sağlık denetimi ve eski sürüme dönüş imkânını koruyun.
+
 ## Temizlik ve Bakım
 
 Alan açmak için kullan, ama etkisini ölçmeden çalıştırma.
@@ -86,6 +96,19 @@ docker system prune --volumes
 - Kullanılmayan volume silmek, veri kaybı anlamına gelebilir.
 
 ## Doğrulama
+
+Yeniden başlatma döngüsündeki bir işçide hata yolunu `docker inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' pdf-worker` ile karşılaştırın. Kaynak dosyanın varlığını ve okuma yetkisini doğrulayın. Aşağıdaki parçayı mevcut `volumes` listesine uygularken diğer kayıtları koruyun.
+
+```yaml
+- type: bind
+  source: ./config/render.toml
+  target: /etc/pdf/render.toml
+  read_only: true
+  bind:
+    create_host_path: false
+```
+
+Onaylı bakımda `docker compose config -q && docker compose up -d --no-deps --wait worker` çalıştırın. Yeniden oluşturma sayacı sıfırlar. Aynı yeni konteynerde `docker inspect -f '{{.RestartCount}}' pdf-worker` değerini iki kez karşılaştırın. Örnek PDF işinin doğru çıktısını kontrol edin.
 
 Değişiklikten sonra hızlı kontrol:
 

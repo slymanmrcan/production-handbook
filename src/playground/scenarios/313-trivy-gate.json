@@ -1,7 +1,7 @@
 {
   "id": "trivy-release-gate",
   "title": "Trivy raporuyla yayın kararını doğrula",
-  "description": "Sipariş API’sinde CI, düzeltmesi bulunan HIGH ve CRITICAL paket bulgularını engelliyor. jq kurulu inceleme ortamında iki sürümün kayıtlı raporlarını karşılaştır.",
+  "description": "Sipariş API’sinde CI, düzeltmesi bulunan HIGH ve CRITICAL bulguları engelliyor. Yeni Node.js imajı için yayın kaydı image.ref, beklenen hedef node-pkg. Raporda bu hedef yoksa yayını durdur.",
   "category": "Docker",
   "difficulty": "İleri",
   "directory": "/srv/ci/reports",
@@ -10,10 +10,10 @@
     {
       "question": "Trivy’ın old.json ve new.json raporlarındaki ArtifactName değerlerini sırayla, tırnaksız oku.",
       "acceptedCommands": ["jq -r '.ArtifactName' old.json new.json", "jq --raw-output '.ArtifactName' old.json new.json"],
-      "expectedOutput": "orders:4.8.1\norders:4.8.2",
+      "expectedOutput": "orders:4.8.1\nregistry.internal/orders@sha256:3ba95c1bb463d4ddce9c61ffac0a9357250e1a331dd204a9fb3242bc4d158ef7",
       "hint": "jq -r '.ArtifactName' sonrasına iki dosyayı yaz.",
-      "explanation": "Eski ve yeni dosyalar iki farklı imaj sürümüne ait.",
-      "verification": "Raporları doğru yayın adaylarıyla eşleştirdin."
+      "explanation": "Önceki raporda etiket, yeni raporda içerik özeti var. İkinci referansı güvenilir CI kaydıyla eşleştireceksin.",
+      "verification": "İki koşunun tarama referanslarını ayırdın."
     },
     {
       "question": "Önceki CI kaydının son iki satırını old.log dosyasından getir.",
@@ -40,27 +40,41 @@
       "explanation": "Her iki seviye de filtreye dahil. new.json için aynı kapsamın kullanıldığını doğrula."
     },
     {
-      "question": "Yeni koşunun komutunu ve sonucunu new.log sonundan getir.",
-      "acceptedCommands": ["tail -n 2 new.log", "tail -2 new.log", "tail -n2 new.log"],
-      "expectedOutput": "trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --format json -o new.json orders:4.8.2\nscan_exit=0",
-      "hint": "İkinci adımda dosyayı new.log yap.",
-      "explanation": "Aynı politika yeni sürümde başarılı olmuş. Kapsam dışında kalan riskler ayrı izlenmeli.",
-      "verification": "Yeni koşunun aynı filtrelerle başarılı olduğunu doğruladın."
+      "question": "Yeni tarama kaydının son iki satırını göster. Ekip tarafından hazırlanan gate.jq denetimini ve deneme sonuçlarını cases.tsv içinden oku.",
+      "acceptedCommands": ["tail -n 2 new.log && cat gate.jq cases.tsv", "tail -2 new.log && cat gate.jq cases.tsv", "tail -n2 new.log && cat gate.jq cases.tsv"],
+      "expectedOutput": "trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --format json -o new.json registry.internal/orders@sha256:3ba95c1bb463d4ddce9c61ffac0a9357250e1a331dd204a9fb3242bc4d158ef7\nscan_exit=0\nlength == 1 and (.[0] |\n  .ArtifactName == $ref and\n  ($ref | test(\"^registry[.]internal/orders@sha256:[0-9a-f]{64}$\")) and\n  (.Results | type == \"array\" and any(.[]; .Type == \"node-pkg\") and\n    all(.[]; type == \"object\" and (.Type | type == \"string\") and\n      ((has(\"Vulnerabilities\") | not) or .Vulnerabilities == []))))\nempty_targets  blocked\nos_only        blocked\nwrong_digest   blocked\nscanner_error  blocked\ninvalid_list   blocked",
+      "hint": "tail ile yalnız son iki satırı seç. Başarılı olursa cat ile filtre ve deneme dosyalarını bu sırada göster.",
+      "explanation": "CI tarayıcı hatasında doğrudan durur. Kod sıfır olsa bile boş hedef, yalnız işletim sistemi veya yanlış digest kabul edilmez. Filtre tek rapor bekliyor. Liste varsa boş bir dizi olmalı. Hatalı veri biçimi yayını durdurur.",
+      "verification": "Kapsam ve kimlik denetiminin başarısız örneklerini inceledin."
     },
     {
-      "question": "new.json içindeki tüm sonuçların bulgularını tek bir dizide toplayıp sayısını göster.",
-      "acceptedCommands": ["jq '[.Results[].Vulnerabilities[]?] | length' new.json", "jq '[.Results[] | .Vulnerabilities[]?] | length' new.json"],
-      "expectedOutput": "0",
-      "hint": "jq filtresinde [.Results[].Vulnerabilities[]?] dizisini | length ile say.",
-      "explanation": "Yayın adayı bu tarama politikasını geçti. İmajın tamamı için sıfır risk sonucu çıkarılamaz.",
-      "verification": "Yeni rapordaki bulgu sayısını çıkış koduyla karşılaştırdın."
+      "question": "image.ref içeriğini ref değişkenine al. jq -se ile gate.jq filtresine --arg ref üzerinden bu değeri ver ve new.json raporunu sına.",
+      "acceptedCommands": ["ref=$(cat image.ref) && jq -se --arg ref \"$ref\" -f gate.jq new.json", "ref=$(cat image.ref) && jq -es --arg ref \"$ref\" -f gate.jq new.json"],
+      "expectedOutput": "true",
+      "hint": "Komut ikamesiyle ref değişkenini doldur. jq için -s ve -e seçeneklerini birleştir, --arg ile değeri bağla ve -f ile filtreyi yükle.",
+      "explanation": "Tek rapor, tam referans ve Node.js hedefi doğrulandı. Bu politikada engelleyici bulgu kalmadı. Düzeltmesi olmayan açıkları ayrıca izle.",
+      "verification": "Sıfır çıkış kodunu kapsam ve imaj kimliğiyle doğruladın."
+    },
+    {
+      "type": "decision",
+      "question": "Tarama geçti. Yayımdan hemen önce etiket başka bir digest’e taşındı. Onay bu etikete bağlı yeni içerik için geçerli mi?",
+      "choices": [
+        { "text": "Etiket adı korunmuşsa önceki JSON raporuyla yeni imajı yayınlarım", "feedback": "Etiket farklı içeriğe taşınabilir." },
+        { "text": "Onayı yalnız taranan digest için kullanırım" },
+        { "text": "Yeni içeriğin yalnız işletim sistemi sonucunu eski rapora eklerim", "feedback": "Ayrı imajlara ait sonuçlar tek bir geçerli tarama oluşturmaz." }
+      ],
+      "correct": 1,
+      "hint": "Rapor ve dağıtım aynı kayıtlı nesneyi göstermeli.",
+      "explanation": "Manifest ve platform kimliğini dağıtım kaydıyla karşılaştır. Hedef uyuşmazlığında önceki çalışan sürümü koru.",
+      "verification": "Onayı taranmış imaj içeriğiyle sınırlandırdın."
     }
   ],
-  "verification": "jq -r '.ArtifactName' new.json ile CI imaj kaydını eşleştir. Yayına girecek digest’in denetlenen imaja ait olduğunu doğrula.",
+  "verification": "İşin temiz dizininde tarayıcı çıkışı başarılıysa gate.jq denetimini çalıştır. Rapor yoksa, birden fazla kayıt varsa veya hedef uyuşmuyorsa dağıtımı durdur. Yalnız doğrulanan digest’i yayınla.",
   "quiz": {
     "question": "--ignore-unfixed nedeniyle hangi kayıtlar bu rapora girmeyebilir?",
     "choices": ["Düzeltme sürümü bulunmayan bulgular", "Tüm kritik ve yüksek bulgular", "Yalnız düzeltme sürümü çıkmış paketler"],
     "correct": 0,
     "explanation": "Düzeltme bekleyen açıklar ayrı bir risk takibi gerektirir."
-  }
+  },
+  "previousStepCount": 6
 }

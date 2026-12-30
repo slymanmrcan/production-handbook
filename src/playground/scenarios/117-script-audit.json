@@ -1,7 +1,7 @@
 {
   "id": "bash-preflight",
   "title": "Bir Bash betiğini çalıştırmadan denetleme",
-  "description": "Satır sayan count.sh betiği boşluklu bir yol aldığında hata veriyor. Orijinal dosya ve inceleme için gönderilmiş count-fixed.sh aynı dizinde. İkisini çalıştırmadan sorunu doğrula.",
+  "description": "Satır sayan count.sh betiği boşluklu bir yol aldığında hata veriyor. Orijinal dosya ve inceleme için gönderilmiş count-fixed.sh aynı dizinde. İkisini çalıştırmadan sorunu doğrula. Denetim ortamında ShellCheck kurulu.",
   "category": "Otomasyon",
   "difficulty": "Orta",
   "directory": "/srv/review",

@@ -1,0 +1,98 @@
+{
+  "id": "crowdsec-false-ban",
+  "title": "CrowdSec ile hatalı IP engelini geri al",
+  "description": "Staging denetim işinin sabit adresi 198.51.100.17 engellendi. İkinci yönetim oturumu açık. Yalnız CHG-92 ile doğrulanan yanlış kararı geri alabilirsin.",
+  "category": "Güvenlik",
+  "difficulty": "Orta",
+  "host": "edge-02",
+  "directory": "/srv/review",
+  "relatedGuide": ["security/crowdsec"],
+  "steps": [
+    {
+      "question": "Adrese ait kararın ID ve alarm numaralarını sudo cscli ile listele.",
+      "acceptedCommands": ["sudo cscli decisions list --ip 198.51.100.17"],
+      "expectedOutput": "ID   Scope:Value       Reason                   Action  Alert ID\n918  Ip:198.51.100.17  crowdsecurity/ssh-bf     ban     614",
+      "table": true,
+      "hint": "decisions list --ip ile tek adresi seç.",
+      "explanation": "Alarm ile karar farklı numaralar taşıyor.",
+      "verification": "Engel kaydını buldun."
+    },
+    {
+      "question": "CHG-92 satırını doğrulanmış approved.tsv günlüğünde sabit metinle ara.",
+      "acceptedCommands": ["grep -F CHG-92 approved.tsv"],
+      "expectedOutput": "CHG-92  ip=198.51.100.17 alert=614 decision=918 job=inventory stale_key=fixed review=approved",
+      "hint": "grep -F ile approved.tsv dosyasını süz.",
+      "explanation": "Değişiklik onayı bu kaynağın tek bir kararını kapsıyor. Ekip envanter işindeki eski anahtarı yenilemiş. Adresi ve her iki ID’yi ilk kayıtla karşılaştır.",
+      "verification": "Kaynak ve alarmı değişiklik kaydıyla eşleştirdin."
+    },
+    {
+      "type": "answer",
+      "question": "Kaldırılacak kararın ID’sini yaz.",
+      "acceptedCommands": ["918"],
+      "hint": "İlk çıktının ID sütununu kullan.",
+      "explanation": "614 alarm kanıtı olarak kalmalı."
+    },
+    {
+      "type": "fix",
+      "file": "rollback.conf",
+      "question": "CHG-92 için alarm numarası yerine onaylanan karar ID’sini ve tek IP’yi gir. Ekip bu ön kontrol dosyasını yalnızca veri olarak okuyor.",
+      "template": "DECISION_ID={{}}\nSOURCE_IP={{}}",
+      "fields": [
+        { "label": "Karar", "initial": "614", "answers": ["918"], "hint": "Kararın sayısal ID’si." },
+        { "label": "Adres", "initial": "198.51.100.0/24", "answers": ["198.51.100.17"], "hint": "CIDR kullanma." }
+      ],
+      "hint": "Bu dosya ekibin ön kontrol girdisidir.",
+      "explanation": "Dar kapsam ilgisiz kararların yanlışlıkla silinmesini önler.",
+      "verification": "İşlem kapsamını tek kayda indirdin."
+    },
+    {
+      "type": "config",
+      "file": "preflight.jq",
+      "question": "Güncel LAPI kararındaki sayısal id ve metin value alanlarını önceki dosyadan sağlanan $decision ve $ip değişkenleriyle eşleştir. İkisi de tutmalı.",
+      "template": ".id == {{}} and .value == {{}}\nand .scope == \"Ip\" and .type == \"ban\"",
+      "fields": [
+        { "label": "Onaylı karar", "answers": ["$decision"], "hint": "Sayısal karar değişkenini kullan." },
+        { "label": "Kaynak IP", "answers": ["$ip"], "hint": "Metin değişkenini tırnak içine alma." }
+      ],
+      "hint": "Filtre tek bir güncel karar nesnesine uygulanacak. jq değişkenleri $ ile başlar.",
+      "explanation": "Ön kontrol işi tek karar nesnesini jq -e ile sınar. --argjson decision sayısal ID’yi, --arg ip adresi taşır. Kapsam ve tür de uyuşmalı.",
+      "verification": "Silme öncesinde güncel kararı onaylı adresle eşleştirdin."
+    },
+    {
+      "question": "Güncel ön kontrol 918 numaralı Ip kararını doğruladı. sudo cscli decisions delete ile yalnız bu kararı ID üzerinden kaldır.",
+      "acceptedCommands": ["sudo cscli decisions delete --id 918"],
+      "expectedOutput": "INFO 1 decision(s) deleted",
+      "hint": "--id ile karar numarasını gir.",
+      "explanation": "Tek karar kaldırıldı. Alarm kaydı inceleme için korundu. Bouncer eşitlemesinden önce erişimin geri geldiğini varsayma.",
+      "verification": "Hedefli geri alma yaptın."
+    },
+    {
+      "question": "Eşitleme sonrası verify.log dosyasının son iki satırını kontrol et.",
+      "acceptedCommands": ["tail -n 2 verify.log", "tail -2 verify.log"],
+      "expectedOutput": "ip=198.51.100.17 decisions=0 in_set=false inventory=success\ncontrol=192.0.2.41 decisions=1 in_set=true",
+      "hint": "tail ile verify.log dosyasından iki satır al.",
+      "explanation": "Envanter erişimi geri geldi, kontrol adresinde engel korunuyor.",
+      "verification": "Hem erişimi hem kalan korumayı doğruladın."
+    },
+    {
+      "type": "decision",
+      "question": "Aynı adresten tekrar alarm gelirse ilk ne yaparsın?",
+      "choices": [
+        { "text": "Ofis ağını kalıcı istisna yaparım.", "feedback": "Diğer istemcileri göremezsin." },
+        { "text": "Yeni olayı iş kayıtlarıyla yeniden karşılaştırırım." },
+        { "text": "Tüm kararları temizlerim.", "feedback": "İlgisiz engeller de kalkar." }
+      ],
+      "correct": 1,
+      "hint": "Onay yalnız önceki karar için geçerli.",
+      "explanation": "Yeni bir olayın nedeni bağımsız olabilir.",
+      "verification": "Süresiz istisna açmadan olayı kapattın."
+    }
+  ],
+  "verification": "sudo cscli decisions list --ip 198.51.100.17 ile güncel kararları denetle. Bouncer eşitlemesi sonrasında adresin kümeden çıktığını ve işin düzeldiğini doğrula.",
+  "quiz": {
+    "question": "Aynı iş için yeni bir ban oluşursa ilk neyi araştırırsın?",
+    "choices": ["İstemcinin tekrar eden hatalarını", "Eski kararın kalan süresini", "Önceki bouncer kurulum tarihini"],
+    "correct": 0,
+    "explanation": "İstemci hatası sürüyorsa yeni alarm ve karar oluşabilir."
+  }
+}

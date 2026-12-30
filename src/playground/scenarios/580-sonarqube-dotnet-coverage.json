@@ -1,0 +1,77 @@
+{
+  "id": "sonarqube-dotnet-coverage",
+  "title": "SonarQube ile .NET kapsam raporunu içe aktar",
+  "description": "shop-api için kurulu SonarQube Server’da C# kapsamı boş. Temiz ve yalnız bu işe ayrılmış runner, iç HTTPS adresini ve proje token’ını korumalı SonarQube.Analysis.xml dosyasından sağlıyor.",
+  "category": "CI/CD",
+  "difficulty": "İleri",
+  "host": "ci-03",
+  "directory": "/srv/ci/shop/api",
+  "relatedGuide": ["how-to/sonarqube"],
+  "steps": [
+    {
+      "question": "Son CI çalışmasının özetini analysis.log dosyasından oku.",
+      "acceptedCommands": ["cat analysis.log"],
+      "expectedOutput": "tests=128 passed\nproducer=dotnet-coverage format=xml file=coverage.xml\nimporter=opencover pattern=opencover.xml matched_files=0",
+      "hint": "cat ile analysis.log dosyasını göster.",
+      "explanation": "Üretilen dosyayla aranan ad farklı. Sadece yolu değiştirmek yetmez. Okuyucu da üretilen XML biçimini desteklemeli.",
+      "verification": "Üretici ve okuyucuyu karşılaştırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Raporu hangi araç üretmiş?",
+      "acceptedCommands": ["dotnet-coverage"],
+      "hint": "producer değerini yaz.",
+      "explanation": "Bu aracın XML çıktısı Visual Studio coverage okuyucusuyla işlenir."
+    },
+    {
+      "type": "fix",
+      "file": "ci/analysis.sh",
+      "question": "begin satırında C# için doğru rapor anahtarını ve dosyayı seç.",
+      "template": "#!/usr/bin/env bash\nset -Eeuo pipefail\ndotnet sonarscanner begin /k:shop-api \\\n  /d:sonar.cs.{{}}.reportsPaths={{}} \\\n  /d:sonar.qualitygate.wait=true",
+      "fields": [
+        { "label": "Okuyucu", "initial": "opencover", "answers": ["vscoveragexml"], "hint": "Visual Studio XML için vscoveragexml yaz." },
+        { "label": "Rapor", "initial": "opencover.xml", "answers": ["coverage.xml"], "hint": "Üretici kaydındaki adı gir." }
+      ],
+      "hint": "XML uzantısı tek başına şemayı belirlemez.",
+      "explanation": "begin derleme kancalarını hazırlar ve raporun beklendiği yolu belirler.",
+      "verification": "Rapor okuyucusunu düzelttin."
+    },
+    {
+      "type": "config",
+      "file": "ci/analysis.sh",
+      "question": "Aynı betikte begin sonrasını tamamla. Tam derleme yap, test kapsamını XML olarak kaydet ve analizi kapat.",
+      "template": "dotnet build --{{}}\ndotnet-coverage collect \"dotnet test --no-build\" -f {{}} -o coverage.xml\ntest -s coverage.xml\ndotnet sonarscanner {{}}",
+      "fields": [
+        { "label": "Derleme bayrağı", "answers": ["no-incremental"], "hint": "Artımlı derlemeyi no-incremental ile kapat." },
+        { "label": "Biçim", "answers": ["xml"], "hint": "Küçük harfli XML biçimi." },
+        { "label": "Son adım", "answers": ["end"], "hint": "begin adımını end ile kapat." }
+      ],
+      "hint": "CI kabuğu ilk hatada duruyor. Aynı çalışma alanını koru.",
+      "explanation": "Aynı çalışma alanında begin sonrasında derleme ve testler yapılır. test -s eksik veya boş raporda betiği durdurur. end mevcut raporu içe aktarır.",
+      "verification": "Derleme, test ve içe aktarma sırasını kurdun."
+    },
+    {
+      "question": "ci/analysis.sh betiğini Bash ile çalıştır. -Eeuo seçenekleriyle birlikte pipefail kullan.",
+      "acceptedCommands": ["bash -Eeuo pipefail ci/analysis.sh"],
+      "expectedOutput": "Pre-processing succeeded.\nBuild succeeded.\nPassed! Failed: 0, Passed: 128, Total: 128\nINFO: Parsing the Visual Studio coverage XML report coverage.xml\nINFO: QUALITY GATE STATUS: PASSED",
+      "hint": "bash -Eeuo pipefail ardından betik yolunu ver.",
+      "explanation": "Tarayıcı XML dosyasını bulmuş ve sunucu kalite sonucunu döndürmüş.",
+      "verification": "Analizi CI içinde çalıştırdın."
+    },
+    {
+      "question": "CI’ın sunucu sonuçlarıyla eşleştirdiği result.json özetinden project, revision, matched_files ve coverage değerlerini jq -r ile oku.",
+      "acceptedCommands": ["jq -r '.project, .revision, .matched_files, .coverage' result.json"],
+      "expectedOutput": "shop-api\nb5c314a\n32\n84.6",
+      "hint": "jq -r ile .project, .revision, .matched_files, .coverage alanlarını aynı sırayla virgülle ayır.",
+      "explanation": "shop-api için b5c314a analizinde 32 kaynak dosyası eşleşti. %84,6 proje kapsamıdır. Yeni kod koşullarını ayrıca incele.",
+      "verification": "Kapsamın kaynaklara bağlandığını gösterdin."
+    }
+  ],
+  "verification": "test -s coverage.xml && jq -e '.project == \"shop-api\" and .matched_files > 0' result.json ile CI özetini denetle. Gerçek CI’da tam revizyonu ve sunucudaki analiz kimliğini eşleştir.",
+  "quiz": {
+    "question": "Test raporu end sonrasında üretilirse ne olur?",
+    "choices": ["Önceki yükleme yenilenir", "Rapor bu analize girmez", "Derleme adımı tekrarlanır"],
+    "correct": 1,
+    "explanation": "İçe aktarılacak dosya end çalışırken hazır olmalı."
+  }
+}

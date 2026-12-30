@@ -10,11 +10,11 @@
     {
       "type": "config",
       "file": "compose.yaml",
-      "question": "PostgreSQL’i yalnızca backend ağına bağla ve bu ağı dış bağlantılara kapat. İki boşluğu doldur.",
-      "template": "services:\n  postgres:\n    networks:\n      - {{}}\nnetworks:\n  frontend: {}\n  backend:\n    internal: {{}}",
+      "question": "Özel backend ağını dış bağlantılara kapat ve PostgreSQL’i yalnız backend ağına bağla. Mevcut servislerin sadece ağ alanları gösteriliyor.",
+      "template": "networks:\n  frontend: {}\n  backend:\n    internal: {{}}\nservices:\n  postgres:\n    networks:\n      - {{}}",
       "fields": [
-        { "label": "PostgreSQL ağı", "answers": ["backend", "'backend'", "\"backend\""], "hint": "Veritabanı, proxy’nin kullandığı frontend ağından ayrı olmalı." },
-        { "label": "Ağ izolasyonu", "answers": ["true", "True", "TRUE"], "hint": "internal özelliğini tırnaksız bir YAML mantıksal değeriyle etkinleştir." }
+        { "label": "Ağ izolasyonu", "answers": ["true", "True", "TRUE"], "hint": "internal özelliğini tırnaksız bir YAML mantıksal değeriyle etkinleştir." },
+        { "label": "PostgreSQL ağı", "answers": ["backend", "'backend'", "\"backend\""], "hint": "Veritabanı, proxy’nin kullandığı frontend ağından ayrı olmalı." }
       ],
       "hint": "Servisin networks listesi hangi ağa katılacağını belirler. Ağın internal ayarı dış bağlantıları sınırlar.",
       "explanation": "PostgreSQL sadece backend ağına katılır. internal ayarı dış bağlantıları sınırlar. Aynı ağdaki diğer servisler hâlâ veritabanına erişebilir.",
@@ -36,8 +36,8 @@
     {
       "type": "fix",
       "file": "compose.yaml",
-      "question": "Proxy yanlışlıkla veritabanıyla aynı ağa bağlanmış. API’nin iki bağlantısını koruyup proxy’nin ağ adını düzelt.",
-      "template": "services:\n  proxy:\n    networks: [{{}}]\n  api:\n    networks: [frontend, backend]",
+      "question": "Aynı services bloğunda devam et. API iki ağda kalsın. Proxy’nin ağını yalnız frontend olacak şekilde düzelt.",
+      "template": "  proxy:\n    networks: [{{}}]\n  api:\n    networks: [frontend, backend]",
       "fields": [
         { "label": "Proxy ağı", "initial": "backend", "answers": ["frontend", "'frontend'", "\"frontend\""], "hint": "Proxy, API’nin istemci trafiği aldığı ağda olmalı. Backend ağı veri katmanına ayrıldı." }
       ],
@@ -54,19 +54,19 @@
       "verification": "Compose dosyasının doğrulamadan geçtiğini gördün."
     },
     {
-      "question": "Ekip değişikliği test ortamına uyguladı. shop_backend ağına bağlı konteynerlerin adlarını docker network inspect ile satır satır listele ve sırala.",
-      "acceptedCommands": ["docker network inspect -f '{{range .Containers}}{{println .Name}}{{end}}' shop_backend | sort", "docker network inspect --format '{{range .Containers}}{{println .Name}}{{end}}' shop_backend | sort"],
-      "expectedOutput": "\nshop-api-1\nshop-postgres-1",
-      "hint": "Go şablonunda {{range .Containers}}{{println .Name}}{{end}} ile adları yazdır. Sonucu sort ile sırala.",
-      "explanation": "Backend üyeleri API ve PostgreSQL. Proxy listede yok. Şablonun ve Docker’ın eklediği satır sonları sıralamada başta boş bir satır bırakır.",
-      "verification": "Backend ağının çalışan üyelerini kontrol ettin."
+      "question": "Staging üzerinde shop_frontend ve shop_backend için ağ adı, Internal ve üye adlarını yazdır. Ardından PostgreSQL’in host port eşlemelerini JSON olarak göster. Ağ ve port şablonları NET_FMT ile PORT_FMT içinde de hazır.",
+      "acceptedCommands": ["docker network inspect -f '{{.Name}} internal={{.Internal}}{{range .Containers}} {{.Name}}{{end}}' shop_frontend shop_backend && docker inspect -f '{{json .HostConfig.PortBindings}}' shop-postgres-1", "docker network inspect --format '{{.Name}} internal={{.Internal}}{{range .Containers}} {{.Name}}{{end}}' shop_frontend shop_backend && docker inspect --format '{{json .HostConfig.PortBindings}}' shop-postgres-1", "docker network inspect -f \"$NET_FMT\" shop_frontend shop_backend && docker inspect -f \"$PORT_FMT\" shop-postgres-1"],
+      "expectedOutput": "shop_frontend internal=false shop-proxy-1 shop-api-1\nshop_backend internal=true shop-api-1 shop-postgres-1\n{}",
+      "hint": "İki ağı sırayla network inspect komutuna ver. İkinci inspect yalnız DB için olmalı. -f ile hazır şablonları çift tırnakta kullan.",
+      "explanation": "Üye adlarının sırası değişebilir. Proxy yalnız frontend, PostgreSQL yalnız iç ağ üyesi. Boş nesne host port eşlemesi olmadığını gösterir.",
+      "verification": "İki ağın etkin ayarlarını, servis üyeliklerini ve DB portlarını doğruladın."
     },
     {
       "type": "answer",
       "question": "Çıktıdaki hangi konteyner proxy’den gelen isteği veritabanına erişerek işleyebilir? Tam adını yaz.",
       "acceptedCommands": ["shop-api-1"],
       "hint": "İki ağa birden bağladığın servisin çalışan konteynerini bul.",
-      "explanation": "shop-api-1 her iki ağda yer alır. Veritabanının host üzerinde ayrıca yayımlanmadığını da doğrulamalısın."
+      "explanation": "Her iki ağda yer alan tek konteyner shop-api-1. Bağlantı yetkisini doğrulamak için API üzerinden DB sorgusu ve proxy üzerinden HTTPS sağlık kontrolü de gerekir."
     }
   ],
   "verification": "docker inspect -f '{{json .HostConfig.PortBindings}}' shop-postgres-1 ile yayımlanmış port olmadığını ve docker network inspect -f '{{.Internal}}' shop_backend ile true döndüğünü doğrula. curl -fsS https://shop.example.com/ready ile uygulamanın hazır olduğunu kontrol et.",

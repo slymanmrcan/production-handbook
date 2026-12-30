@@ -52,6 +52,34 @@
       "acceptedCommands": ["#", "kare", "diyez"],
       "hint": "Dosya yolundan önceki ilk karakteri yaz.",
       "explanation": "Satır # ile başladığı için etkin bir tanım yok. Başka bir etkinleştirme mekanizması yoksa yeniden başlatma sonrasında bu swap alanı gelmez."
+    },
+    {
+      "type": "fix",
+      "file": "/etc/fstab",
+      "question": "Yedek alındı ve başka etkin kayıt yok. Mevcut yorumlu satırın tamamını tek etkin kayıtla değiştir.",
+      "template": "{{}} none swap sw 0 0",
+      "fields": [
+        { "label": "Kaynak", "initial": "# /swapfile", "answers": ["/swapfile"], "hint": "swapon çıktısındaki dosyayı etkinleştir." }
+      ],
+      "hint": "Aynı kaynağı ikinci kez ekleme.",
+      "explanation": "Mevcut aktif swap alanını kapatmadan sonraki açılış için tanımladın.",
+      "verification": "Kalıcı swap kaydını düzelttin."
+    },
+    {
+      "question": "findmnt ile fstab denetimini sessizce çalıştır. Geçerse systemd tanımlarını yeniden okut ve etkin swap kaydını fstab içinden süz.",
+      "acceptedCommands": ["sudo findmnt --verify --quiet && sudo systemctl daemon-reload && grep '^/swapfile ' /etc/fstab"],
+      "expectedOutput": "/swapfile none swap sw 0 0",
+      "hint": "--verify ve --quiet kullan. Satırın ilk karakteri / olmalı.",
+      "explanation": "Bir satır bulundu. Şu an çalışan swap daha önce etkinleştirilmişti. Sonraki açılışı ayrıca doğrula.",
+      "verification": "Yapılandırmayı doğrulayıp tek etkin kaydı kontrol ettin."
+    },
+    {
+      "question": "Planlı yeniden başlatma tamamlandı. Etkin swap kaynaklarını ad, tür ve boyut alanlarıyla listele.",
+      "acceptedCommands": ["swapon --show=NAME,TYPE,SIZE"],
+      "expectedOutput": "NAME      TYPE SIZE\n/swapfile file   2G",
+      "hint": "--show seçeneğine üç alanı virgülle ver.",
+      "explanation": "Aynı 2 GiB dosya yeni açılışta etkinleşti. Eksikse açılış günlüğünü incele ve son geçerli fstab kaydına dön.",
+      "verification": "Kalıcı etkinleşmeyi yeni açılışta doğruladın."
     }
   ],
   "verification": "Onaylı düzenlemeden sonra sudo findmnt --verify ile yapılandırmayı denetle. Planlı açılışın ardından swapon --show ile /swapfile kaydını ve free -h ile kapasiteyi doğrula.",
@@ -60,5 +88,6 @@
     "choices": ["vmstat 1 5 çıktısındaki ardışık si ve so değerleri", "/proc/swaps içindeki toplam swap dosyası boyutu", "/etc/fstab dosyasındaki swap satırının öncelik değeri"],
     "correct": 0,
     "explanation": "İlk rapordan sonraki si ve so sütunları örnekleme aralığındaki swap giriş ve çıkış hızlarını gösterir."
-  }
+  },
+  "previousStepCount": 5
 }

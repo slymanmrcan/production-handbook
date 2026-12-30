@@ -1,0 +1,84 @@
+{
+  "id": "wazuh-json-delivery",
+  "title": "Wazuh ile kayıp JSON günlüğünü izle",
+  "description": "Ajan bağlı ama yeni sipariş denetim olayları merkezi aramada yok. Uygulama rotasyon sonrasında her satıra bir JSON nesnesi yazıyor. Merkezde test olayları için bir kural hazır.",
+  "category": "Güvenlik",
+  "difficulty": "Orta",
+  "host": "orders-02",
+  "directory": "/srv/review",
+  "relatedGuide": ["security/wazuh"],
+  "steps": [
+    {
+      "question": "sudo grep -E ile /var/ossec/var/run/wazuh-agentd.state dosyasından yalnız status ve msg_count satırlarını oku.",
+      "acceptedCommands": ["sudo grep -E '^(status|msg_count)=' /var/ossec/var/run/wazuh-agentd.state"],
+      "expectedOutput": "status='connected'\nmsg_count='9821'",
+      "hint": "sudo grep -E ile ^(status|msg_count)= desenini /var/ossec/var/run/wazuh-agentd.state üzerinde kullan.",
+      "explanation": "Sayaç tüm ajan olaylarını kapsar. Tek kaynağın teslimini kanıtlamaz.",
+      "verification": "Bağlantı ile veri akışını ayırdın."
+    },
+    {
+      "question": "Ekip beş saniyelik aralıkta tek test satırı yazacak. sudo stat ile /var/log/orders/audit.json ve audit.json.1 için tam yol ve boyutu ölç. sleep 5 sonrası aynı sırayla tekrarla.",
+      "acceptedCommands": ["sudo stat -c '%n %s' /var/log/orders/audit.json /var/log/orders/audit.json.1 && sleep 5 && sudo stat -c '%n %s' /var/log/orders/audit.json /var/log/orders/audit.json.1", "sudo stat -c '%n %s' /var/log/orders/audit.json{,.1} && sleep 5 && sudo stat -c '%n %s' /var/log/orders/audit.json{,.1}"],
+      "expectedOutput": "/var/log/orders/audit.json 4820\n/var/log/orders/audit.json.1 91200\n/var/log/orders/audit.json 4994\n/var/log/orders/audit.json.1 91200",
+      "hint": "sudo stat -c '%n %s' ile iki tam yolu ver. && sleep 5 && sonrasında aynı komutu tekrar yaz.",
+      "explanation": "Arada rotasyon yapılmadı. Dosyaların mutlak boyutları yerine iki ölçüm arasındaki farkı karşılaştır.",
+      "verification": "Kontrollü olay sırasında dosya boyutlarının değişimini ölçtün."
+    },
+    {
+      "type": "answer",
+      "question": "Yeni satırların geldiği dosyanın tam yolunu gir.",
+      "acceptedCommands": ["/var/log/orders/audit.json"],
+      "hint": "İlk ve üçüncü satırı, ardından ikinci ve dördüncü satırı karşılaştır.",
+      "explanation": "audit.json 174 bayt büyümüş. Büyük arşivin boyutu sabit kaldı. Artık aktif kaynağı seçebilirsin."
+    },
+    {
+      "type": "fix",
+      "file": "/var/ossec/etc/ossec.conf",
+      "question": "Mevcut localfile kaydında arşiv yerine aktif dosyayı seç. Satır başına bir JSON nesnesi için biçimi düzelt.",
+      "template": "<localfile>\n  <location>/var/log/orders/{{}}</location>\n  <log_format>{{}}</log_format>\n</localfile>",
+      "fields": [
+        { "label": "Dosya", "initial": "audit.json.1", "answers": ["audit.json"], "hint": "Yalnız dosya adını yaz." },
+        { "label": "Günlük biçimi", "initial": "syslog", "answers": ["json"], "hint": "Küçük harf kullan." }
+      ],
+      "hint": "Bu kaynağı ikinci kez tanımlama.",
+      "explanation": "Kaynak güncel dosyaya ve biçime göre düzeltildi.",
+      "verification": "Günlük kaynağını düzelttin."
+    },
+    {
+      "type": "config",
+      "file": "/var/ossec/etc/ossec.conf",
+      "question": "Kaydın içine, uygulamanın kullanmadığı lab_source anahtarıyla orders etiketini ekle.",
+      "template": "<localfile>\n  <location>/var/log/orders/audit.json</location>\n  <log_format>json</log_format>\n  <label key=\"{{}}\">{{}}</label>\n</localfile>",
+      "fields": [
+        { "label": "Etiket anahtarı", "answers": ["lab_source"], "hint": "Ayırıcı alt çizgi." },
+        { "label": "Kaynak", "answers": ["orders"], "hint": "Servis adını gir." }
+      ],
+      "hint": "Aynı localfile içinde JSON etiketini tanımla.",
+      "explanation": "Yeni etiket aynı ajandaki uygulamaları ayırt eder. Çakışan etiket mevcut JSON alanının üzerine yazabileceği için benzersiz anahtar seçtin.",
+      "verification": "JSON kaynağını etiketledin."
+    },
+    {
+      "question": "Değişikliği uygulamadan önce wazuh-logcollector yapılandırmasını sına. Yalnız başarıda OK yazdır.",
+      "acceptedCommands": ["sudo /var/ossec/bin/wazuh-logcollector -t && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "sudo ile /var/ossec/bin altındaki araca -t ver. && echo OK ekle.",
+      "explanation": "Kontrol geçti. Ekip ajanı bakım penceresinde yeniden başlattı.",
+      "verification": "İlgili ajan bileşeninin ayarlarını sınadın."
+    },
+    {
+      "question": "Ekip 11:20:12 UTC’de yeni bir probe-847 olayı üretti. Merkezden alınan central.tsv içinde tam olay kimliğini grep -Fw ile ara.",
+      "acceptedCommands": ["grep -Fw probe-847 central.tsv", "grep -Fw event_id=probe-847 central.tsv"],
+      "expectedOutput": "11:20:14Z  orders-02  lab_source=orders  event_id=probe-847",
+      "hint": "grep -F ile central.tsv içinde kimliği ara.",
+      "explanation": "Yeni kimlik iki saniye sonra orders-02 ve doğru kaynakla görüldü. Bu sonuç rotasyondan sonraki eski eksik kayıtların da aktarıldığı anlamına gelmez.",
+      "verification": "Tekil olayın merkezde görünmesini doğruladın."
+    }
+  ],
+  "verification": "sudo /var/ossec/bin/wazuh-logcollector -t ile kaynağı sına. Yeni bir test kimliğini merkezde ara. Olay eksikse okuma izinlerini, kuralı ve zaman aralığını denetle.",
+  "quiz": {
+    "question": "Ajan bağlı, msg_count artıyor. Ne henüz kanıtlanmadı?",
+    "choices": ["Ajanın durum ürettiği", "Olay sayacının değiştiği", "İlgili sipariş olayının teslimi"],
+    "correct": 2,
+    "explanation": "Toplam sayaç kaynak bazında teslim bilgisi vermez."
+  }
+}

@@ -2,7 +2,7 @@
   "id": "openscap-evidence",
   "os": "Ubuntu 22.04 LTS",
   "title": "OpenSCAP raporunda başarısız kontrolleri sayma",
-  "description": "Ubuntu 22.04 deneme sunucusunun CIS Level 1 Server denetimi tamamlandı. Özel dizinde tek değerlendirme içeren results.xml ve report.html var. Otomatik düzeltme yapmadan kanıt paketini kontrol et.",
+  "description": "Ubuntu 22.04 deneme sunucusunun CIS Level 1 Server denetimi tamamlandı. Özel dizinde tek değerlendirme içeren results.xml ve report.html var. Otomatik düzeltme yapmadan kanıt paketini kontrol et. xmllint için libxml2-utils kurulu.",
   "category": "Güvenlik denetimi",
   "difficulty": "İleri",
   "directory": "/srv/audit/cis",

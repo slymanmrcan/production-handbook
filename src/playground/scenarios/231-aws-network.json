@@ -1,7 +1,7 @@
 {
   "id": "aws-edge-ingress",
   "title": "EC2 üzerindeki HTTPS iznini güvenlik grubuna kadar izleme",
-  "description": "Yeni IPv4 edge sunucusunda 443 bağlantıları zaman aşımına uğruyor. Doğru hesap ve bölge seçili. Tek ağ kartlı makine için INSTANCE_ID ve beklenen güvenlik grubu için SG_ID değişkenleri tanımlı. Komutlarda bu değişkenleri kullan.",
+  "description": "Yeni IPv4 edge sunucusunda 443 bağlantıları zaman aşımına uğruyor. Doğru hesap ve bölge seçili. Tek ağ kartlı makine için INSTANCE_ID ve beklenen güvenlik grubu için SG_ID değişkenleri tanımlı. Komutlarda bu değişkenleri kullan. GROUP_QUERY değişkeninde doğrulanmış JMESPath grup filtresi hazır.",
   "category": "Bulut",
   "difficulty": "Orta",
   "relatedGuide": ["cloud/aws/networking", "cloud/aws/ec2", "cloud/aws/concepts", "how-to/port-checks"],
@@ -16,9 +16,9 @@
     },
     {
       "question": "aws ec2 describe-instances ile INSTANCE_ID için bağlı grup kimliklerini --query ve text çıktı ile getir.",
-      "acceptedCommands": ["aws ec2 describe-instances --instance-ids \"$INSTANCE_ID\" --query 'Reservations[].Instances[].SecurityGroups[].GroupId' --output text", "aws ec2 describe-instances --instance-ids \"$INSTANCE_ID\" --output text --query 'Reservations[].Instances[].SecurityGroups[].GroupId'"],
+      "acceptedCommands": ["aws ec2 describe-instances --instance-ids \"$INSTANCE_ID\" --query 'Reservations[].Instances[].SecurityGroups[].GroupId' --output text", "aws ec2 describe-instances --instance-ids \"$INSTANCE_ID\" --output text --query 'Reservations[].Instances[].SecurityGroups[].GroupId'", "aws ec2 describe-instances --instance-ids \"$INSTANCE_ID\" --query \"$GROUP_QUERY\" --output text"],
       "expectedOutput": "sg-0123456789abcdef0",
-      "hint": "--instance-ids \"$INSTANCE_ID\" ardından --query 'Reservations[].Instances[].SecurityGroups[].GroupId' --output text kullan.",
+      "hint": "--query için \"$GROUP_QUERY\" kullanabilirsin. --instance-ids değeri \"$INSTANCE_ID\" olmalı.",
       "explanation": "Tek bağlı grup beklenen grupla aynı. Kurallarını diğer gruplardan ayrı inceleyebilirsin.",
       "verification": "Gerçek EC2 ağ politikasının hangi gruba bağlı olduğunu doğruladın."
     },
@@ -44,6 +44,40 @@
       "hint": "sudo ss -Hlntp ardından 'sport = :443' filtresini ekle.",
       "explanation": "Yerelde Nginx dinliyor. Trafik bulut katmanında izin alamıyor. Rota, ağ ACL ve UFW kontrollerini de tamamla.",
       "verification": "Bulut izni ile host üzerindeki dinleyiciyi ayrı doğruladın."
+    },
+    {
+      "type": "decision",
+      "question": "Güvenlik grubunda 443 yok. Aynı grubun başka ağ kartlarına bağlı olup olmadığı henüz bilinmiyor. Değişikliği nasıl sınırlandırırsın?",
+      "choices": [
+        { "text": "Bağlı kartları inceleyip izni edge ile sınırlarım" },
+        { "text": "Grup adında edge geçtiği için tüm bağlı makinelere 443 izni veririm", "feedback": "Ad üyeliği kanıtlamaz. İlgisiz kaynaklar dış erişime açılabilir." },
+        { "text": "Nginx zaten dinlediği için yalnız host firewall kurallarını kaldırırım", "feedback": "Sağlayıcı kısıtı devam eder ve host koruması zayıflar." }
+      ],
+      "correct": 0,
+      "hint": "Bir güvenlik grubunun birden çok arayüzü etkileyebileceğini düşün.",
+      "explanation": "Paylaşımlıysa edge için ayrı kural kapsamı planla. Onaydan sonra dış HTTPS ve iç servislerin kapalı kaldığını doğrula.",
+      "verification": "Grup değişikliğinin etki alanını belirledin."
+    },
+    {
+      "type": "config",
+      "file": "AWS CLI · JMESPath",
+      "question": "Onay incelemesi için describe-network-interfaces yanıtında arayüz kimliği ile bağlı makine kimliğini seç.",
+      "template": "NetworkInterfaces[].[{{}},Attachment.{{}}]",
+      "fields": [
+        { "label": "Arayüz", "answers": ["NetworkInterfaceId"], "hint": "Ağ kartının benzersiz kimliği." },
+        { "label": "Makine", "answers": ["InstanceId"], "hint": "Attachment altındaki EC2 kimliği." }
+      ],
+      "hint": "İsim etiketleri yerine EC2 kimliklerini kullan.",
+      "explanation": "Bağlı olmayan veya hizmete ait arayüzde InstanceId boş olabilir. Sahibi bilinmeyen arayüzü atlama.",
+      "verification": "Grup değişikliğinin etkileyeceği arayüzleri seçtin."
+    },
+    {
+      "question": "Tamamladığın sorgu ENI_QUERY içinde hazır. SG_ID grubunu kullanan arayüzleri group-id filtresiyle text olarak listele.",
+      "acceptedCommands": ["aws ec2 describe-network-interfaces --filters \"Name=group-id,Values=$SG_ID\" --query \"$ENI_QUERY\" --output text"],
+      "expectedOutput": "eni-0123456789abcdef0\ti-0123456789abcdef0\neni-0123456789abcdef1\ti-0123456789abcdef1",
+      "hint": "describe-network-interfaces için --filters belirleyip çift tırnakla grup değişkenini geçir.",
+      "explanation": "İki ayrı makine var. Onay yalnız ilk makineyi kapsıyorsa ortak grubu değiştirme.",
+      "verification": "İkinci makineye de uygulanacak bir kuralı fark ettin."
     }
   ],
   "verification": "Onaylı değişiklik sonrası aws ec2 describe-security-groups --group-ids \"$SG_ID\" ile 443 kuralını incele. sudo ufw status verbose ve yetkili test istemcisinden curl -I https://edge.example.com ile erişimi doğrula.",
@@ -52,5 +86,6 @@
     "choices": ["UFW yalnızca yerel loopback trafiğini denetleyebilir", "AWS güvenlik grubu yalnızca DNS sorgularını denetler", "Bulut katmanı trafiği hosta ulaşmadan engelleyebilir"],
     "correct": 2,
     "explanation": "Trafik yolundaki her filtre gerekli bağlantıya izin vermeli."
-  }
+  },
+  "previousStepCount": 5
 }

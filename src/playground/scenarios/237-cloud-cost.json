@@ -45,6 +45,19 @@
       "acceptedCommands": ["old-build"],
       "hint": "Sahibi - görünen ve takvimde geçmeyen kaynağı bul.",
       "explanation": "old-build inceleme adayı. Sahip, yedek, bağımlılıklar ve saklama yükümlülüğü doğrulanmadan silme kararı verme."
+    },
+    {
+      "type": "decision",
+      "question": "old-build için sorumlu bulunamadı. Eşik %80, harcama %85. Hangi kayıt silme kararına yeterli olur?",
+      "choices": [
+        { "text": "Kaynak kimliği, sahip onayı, saklama şartı ve kurtarma kanıtı" },
+        { "text": "Kaynak adında old geçmesi ve güncel listede bağlı görünmemesi", "feedback": "Bağlı olmayan disk kurtarma veya denetim için tutuluyor olabilir." },
+        { "text": "Bütçe alarmının sürmesi ve en büyük diskin bu kaynak olması", "feedback": "Bütçe uyarısı kaynak silme yetkisi sağlamaz." }
+      ],
+      "correct": 0,
+      "hint": "Sahiplik kaydı eksik olduğunda yetkili incelemeyi düşün.",
+      "explanation": "Kaynağı inceleme listesine al. Sahip bulunamazsa sorumlu ekibe ilet. DR ve ağ istisnalarını koru.",
+      "verification": "Maliyet alarmını silme yetkisinden ayırdın."
     }
   ],
   "verification": "grep -F old-build disks.tsv ile güncel kaydı takip et. Sağlayıcı konsolunda kaynak kimliğini, gerçek ücret kalemini, kota kullanımını ve bütçe alarmının doğru ekibe ulaştığını doğrula.",
@@ -53,5 +66,6 @@
     "choices": ["Veri sahibinden kalıcı silme onayı alınmış demektir", "Diskin güncel ve doğrulanmış bir yedeği mevcuttur", "Envanter alındığında bir VM’ye bağlı görünmüyor"],
     "correct": 2,
     "explanation": "Bağlantı durumu, iş değeri veya saklama zorunluluğu hakkında tek başına karar verdirmez."
-  }
+  },
+  "previousStepCount": 5
 }

@@ -45,6 +45,19 @@
       "hint": "awk ile birinci sütunda 4412 değerini eşleştir.",
       "explanation": "Olay kayıtları sudo işlemini 4390 numaralı ikinci SSH oturumuna bağlıyor. İzolasyonu koru ve kanıtları olay sorumlusuna ilet.",
       "verification": "Ayrı denetim kaydıyla ayrıcalıklı işlemin oturumunu belirledin."
+    },
+    {
+      "type": "decision",
+      "question": "Yetkisiz kaynakla ilişkili root oturumu için değişiklik kaydı bulunamadı. Makine izole. Hangi adım kanıtı korur?",
+      "choices": [
+        { "text": "Kullanıcı anahtarını kaldırıp makineyi hemen tekrar havuza almak", "feedback": "Tek bir anahtarın kaldırılması sistemin güvenilirliğini kanıtlamaz." },
+        { "text": "Yerel kayıtları yeniden düzenleyip incelemeyi tek kopyayla sürdürmek", "feedback": "Orijinal kayıtların bütünlüğü ve teslim zinciri kaybolabilir." },
+        { "text": "İzolasyonu sürdürüp doğrulanmış arşivle olay müdahalesini başlatmak" }
+      ],
+      "correct": 2,
+      "hint": "Oturum ilişkisini kanıtlayan ham kaydı değiştirme.",
+      "explanation": "Sorumlu ekip zaman çizelgesini ve kayıtların bütünlüğünü korur. Erişimleri güvenilir ortamdan yeniler ve doğrulanmış imajdan kurtarmayı planlar.",
+      "verification": "Olayın kapsamını büyütmeden kanıtı korudun."
     }
   ],
   "verification": "grep -F 'sshd[4390]' ssh.log ile ilişkiyi yeniden kontrol et. Kayıtları doğrulanmış arşivde koru. Yetkisiz root erişimi doğrulanırsa güvenilir imajdan kurtarma ve etkilenmiş kimlikleri güvenilir ortamdan iptal etme planını uygula.",
@@ -53,5 +66,6 @@
     "choices": ["Uçucu kanıt kaybolabilir", "Reboot tüm erişim anahtarlarını siler", "Disk snapshot’ı tüm RAM'i saklar"],
     "correct": 0,
     "explanation": "Bellek ve etkin oturum bilgileri yeniden başlatmada kaybolabilir. İzolasyon ve kanıt koruma birlikte planlanır."
-  }
+  },
+  "previousStepCount": 5
 }

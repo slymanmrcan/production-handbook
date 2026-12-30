@@ -45,6 +45,19 @@
       "acceptedCommands": ["queue", "kuyruk", "iş kuyruğu", "mesaj kuyruğu"],
       "hint": "İlk satırdaki dependency alanına bak.",
       "explanation": "Kuyruğa erişim çözüldükten sonra hazırlık denetimini ve örnek bir işin gerçekten işlendiğini doğrula."
+    },
+    {
+      "type": "decision",
+      "question": "İşçi canlılık testini geçiyor ancak kuyruğa ulaşamıyor. Yük dengeleyici için ne önerirsin?",
+      "choices": [
+        { "text": "Düğümü dışarıda tutup kuyruk teslimini sınamak" },
+        { "text": "Canlılık 200 döndüğü için düğümü hemen trafiğe geri almak", "feedback": "Canlı süreç yeni işi kabul edemeyebilir." },
+        { "text": "Hazır olma yolunu canlılık yoluna bağlayıp dağıtımı kapatmak", "feedback": "Kuyruk arızası yönlendirme katmanından gizlenir." }
+      ],
+      "correct": 0,
+      "hint": "Sürecin çalışması ve işi tamamlayabilmesi ayrı koşullardır.",
+      "explanation": "Bağlantı düzeldikten sonra ardışık readyz başarıları ve tekil deneme işinin tamamlanmasını gözle. Sonra yükü kademeli aç.",
+      "verification": "Kuyruk sağlığını trafik kabul ölçütü yaptın."
     }
   ],
   "verification": "curl -fsS http://127.0.0.1:4200/readyz başarılı olmalı. journalctl -u worker --since '5 minutes ago' --no-pager içinde yeni timeout olmadığını ve test işinin tüketildiğini doğrulamadan trafik açma.",
@@ -53,5 +66,6 @@
     "choices": ["Kuyruğa ulaşamayan işleyiciye yeni işler gelebilir", "Bağlantı hatasında işleyici konteyneri otomatik silinir", "Liveness geçtiğinde biriken iş kuyruğu sıfırlanır"],
     "correct": 0,
     "explanation": "Canlılık, sürecin yanıt verdiğini gösterir. Trafik kabulü için gereken bağımlılıklar hazırlık denetiminde ölçülmelidir."
-  }
+  },
+  "previousStepCount": 5
 }

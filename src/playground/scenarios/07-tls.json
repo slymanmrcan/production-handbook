@@ -37,21 +37,51 @@
       "explanation": "Diskteki sertifika 9 Ağustos’a kadar geçerli. Alarmı açıklamak için Nginx’in bu alan adına sunduğu sertifikayı da kontrol et."
     },
     {
-      "question": "OpenSSL ile 127.0.0.1:443 adresine portal.example.com SNI adıyla bağlan. Standart girdiyi kapat, tanı mesajlarını gizle ve x509 ile yalnızca geçerlilik tarihlerini yazdır.",
-      "acceptedCommands": ["openssl s_client -connect 127.0.0.1:443 -servername portal.example.com </dev/null 2>/dev/null | openssl x509 -noout -dates", "openssl s_client -connect 127.0.0.1:443 -servername portal.example.com < /dev/null 2> /dev/null | openssl x509 -noout -dates", "openssl s_client -connect 127.0.0.1:443 -servername portal.example.com < /dev/null 2>/dev/null | openssl x509 -noout -dates", "openssl s_client -connect 127.0.0.1:443 -servername portal.example.com </dev/null 2>/dev/null | openssl x509 -dates -noout", "openssl s_client -servername portal.example.com -connect 127.0.0.1:443 </dev/null 2>/dev/null | openssl x509 -noout -dates"],
-      "expectedOutput": "notBefore=Feb 13 10:30:00 2026 GMT\nnotAfter=May 14 10:30:00 2026 GMT",
-      "hint": "openssl s_client ile -connect ve -servername seçeneklerini kullan. Ardından </dev/null 2>/dev/null ekle ve çıktıyı | openssl x509 -noout -dates ile işle.",
-      "explanation": "notBefore geçerlilik başlangıcını, notAfter bitişini gösterir. Bu iki satır web-01 üzerindeki TLS dinleyicisinden geldi.",
-      "verification": "OpenSSL ve SNI ile doğru sanal sunucunun sunduğu sertifikanın tarihlerini okudun."
+      "question": "127.0.0.1:443 üzerinde portal.example.com SNI adıyla sunulan sertifikanın tarihlerini OpenSSL ile göster. Ardından yenileme denemesinin renewal.log kaydını oku.",
+      "acceptedCommands": ["openssl s_client -connect 127.0.0.1:443 -servername portal.example.com </dev/null 2>/dev/null | openssl x509 -noout -dates && cat renewal.log", "openssl s_client -connect 127.0.0.1:443 -servername portal.example.com < /dev/null 2> /dev/null | openssl x509 -noout -dates && cat renewal.log", "openssl s_client -connect 127.0.0.1:443 -servername portal.example.com < /dev/null 2>/dev/null | openssl x509 -noout -dates && cat renewal.log", "openssl s_client -connect 127.0.0.1:443 -servername portal.example.com </dev/null 2>/dev/null | openssl x509 -dates -noout && cat renewal.log", "openssl s_client -servername portal.example.com -connect 127.0.0.1:443 </dev/null 2>/dev/null | openssl x509 -noout -dates && cat renewal.log"],
+      "expectedOutput": "notBefore=Feb 13 10:30:00 2026 GMT\nnotAfter=May 14 10:30:00 2026 GMT\nstaging path=live/portal.example.com/fullchain.pem nginx_test=ok reload=ok\nstaging sni=portal.example.com notAfter=Aug 9 10:00:00 2026 GMT chain=ok",
+      "hint": "s_client ile -connect ve -servername kullan. </dev/null 2>/dev/null sonrasında sertifikayı x509 -noout -dates ile oku. Pilot kaydını ayrıca cat ile göster.",
+      "explanation": "İlk iki satır üretimde sunulan sertifikadan gelir. Pilot kaydında doğru yolu kullanan ve testten sonra yeniden yüklenen Nginx yeni sertifikayı sunuyor.",
+      "verification": "Üretimdeki SNI sonucunu pilot yenileme kaydıyla karşılaştırdın."
     },
     {
       "type": "answer",
       "ignoreCase": true,
-      "question": "12 Mayıs 10.30 UTC itibarıyla Nginx’in sunduğu sertifikanın süresinin dolmasına kaç gün kaldı?",
+      "question": "12 Mayıs 10.30 UTC itibarıyla üretimde Nginx’in sunduğu sertifikanın süresinin dolmasına kaç gün kaldı?",
       "acceptedCommands": ["2", "2 gün", "2 gun", "2 days", "iki", "iki gün"],
       "hint": "Nginx’in sunduğu sertifikanın notAfter değerini ilk adımdaki saatle karşılaştır. Her ikisi de aynı saat diliminde.",
       "explanation": "Sunulan sertifika 14 Mayıs’ta, diskteki ise 9 Ağustos’ta sona eriyor. Etkin sanal sunucunun sertifika yolunu ve yenileme sonrasında Nginx’in yeni dosyayı yükleyip yüklemediğini incele."
+    },
+    {
+      "type": "fix",
+      "file": "sites-available/portal.conf",
+      "question": "Üretim Nginx’i eski kopyayı okuyor. portal.example.com için Certbot’un güncel zincir ve özel anahtar dosyalarının yalnız adlarını düzelt.",
+      "template": "ssl_certificate /etc/letsencrypt/live/portal.example.com/{{}};\nssl_certificate_key /etc/letsencrypt/live/portal.example.com/{{}};",
+      "fields": [
+        { "label": "Zincir", "initial": "old-chain.pem", "answers": ["fullchain.pem"], "hint": "Certbot çıktısındaki Certificate Path." },
+        { "label": "Özel anahtar", "initial": "old-key.pem", "answers": ["privkey.pem"], "hint": "Private Key Path sonundaki ad." }
+      ],
+      "hint": "Anahtar içeriğini açmadan iki yolu eşleştir.",
+      "explanation": "live altındaki bağlantılar yenilemede güncellenir. Bir sonraki yenilemede kontrollü reload için deploy hook ayarını da denetle.",
+      "verification": "Sertifika ve anahtar yollarını birlikte düzelttin."
+    },
+    {
+      "question": "Nginx’i test et. Yalnız başarıda yeniden yükle. Ardından portal.example.com için zincir ve ad denetimli HTTPS başlıklarını iste.",
+      "acceptedCommands": ["sudo nginx -t && sudo systemctl reload nginx && curl -fsSI https://portal.example.com"],
+      "expectedOutput": "nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\nnginx: configuration file /etc/nginx/nginx.conf test is successful\nHTTP/2 200\ncontent-type: text/html",
+      "hint": "Komutları && ile bağla. curl içinde TLS doğrulamasını açık tut.",
+      "explanation": "Eski sertifika da iki gün daha geçerliydi. 200 sonucu hangi sertifikanın sunulduğunu kanıtlamaz.",
+      "verification": "TLS doğrulamasını koruyarak yeni ayarı yükledin."
+    },
+    {
+      "question": "Bağımsız dış istemcinin external-tls.log kaydından sunulan sertifikanın seri numarasını ve bitişini göster.",
+      "acceptedCommands": ["grep -E '^(serial|notAfter)=' external-tls.log"],
+      "expectedOutput": "serial=03A1B2C3D4E5F67890123456789ABCDEF012\nnotAfter=Aug 9 10:00:00 2026 GMT",
+      "hint": "grep -E ile serial ve notAfter alanlarına satır başında bak.",
+      "explanation": "Seri numarası büyük harfle yazılmış olsa da Certbot kaydıyla eşleşiyor. Bitiş tarihi 9 Ağustos. Tüm TLS sonlandırıcılarını aynı şekilde denetle.",
+      "verification": "Dışarıdan sunulan sertifikayı disk kaydıyla eşleştirdin."
     }
   ],
-  "verification": "Sertifika yolunu kontrol et ve sudo nginx -t ile yapılandırmayı doğrula. Düzeltme sonrasında OpenSSL sorgusunu tekrarla. notAfter değerinin 9 Ağustos 2026 olduğunu ve curl -I https://portal.example.com ile doğrulama hatası alınmadığını kontrol et."
+  "verification": "Sertifika yolunu kontrol et ve sudo nginx -t ile yapılandırmayı doğrula. Düzeltme sonrasında OpenSSL sorgusunu tekrarla. notAfter değerinin 9 Ağustos 2026 olduğunu ve curl -I https://portal.example.com ile doğrulama hatası alınmadığını kontrol et.",
+  "previousStepCount": 5
 }

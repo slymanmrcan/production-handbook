@@ -191,6 +191,16 @@ Database için mümkünse:
 
 ## 12. Verify Matrix
 
+VM sonlandırma onayından önce veri diskinin gerçek VolumeId değerini [bağlama kaydıyla](https://docs.aws.amazon.com/cli/latest/reference/ec2/describe-instances.html) karşılaştırın.
+
+```bash
+MAPPING_QUERY='Reservations[0].Instances[0].BlockDeviceMappings[].[DeviceName,Ebs.VolumeId,Ebs.DeleteOnTermination]'
+aws ec2 describe-instances --instance-ids "$INSTANCE_ID" --query "$MAPPING_QUERY" --output text
+aws ec2 describe-snapshots --snapshot-ids "$SNAP" --query 'Snapshots[0].[VolumeId,State]' --output text
+```
+
+Korunacak disk için `DeleteOnTermination` değeri `False` olmalı. Snapshot kaynağını ve `completed` durumunu doğrulayın. Aynı snapshot’tan izole diske dönüp örnek veriyi okuyana kadar sonlandırmayı bekletin.
+
 | Kontrol | Komut | Beklenen Sonuç |
 | :------ | :---- | :------------- |
 | Volume listesi | `aws ec2 describe-volumes --output table` | Volume görünmeli |

@@ -1,0 +1,84 @@
+{
+  "id": "crowdsec-nft-enforcement",
+  "title": "CrowdSec bouncer kararını nftables üzerinde izle",
+  "description": "Host Nginx için 192.0.2.41 adresi cscli kaynaklı bir test kararıyla banlı ama istek hâlâ geçiyor. Bu IPv4 staging düğümünde kurallar bouncer’a ait. Yönetim ayrı ağda ve ikinci oturum açık. Değişiklik öncesinde ayarlar yedeklendi.",
+  "category": "Güvenlik",
+  "difficulty": "İleri",
+  "host": "edge-02",
+  "directory": "/srv/review",
+  "relatedGuide": ["security/crowdsec"],
+  "steps": [
+    {
+      "question": "Bouncer kayıtlarını ve son LAPI sorgusunu listele.",
+      "acceptedCommands": ["sudo cscli bouncers list"],
+      "expectedOutput": "Name       IP Address  Valid  Last API pull\nedge-nft   127.0.0.1   ✔      2026-09-18T09:00:02Z",
+      "table": true,
+      "hint": "cscli içinde bouncers nesnesinin listeleme alt komutunu kullan.",
+      "explanation": "Saat 09:00:05 UTC. Son sorgu güncel, şimdi paket yolunu incele.",
+      "verification": "LAPI eşitlemesini kontrol ettin."
+    },
+    {
+      "question": "IPv4 crowdsec tablosunu nft ile görüntüle.",
+      "acceptedCommands": ["sudo nft list table ip crowdsec"],
+      "expectedOutput": "table ip crowdsec {\n  set crowdsec-blacklists {\n    type ipv4_addr\n    flags timeout\n    elements = { 192.0.2.41 timeout 4h expires 3h59m }\n  }\n}",
+      "hint": "sudo nft list table ardından ip crowdsec yaz.",
+      "explanation": "Adres kümede fakat tabloda bu kümeyi kullanan zincir yok.",
+      "verification": "Küme üyeliği ile trafik kuralını ayırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Mevcut set-only modunda test adresinin bulunduğu kümenin tam adını yaz.",
+      "acceptedCommands": ["crowdsec-blacklists"],
+      "hint": "set sözcüğünden sonraki adı gir.",
+      "explanation": "Yalnız küme güncellenirse paketi düşürecek kuralı başka bir bileşenin sağlaması gerekir."
+    },
+    {
+      "type": "fix",
+      "file": "/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml",
+      "question": "Başka bir kural yöneticisi bulunmayan bu host’ta IPv4 için yalnız küme güncelleme modunu kapat. Diğer ailelerin ayarlarını koru.",
+      "template": "nftables:\n  ipv4:\n    enabled: true\n    set-only: {{}}\n    table: crowdsec\n    chain: crowdsec-chain\n    priority: -10",
+      "fields": [
+        { "label": "Yalnız küme", "initial": "true", "answers": ["false"], "hint": "Yönetilen mod için false yaz." }
+      ],
+      "hint": "Bu host’ta kuralları yöneten başka bir servis yok.",
+      "explanation": "Yönetilen modda bouncer zinciri ve kuralı da oluşturur.",
+      "verification": "Yönetilen modu seçtin."
+    },
+    {
+      "type": "config",
+      "file": "/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml",
+      "question": "Aynı dosyada host trafiği için eksik kancayı ve paket düşürme eylemini tamamla. Mevcut forward kancasını koru.",
+      "template": "nftables_hooks:\n  - {{}}\n  - forward\ndeny_action: {{}}",
+      "fields": [
+        { "label": "Kanca", "answers": ["input"], "hint": "Yerel hedefe gelen trafik input üzerinden geçer." },
+        { "label": "Eylem", "answers": ["DROP"], "hint": "Paket düşürme eylemini büyük harfle yaz." }
+      ],
+      "hint": "Host üzerindeki Nginx yerel bir soket kullanıyor. Yönlendirilen trafiğin kancası zaten mevcut.",
+      "explanation": "Yerel sokete giden trafik input kancasından geçer.",
+      "verification": "Trafik yoluna uygun kancayı belirledin."
+    },
+    {
+      "question": "Ekip ayarı yükledi, bouncer eşitlendi. IPv4 crowdsec tablosunu tekrar listele. Küme üyeliği ve input kuralını birlikte denetle.",
+      "acceptedCommands": ["sudo nft list table ip crowdsec"],
+      "expectedOutput": "table ip crowdsec {\n  counter crowdsec-blacklists-cscli {\n    packets 0 bytes 0\n  }\n  set crowdsec-blacklists-cscli {\n    type ipv4_addr\n    flags timeout\n    elements = { 192.0.2.41 timeout 3h55m expires 3h54m }\n  }\n  chain crowdsec-chain-input {\n    type filter hook input priority filter - 10; policy accept;\n    counter name \"processed\"\n    ip saddr @crowdsec-blacklists-cscli counter name \"crowdsec-blacklists-cscli\" drop\n  }\n  ...\n}",
+      "hint": "sudo nft list table ile ip ailesindeki crowdsec tablosunu oku.",
+      "explanation": "Bu sürümde yönetilen küme adına karar kaynağı, zincir adına kanca eklenir. Kısaltılmış tabloda input kuralı IP’nin bulunduğu kümeyi kullanıyor. Sayaç sıfırdan başlıyor.",
+      "verification": "Güncel küme üyeliği ile input kuralını eşleştirdin."
+    },
+    {
+      "question": "İki kaynaktan yapılan denemenin probes.tsv sonuçlarını oku. Ardından sudo nft list counter ile ip crowdsec tablosundaki cscli karar sayacını göster.",
+      "acceptedCommands": ["cat probes.tsv && sudo nft list counter ip crowdsec crowdsec-blacklists-cscli"],
+      "expectedOutput": "09:06:11Z  192.0.2.41  HTTPS /health  timeout\n09:06:12Z  192.0.2.90  HTTPS /health  HTTP 200\ntable ip crowdsec {\n  counter crowdsec-blacklists-cscli {\n    packets 3 bytes 180\n  }\n}",
+      "hint": "cat probes.tsv && sudo nft list counter ip crowdsec sonrasına drop kuralındaki sayaç adını ekle.",
+      "explanation": "Bu izole denemede sayaç üç paket arttı ve engelli isteğin süresi doldu. Aynı hedef izinli kaynağa 200 döndü. Ortak sayaç kullanılan yoğun sistemlerde başka kararların etkisini de hesaba kat.",
+      "verification": "Kuralın paket düşürdüğünü ve izinli trafiğin geçtiğini ölçtün."
+    }
+  ],
+  "verification": "sudo nft list table ip crowdsec ile üyeliği ve input yolunu denetle. Desteklenen sürümlerde sudo cscli metrics show bouncers ile düşürülen paketleri test öncesi ve sonrası karşılaştır. Meşru erişim bozulursa ikinci oturumdan önceki ayarı geri yükle ve iki kaynağı tekrar sına.",
+  "quiz": {
+    "question": "Kümede IP var ama istek geçiyor. Sonraki kontrol hangisi?",
+    "choices": ["Alarmın açıklama metni", "Paketin geçtiği zincir", "Koleksiyonun yayın tarihi"],
+    "correct": 1,
+    "explanation": "Kuralın gerçek trafik yolu üzerinde olması gerekir."
+  }
+}

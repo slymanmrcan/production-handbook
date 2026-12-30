@@ -131,7 +131,54 @@ trivy fs --scanners vuln,secret,misconfig .
 
 ```bash
 trivy image --format cyclonedx --output sbom.cdx.json my-app:1.4.2
+jq -e '.bomFormat == "CycloneDX" and (.components | length > 0)' sbom.cdx.json
+jq -r '.components[] | [.name, .version] | @tsv' sbom.cdx.json
 ```
+
+[CycloneDX çıktısı](https://trivy.dev/docs/latest/supply-chain/sbom/) varsayılan olarak bileşen envanteri verir. Aynı isimli paketleri ayırmak için `component.jq` içinde npm paket kimliğini de arayın.
+
+```text
+.components[]
+| select(.name == "cart-codec")
+| select((.purl // "") | startswith("pkg:npm/"))
+| .version
+```
+
+Paket adını kendi bağımlılığınızla değiştirin. `jq -er -f component.jq sbom.cdx.json` ile dönen **tüm** sürümleri inceleyin. Eşleşme yoksa veya eski sürüm hâlâ bulunuyorsa düzeltmeyi onaylamayın. Envanteri ve ayrı zafiyet raporunu aynı imaj kimliğiyle erişimi sınırlı alanda saklayın.
+
+### Registry hedefi ve düzeltme sonrası doğrulama
+
+Bir etiket değişebilir. Güvenilir derleme kaydından doğrulanmış `depo@sha256:…` referansını tek satırlık `image.ref` dosyasına alın. Yalnız okuma yetkili CI işinde [kaynağı ve hedef mimariyi](https://trivy.dev/docs/latest/guide/references/configuration/config-file/) `scan.yaml` içinde seçin.
+
+```yaml
+image:
+  source: [remote]
+  platform: linux/amd64
+scan:
+  scanners: [vuln]
+format: json
+output: cart.json
+```
+
+```bash
+set -Eeuo pipefail
+ref=$(cat image.ref)
+trivy image --config scan.yaml "$ref"
+test -s cart.json
+jq -e --arg ref "$ref" '.ArtifactName == $ref' cart.json
+jq -r '.ArtifactName, .Metadata.RepoDigests[]?, .Results[].Type' cart.json
+jq -r '.Results[].Vulnerabilities[]? | [.PkgName, .InstalledVersion, .FixedVersion, .Severity] | @tsv' cart.json
+```
+
+Bu envanter taramasında bulgu için özel çıkış kodu tanımlanmadı. [Raporda](https://trivy.dev/docs/latest/guide/configuration/reporting/) `FixedVersion` boş olabilir. Düzeltme mevcutsa bağımlılığın doğrudan mı geçişli mi olduğunu belirleyin. Doğrudan npm bağımlılığı için manifesti güncelledikten sonra izole CI ortamında kilidi yenileyin.
+
+```bash
+set -Eeuo pipefail
+npm install --package-lock-only --ignore-scripts
+git diff -- package.json package-lock.json
+```
+
+Farkı ve betikleri inceledikten sonra [temiz kurulum](https://docs.npmjs.com/cli/npm-ci/) ve test için `npm ci && npm test` çalıştırın. Yeni imajı üretin. Son paketin sürümünü yeni SBOM’dan doğrulayın ve üstteki arşiv politikasını yeni arşiv ve ayrı bir rapor adıyla tekrarlayın. Eski raporun üzerine yazmayın.
 
 ### Bilinçli Kabul Edilen Bulgular (`.trivyignore`)
 
@@ -160,6 +207,37 @@ CVE-2024-XXXXX
 ```
 
 Pipeline'a gereksiz secret vermeyin; tarama adımının cloud/deploy credential'larına erişmesi gerekmez.
+
+Arşiv kullanan laboratuvarda `scan` işi `build` sonrasında temiz bir dizinde çalışır. Tarama adımında `continue-on-error: false` kullanın. Engelleyici bulgu kodunu `2` seçin. Tarama başarılıysa bu Node.js imajında uygulama paketlerinin de tarandığını kontrol edin. Farklı bir uygulamada beklenen hedef türünü kendi imajınıza göre seçin.
+
+```bash
+jq -e '.Results | type == "array" and length > 0 and any(.[]; .Type == "node-pkg")' gate.json
+```
+
+[Dağıtım işinde](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-jobs) `needs: scan` ve varsayılan başarı koşulunu koruyun. Engelleyici bulgu, tarayıcı hatası ve eksik hedef için üç ayrı denemede dağıtım atlanmalı. Varsa raporu saklayın ve işin başarısız durumunu koruyun.
+
+### Tarama hedefine göre yayın kararı
+
+Registry’den gelen Node.js imajında güvenilir CI işinin ürettiği `image.ref` tam digest içermeli. Bu örnek düzeltmesi olan bulguları engeller. `gate.jq` filtre dosyası tek rapor, doğru imaj ve beklenen uygulama hedefi arar.
+
+```text
+length == 1 and (.[0] |
+  .ArtifactName == $ref and
+  ($ref | test("^registry[.]internal/orders@sha256:[0-9a-f]{64}$")) and
+  (.Results | type == "array" and any(.[]; .Type == "node-pkg") and
+    all(.[]; type == "object" and (.Type | type == "string") and
+      ((has("Vulnerabilities") | not) or .Vulnerabilities == []))))
+```
+
+```bash
+set -Eeuo pipefail
+ref=$(cat image.ref)
+[[ "$ref" =~ ^registry\.internal/orders@sha256:[0-9a-f]{64}$ ]]
+trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --format json -o new.json "$ref"
+jq -se --arg ref "$ref" -f gate.jq new.json
+```
+
+Her koşuyu temiz bir dizinde çalıştırın. Tarayıcı hatasında, boş raporda, yalnız OS hedefinde ve farklı digest ile dağıtım durmalı. İmajı ve taranan platformu aynı derleme kaydına bağlayın. Düzeltme bekleyen bulguları ayrıca takip edin.
 
 ## Periyodik Tarama (Çalışan Image'lar)
 
@@ -197,6 +275,8 @@ Cron detayları için [Cron](../how-to/cron.md) sayfasına bakın.
 - **Toplam bulgu sayısı** tek başına pass/fail değildir; trend ve kritik paketler önemlidir.
 
 ## Verification
+
+Yayın adımında dağıtım tanımındaki tam imaj referansını `cat image.ref` ile okunan onaylı referansla yeniden eşleştirin. Etiket farklı içeriğe taşındıysa yalnız taranan digest’i dağıtın. Başka içerik için aynı platformda yeni tarama ve yeni onay gerekir.
 
 ```bash
 # 1. Kurulum ve sürüm

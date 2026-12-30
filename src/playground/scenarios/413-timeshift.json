@@ -46,6 +46,19 @@
       "hint": "sudo tail komutuna -n 1 ve tam dosya yolunu ekle.",
       "explanation": "Aynı gün alınmış veritabanı yedeği ayrı bir ortamda yüklenmiş ve sipariş kontrolü geçmiş.",
       "verification": "Sistem görüntüsünün yanında veri kurtarma kanıtı da buldun."
+    },
+    {
+      "type": "decision",
+      "question": "Sistem görüntüsü ve DB geri yükleme kanıtı güncel. Sağlayıcı konsoluna bakım ekibi erişemiyor. Çekirdek değişikliğini başlatır mısın?",
+      "choices": [
+        { "text": "Dosya sistemi görüntüsü hazır olduğu için yeniden başlatırım", "feedback": "Sistem açılmazsa görüntüyü uygulayacak bir kurtarma yolu gerekir." },
+        { "text": "Açık SSH oturumunu ikinci erişim yolu sayıp devam ederim", "feedback": "Yeniden başlatma açık SSH bağlantısını da kapatır." },
+        { "text": "Bağımsız kurtarma erişimini doğrulayana kadar ertelerim" }
+      ],
+      "correct": 2,
+      "hint": "Yeni çekirdeğin hiç açılmadığını varsay.",
+      "explanation": "Yönetim konsolu veya ayrı kurtarma ortamını test et. Geri dönüş için doğru disk ve görüntü zamanını kayda al.",
+      "verification": "Kurtarma kopyasının erişilebilirliğini değişiklik şartı yaptın."
     }
   ],
   "verification": "sudo timeshift --list çıktısında hedef aygıtı, modu ve görüntü tarihini karşılaştır. Bakım öncesinde bağımsız kurtarma ortamına erişimi ve gerektiğinde sağlayıcı görüntüsünü de doğrula.",
@@ -54,5 +67,6 @@
     "choices": ["Hedef sunucunun kök dosya sisteminin ext4 olması", "Görüntüden izole bir sistemin gerçekten açılabilmesi", "Anlık görüntünün açıklama etiketinin doğru yazılması"],
     "correct": 1,
     "explanation": "Listeleme yalnızca görüntünün bulunduğunu gösterir. Çalışabilirliği kontrollü geri yükleme provasıyla ölç."
-  }
+  },
+  "previousStepCount": 5
 }

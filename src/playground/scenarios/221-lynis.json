@@ -35,7 +35,7 @@
       "question": "UFW durumunu sudo ile ayrıntılı olarak göster.",
       "acceptedCommands": ["sudo ufw status verbose", "sudo ufw status"],
       "expectedOutput": "Status: inactive",
-      "hint": "sudo ufw status komutuna verbose ekle.",
+      "hint": "Güvenlik duvarının status alt komutuna ayrıntılı görünüm seçeneğini ekle.",
       "explanation": "UFW etkin değil. Başka bir katmanda filtreleme olsa bile bu sunucunun zorunlu UFW koşulu eksik.",
       "verification": "Denetim bulgusunu yerel güvenlik duvarının durumuyla karşılaştırdın."
     },

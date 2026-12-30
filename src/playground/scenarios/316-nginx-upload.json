@@ -44,6 +44,27 @@
       "hint": "Yalnızca ilgili anahtarı grep ile seç.",
       "explanation": "Uygulama 10 MiB dosya sınırı kullanıyor. Çok parçalı isteklerde gövde, dosyadan büyük olabilir.",
       "verification": "Uygulama ve Nginx sınırlarının farklı kapsamlarını ayırdın."
+    },
+    {
+      "type": "config",
+      "file": "sites-available/files.conf",
+      "question": "Mevcut tam eşleşmeli yükleme yolunda yalnız ham istek gövdesi için 10 MiB sınırına izin verildi. Diğer yolların 5 MiB sınırını koru.",
+      "template": "location = /upload {\n    {{}} {{}};\n    proxy_pass http://files_backend;\n}",
+      "fields": [
+        { "label": "Yönerge", "answers": ["client_max_body_size"], "hint": "İstemci istek gövdesi için Nginx yönergesi." },
+        { "label": "Sınır", "answers": ["10m", "10M", "10485760"], "hint": "Yönerge için MiB birimini kullan." }
+      ],
+      "hint": "Değeri location içinde tanımla. Sıfır değeri boyut denetimini kaldırır.",
+      "explanation": "Dosya ve gövde sınırları farklıdır. Bu denemede multipart ek yükü içermeyen ham gövde kullanılıyor.",
+      "verification": "Boyut istisnasını yalnız yükleme yoluna uyguladın."
+    },
+    {
+      "question": "Nginx ayarını test et. Başarılıysa yeniden yükle ve kabul ortamındaki sınır denemelerini boundary.tsv içinden oku.",
+      "acceptedCommands": ["sudo nginx -t && sudo systemctl reload nginx && cat boundary.tsv"],
+      "expectedOutput": "nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\nnginx: configuration file /etc/nginx/nginx.conf test is successful\nPOST /upload 10485759 201\nPOST /upload 10485760 201\nPOST /upload 10485761 413\nPOST /import 6291456 413",
+      "hint": "Test geçmeden reload çalışmaması için && kullan.",
+      "explanation": "Sınırdaki ham gövde kabul edildi. Bir bayt fazlası ve diğer yoldaki 6 MiB isteği reddedildi. Genel sınır korunuyor.",
+      "verification": "Alt sınır, eşitlik, aşım ve farklı yol davranışlarını kontrol ettin."
     }
   ],
   "verification": "Onaylanan yol ayarını sudo nginx -t ile sınadıktan sonra etkinleştir. Kabul ortamında sınırın altındaki ve üzerindeki iki örnekle beklenen durum kodlarını kontrol et.",
@@ -52,5 +73,6 @@
     "choices": ["client_max_body_size", "proxy_read_timeout", "worker_processes"],
     "correct": 0,
     "explanation": "Günlük, Nginx’in istek gövdesi boyutunu reddettiğini gösteriyor."
-  }
+  },
+  "previousStepCount": 5
 }

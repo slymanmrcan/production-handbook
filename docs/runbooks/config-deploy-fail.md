@@ -83,6 +83,8 @@ systemctl restart <service>
 
 ## 6. Verify
 
+`DB_PASS_FILE` ile `DB_PASSWORD_FILE` arasındaki değişiklikte değerleri göstermeden anahtarları `cut -d= -f1 .env.staging` ile inceleyin. Onaylı dosya yolunu koruyun. `docker compose --env-file .env.staging config --quiet` ardından çalışma hesabından okuma denetimi ve uygulama sağlık kontrolü yapın.
+
 Geri donus veya fix sonrasinda:
 
 ```bash

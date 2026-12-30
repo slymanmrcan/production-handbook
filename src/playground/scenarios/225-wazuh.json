@@ -1,17 +1,17 @@
 {
   "id": "wazuh-agent-delivery",
   "title": "Wazuh ajanı çalışırken veri akışının kesilmesini inceleme",
-  "description": "Merkezde web-01 için son olay 14.03 UTC'de göründü. Wazuh ajanı güvenlik ağı üzerinden manager.lab.internal adresindeki yöneticiye bağlanmalı. Planlı DNS geçişinden sonra ajanın durumunu kontrol et.",
+  "description": "web-01 üzerindeki Wazuh 4.x ajanında son olay 14.03 UTC. İç DNS geçişinde manager.lab.internal, 10.40.0.8 üzerinden 10.40.0.12 adresine taşındı. Yerel hizmet ile merkezi teslimi ayır.",
   "category": "Güvenlik",
   "difficulty": "Orta",
   "relatedGuide": ["security/wazuh", "security/advanced-tools", "security/monitoring", "runbooks/dns-issues"],
   "steps": [
     {
-      "question": "wazuh-agent systemd biriminin aktif olup olmadığını öğren.",
-      "acceptedCommands": ["systemctl is-active wazuh-agent", "systemctl is-active wazuh-agent.service"],
-      "expectedOutput": "active",
-      "hint": "systemctl is-active ardından birim adını gir.",
-      "explanation": "Servis ayakta. Bağlantı durumunu ajanın kendi istatistik dosyasından oku.",
+      "question": "sudo ile wazuh-agentd sürümünü -V kullanarak göster. Ardından systemctl is-active ile ajanı denetle.",
+      "acceptedCommands": ["sudo /var/ossec/bin/wazuh-agentd -V && systemctl is-active wazuh-agent", "sudo /var/ossec/bin/wazuh-agentd -V && systemctl is-active wazuh-agent.service"],
+      "expectedOutput": "Wazuh v4.12.0 - Wazuh Inc.\nactive",
+      "hint": "Önce /var/ossec/bin altındaki ajan yürütülebilir dosyasına sürüm bayrağını ver. Ardından is-active ile hizmeti kontrol et.",
+      "explanation": "Bu 4.x ajanı client/server kullanıyor. 5.x kurulumunda agent/manager/endpoint önceliğini incele. Servis durumu tek başına teslimi kanıtlamaz.",
       "verification": "Ajan servisinin çalıştığını doğruladın."
     },
     {
@@ -23,26 +23,26 @@
       "verification": "Ajanın bağlantı kaybını istatistik dosyasında gördün."
     },
     {
-      "question": "Yönetici hedefini görmek için /var/ossec/etc/ossec.conf içinden yalnızca <address> satırını sudo grep ile al.",
-      "acceptedCommands": ["sudo grep '<address>' /var/ossec/etc/ossec.conf", "sudo grep -F '<address>' /var/ossec/etc/ossec.conf"],
-      "expectedOutput": "      <address>manager.lab.internal</address>",
-      "hint": "Açılış etiketini tek tırnak içine al.",
-      "explanation": "Hedef ad beklenen değerle uyuşuyor. Sunucunun bu adı hangi adrese çözdüğünü denetle.",
+      "question": "Bu ajanda tek client/server bölümü var. sudo grep -E ile address ve port satırlarını birlikte getir.",
+      "acceptedCommands": ["sudo grep -E '<(address|port)>' /var/ossec/etc/ossec.conf", "sudo grep -E '<address>|<port>' /var/ossec/etc/ossec.conf"],
+      "expectedOutput": "    <address>manager.lab.internal</address>\n    <port>1514</port>",
+      "hint": "grep -E ile address ve port etiketlerini aynı grupta ara. Yalnız açılış etiketlerini seç.",
+      "explanation": "4.x hedefi yönetici DNS adı ve 1514 portu. Başka XML bloklarında benzer etiketler varsa bölüm kapsamını ayrıca kontrol et.",
       "verification": "Yönetici hedefini diğer yapılandırma alanlarını açmadan kontrol ettin."
     },
     {
-      "question": "getent hosts ile yönetici adını çöz. Geçiş sırasında eski DNS kaydı hâlâ önbellekte.",
-      "acceptedCommands": ["getent hosts manager.lab.internal", "getent hosts 'manager.lab.internal'"],
-      "expectedOutput": "10.40.0.8       manager.lab.internal",
-      "hint": "getent hosts komutuna yapılandırmadaki tam adı ekle.",
-      "explanation": "Sistem eski IP'yi döndürüyor. Yerel hosts dosyasını, önbelleği ve iç DNS yanıtını karşılaştır.",
+      "question": "Önceki DNS kaydını before.tsv içinden oku. Düzeltme sonrasında getent hosts ile adı çöz. Ardından recovery.tsv ile bağlantıyı ve olay teslimini denetle.",
+      "acceptedCommands": ["cat before.tsv && getent hosts manager.lab.internal && cat recovery.tsv", "cat before.tsv && getent hosts 'manager.lab.internal' && cat recovery.tsv"],
+      "expectedOutput": "14:03:00Z  web-01  resolved=10.40.0.8  status=disconnected\n10.40.0.12  manager.lab.internal\n14:10:02Z  web-01  resolved=10.40.0.12  status=connected\n14:10:05Z  central  agent=web-01  event=probe-401  received",
+      "hint": "cat ile ilk ölçümü oku. hosts veritabanında yönetici adını sorgula ve son kontrol dosyasını göster.",
+      "explanation": "Eski hedefe giden DNS kaydı düzelmiş. Ajanın yeniden bağlandığını ve probe-401 olayının merkezde görüldüğünü doğruladın. Kesinti aralığındaki eksik olayları ayrıca araştır.",
       "verification": "Etkin ad çözümlemesini değişiklik kaydıyla karşılaştırdın."
     },
     {
       "type": "answer",
-      "question": "Geçiş kaydında 10.40.0.8 ve 10.40.0.12 var. getent eski adresi döndürdüğüne göre yeni hedef hangisi?",
+      "question": "Düzeltme sonrasında web-01 hangi IP’ye bağlandı?",
       "acceptedCommands": ["10.40.0.12"],
-      "hint": "Son çıktının ilk sütunundaki eski adresi ele. Kalan adres yeni hedeftir.",
+      "hint": "14:10:02Z satırındaki resolved değerini yaz.",
       "explanation": "Yeni hedef 10.40.0.12. İsim düzelse bile veri iletiminin geri geldiğini merkezden doğrula."
     }
   ],

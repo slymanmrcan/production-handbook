@@ -44,6 +44,19 @@
       "hint": "aws configure get region ardından profil seçeneğini ekle.",
       "explanation": "Kayıtlı bölge hedefle uyuşuyor. Komutta açıkça --region vererek çalışma bölgesini de sabitleyebilirsin.",
       "verification": "Profildeki kayıtlı AWS bölgesini kontrol ettin."
+    },
+    {
+      "type": "decision",
+      "question": "Yeni terminalde varsayılan profil açık. İstenen envanter değişiklik kaydındaki hesap ve bölgeyle sınırlı. Nasıl devam edersin?",
+      "choices": [
+        { "text": "İki oturumun da SSO kullanmasını yeterli görüp varsayılan profille ilerlerim", "feedback": "SSO hesabın doğru olduğunu garanti etmez. Önceki varsayılan hesap farklıydı." },
+        { "text": "Yalnız bölgeyi eu-central-1 yapıp rol kontrolünü sonraya bırakırım", "feedback": "Aynı bölgede farklı hesapların kaynakları bulunabilir." },
+        { "text": "lab-reader ve bölgeyi açıkça seçip STS hesabı ve rolünü yeniden doğrularım" }
+      ],
+      "correct": 2,
+      "hint": "Hesap, varsayılan bölge ve etkin rolü ayrı ayrı kontrol et.",
+      "explanation": "Kimliği doğrulanmış kısa ömürlü oturumla yalnız onaylı envanteri oku. Beklenmeyen hesapta dur.",
+      "verification": "İşlemi beklenen AWS oturumuyla sınırladın."
     }
   ],
   "verification": "aws ec2 describe-instances --profile lab-reader --region eu-central-1 --query 'Reservations[].Instances[].InstanceId' ile izin verilen envanteri doğrula. Kimlik veya bölge uyuşmazlığında işlemi durdur.",
@@ -52,5 +65,6 @@
     "choices": ["Üstlenilen IAM rolünün adını ve oturum kimliğini", "Gerçek izinlerin yalnızca okumayla sınırlı olduğunu", "Bu kimliğin bağlı olduğu AWS hesap numarasını"],
     "correct": 1,
     "explanation": "Adlandırma bir ipucudur. Etkin izinler ilgili politikalara ve erişim sınırlarına bağlıdır."
-  }
+  },
+  "previousStepCount": 5
 }

@@ -1,0 +1,91 @@
+{
+  "id": "netdata-disk-network",
+  "title": "Netdata ile disk ve ağ darboğazını ayır",
+  "description": "Sıkıştırmalı yedek sırasında API yavaşlıyor. Netdata’da sda ve eth0 öne çıktı. Hat 1 Gbit/s. Diskten okunan ham veriyle ağdan çıkan sıkıştırılmış veri farklı hızlarda. Aynı istek yükünde p95 hedefi 250 ms.",
+  "category": "İzleme",
+  "difficulty": "İleri",
+  "host": "store-01",
+  "directory": "/srv/review",
+  "relatedGuide": ["how-to/netdata"],
+  "steps": [
+    {
+      "question": "Netdata ölçümlerinden üretilen io.tsv zaman çizelgesini oku.",
+      "acceptedCommands": ["cat io.tsv"],
+      "expectedOutput": "UTC    await_ms  busy%  sent_kbit/s  drops/s  p95_ms\n02:00  3         28     -46000       0        121\n02:05  85        99     -92000       0        910",
+      "table": true,
+      "hint": "cat ile io.tsv dosyasını göster.",
+      "explanation": "Bu Netdata kaydında eksi işareti çıkış yönünü gösterir. 92.000 kbit/s, 92 Mbit/s eder. Yerel arayüzde düşen paket görünmemesi ağ yolunun tamamını doğrulamaz.",
+      "verification": "Disk ve ağ değerlerini aynı pencereye getirdin."
+    },
+    {
+      "type": "answer",
+      "question": "Yoğun penceredeki disk beklemesi kaç ms?",
+      "acceptedCommands": ["85"],
+      "hint": "await_ms sütununu kullan.",
+      "explanation": "Disk kullanım oranı tek başına yeterli olmaz. Bekleme süresi ve API gecikmesi de artmış."
+    },
+    {
+      "type": "fix",
+      "file": "io.jq",
+      "question": "Ekibin JSON özetinde sda diskini ve eth0 bağlantısını seç. Netdata sent değerini negatif kbit/s biriminden pozitif Mbit/s birimine çevirmek için böleni düzelt.",
+      "template": "[.disks.{{}}.await_ms,\n (.links.{{}}.sent_kbps / {{}}),\n .p95_ms] | @tsv",
+      "fields": [
+        { "label": "Disk", "initial": "sdb", "answers": ["sda"], "hint": "Panelin gösterdiği disk adı." },
+        { "label": "Ağ", "initial": "lo", "answers": ["eth0"], "hint": "Fiziksel arayüzü yaz." },
+        { "label": "Bölen", "initial": "1024", "answers": ["-1000"], "hint": "Yönü tersine çevir. Ağ hızları için ondalık 1000 kullan." }
+      ],
+      "hint": "sda ve eth0 alanlarını kullan. -92000 kbit/s için sonuç 92 Mbit/s olmalı.",
+      "explanation": "Bölme işlemi gönderim yönünü ve birimi düzeltir. Disk okumasını ayrıca MiB/s olarak değerlendireceksin.",
+      "verification": "Ölçüm hedeflerini düzelttin."
+    },
+    {
+      "question": "02:05 örneğinin başlıksız readers.tsv dosyasını ikinci sütundaki MiB/s değerine göre büyükten küçüğe sırala. İlk iki süreci göster.",
+      "acceptedCommands": ["sort -k2,2nr readers.tsv | head -n 2"],
+      "expectedOutput": "backup-copy  182\norders-api   12",
+      "hint": "Başlıksız readers.tsv içinde ikinci sütunu -k2,2nr ile sırala. head -n 2 kullan.",
+      "explanation": "Yedekleme en yüksek disk okumasını yapıyor. Ağ öncesi sıkıştırma nedeniyle 182 MiB/s ham okuma, hat üzerinden taşınan 92 Mbit/s ile birebir eşleşmez.",
+      "verification": "Disk yükünü oluşturan işi buldun."
+    },
+    {
+      "type": "config",
+      "file": "backup-worker.conf",
+      "question": "Uygulamanın kopyalama işinde onaylanan 40 MiB/s okuma sınırını tanımla. Bütünlük doğrulaması açık kalsın.",
+      "template": "read_limit_mib_s = {{}}\nverify = {{}}",
+      "fields": [
+        { "label": "Okuma sınırı", "answers": ["40"], "hint": "Yalnız sayıyı yaz." },
+        { "label": "Doğrulama", "answers": ["true"], "hint": "Mantıksal true kullan." }
+      ],
+      "hint": "Bu ayarlar ekibin yedekleme uygulamasına ait.",
+      "explanation": "Kontrollü denemede yalnız okuma hızı sınırlanır. Yedek bütünlüğü korunur.",
+      "verification": "Yükü kaynakta sınırladın."
+    },
+    {
+      "question": "Yeni denemeyi jq -r -f ve io.jq ile doğrula. Önce peak.json sonra limited.json ver.",
+      "acceptedCommands": ["jq -r -f io.jq peak.json limited.json"],
+      "expectedOutput": "85\t92\t910\n7\t35\t148",
+      "hint": "jq -r -f io.jq ardından iki dosyayı sırala.",
+      "explanation": "Disk beklemesi 85 ms’den 7 ms’ye, p95 910 ms’den 148 ms’ye indi. Ağ trafiği de azaldı. Disk baskısı güçlü bir aday. Yeniden iletimleri ve yedek bitiş saatini kontrol et.",
+      "verification": "Sınırın gecikmeye etkisini ölçtün."
+    },
+    {
+      "type": "decision",
+      "question": "Kopya 03:45’te bitiyor. Son tarih 04:00, doğrulama başarılı ve yeniden iletimlerde artış yok. p95 148 ms. Ne yaparsın?",
+      "choices": [
+        { "text": "Doğrulamayı kapatıp süre kazanırım.", "feedback": "Kopyanın kullanılabilirliğini riske atarsın." },
+        { "text": "Ağı büyütür, sınırı hemen kaldırırım.", "feedback": "Baskı disk tarafındaydı." },
+        { "text": "Sınırı korur, süreyi ve gecikmeyi izlerim." }
+      ],
+      "correct": 2,
+      "hint": "Kopya süresini ve servis etkisini birlikte değerlendir.",
+      "explanation": "İki hedef de sağlandı. Süre uzarsa yeni bir pencere planla.",
+      "verification": "Yedek hedefini servis sağlığıyla birlikte değerlendirdin."
+    }
+  ],
+  "verification": "jq -r -f io.jq peak.json limited.json ile farkı teyit et. Gelecek çalışmada doğrulama ve bitiş saatini kaydet. Sınır yedek hedefini bozarsa onaylı iş planına dön.",
+  "quiz": {
+    "question": "Ağ darboğazı iddiası için hangi ek bulgu anlamlı?",
+    "choices": ["Diskte kalan inode sayısı", "Artan yeniden iletimler", "Yedek dosyasının adı"],
+    "correct": 1,
+    "explanation": "Hat doluluğu, hata ve yeniden iletimler ağ incelemesini destekler."
+  }
+}

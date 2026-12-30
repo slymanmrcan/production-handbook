@@ -214,6 +214,21 @@ Eger kalici endpoint gerekiyorsa reserved public IP kullanin. Ephemeral public I
 
 ## 8. Verify Matrix
 
+Alt ağın kullandığı [rota tablosunda](https://docs.oracle.com/en-us/iaas/tools/oci-cli/latest/oci_cli_docs/cmdref/network/route-table/get.html) önce ağ geçidi kimliğini eşleştirin. Aşağıdaki filtreyi `route.jq` olarak kaydedin.
+
+```text
+.data["route-rules"][]
+| select(.["network-entity-id"] == $id)
+| .destination
+```
+
+```bash
+oci network route-table get --rt-id "$ROUTE_TABLE_ID" | jq -r --arg id "$IG_ID" -f route.jq
+oci network internet-gateway get --ig-id "$IG_ID" | jq -r '.data | .["lifecycle-state"], .["is-enabled"]'
+```
+
+`0.0.0.0/0` doğru hedefe gitse bile `AVAILABLE` durumundaki geçit devre dışı olabilir. Aynı geçidi kullanan diğer rotaları ve alt ağları çıkarın. Etkinleştirme onayından sonra özel ağ sınırlarını da sınayın.
+
 Bu komutlar network mimarisini dogrulamak icin kullanilir:
 
 ```bash

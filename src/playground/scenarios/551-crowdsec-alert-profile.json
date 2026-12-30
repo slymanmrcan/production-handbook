@@ -1,0 +1,91 @@
+{
+  "id": "crowdsec-alert-profile",
+  "title": "CrowdSec alarmından süreli karar üret",
+  "description": "Staging LAPI üzerinde IP alarmı var ama ban oluşmamış. Mevcut IP profili yanlış kapsama bakıyor. Onaylı politika yeni müdahale gerektiren IP alarmları için dört saat.",
+  "category": "Güvenlik",
+  "difficulty": "İleri",
+  "host": "edge-02",
+  "directory": "/srv/review",
+  "relatedGuide": ["security/crowdsec"],
+  "steps": [
+    {
+      "question": "Kişisel verileri ayıklanmış alarm özetini alert.tsv dosyasından oku.",
+      "acceptedCommands": ["cat alert.tsv"],
+      "expectedOutput": "id=71 scope=Ip value=192.0.2.41 remediation=true decisions=0",
+      "hint": "cat ile alert.tsv dosyasını aç.",
+      "explanation": "Alarm işlenmiş, herhangi bir karar üretilmemiş.",
+      "verification": "Alarmın kapsamını ve müdahale bayrağını okudun."
+    },
+    {
+      "type": "answer",
+      "question": "Profilin eşleştirmesi gereken scope değerini aynen yaz.",
+      "acceptedCommands": ["Ip"],
+      "hint": "Büyük I ve küçük p kullan.",
+      "explanation": "Ip tek bir adresi kapsar. Range profillerini değiştirmeden yalnız bu kapsama müdahale et."
+    },
+    {
+      "type": "fix",
+      "file": "/etc/crowdsec/profiles.yaml",
+      "question": "Mevcut IP profilinin filtresini yalnız müdahale bekleyen Ip alarmlarına düzelt. Diğer profilleri koru.",
+      "template": "name: edge_ip\nfilters:\n  - Alert.Remediation == {{}} && Alert.GetScope() == \"{{}}\"",
+      "fields": [
+        { "label": "Müdahale", "initial": "false", "answers": ["true"], "hint": "remediation değerini kullan." },
+        { "label": "Kapsam", "initial": "Range", "answers": ["Ip"], "hint": "Alarmdaki scope değerini koru." }
+      ],
+      "hint": "İki koşul aynı anda sağlanmalı.",
+      "explanation": "Böylece gözlem amaçlı uyarılar bu profilde ban üretmez.",
+      "verification": "Profilin kapsamını düzelttin."
+    },
+    {
+      "type": "config",
+      "file": "/etc/crowdsec/profiles.yaml",
+      "question": "Aynı profile dört saatlik ban ekle. Eşleşmede sonraki profillere geçme.",
+      "template": "decisions:\n  - type: {{}}\n    duration: {{}}\non_success: {{}}",
+      "fields": [
+        { "label": "Tür", "answers": ["ban"], "hint": "Engelleme kararı ban." },
+        { "label": "Süre", "answers": ["4h"], "hint": "Saat için h kullan." },
+        { "label": "Başarı davranışı", "answers": ["break"], "hint": "Profil zincirinden break ile çık." }
+      ],
+      "hint": "Bu profilde tek karar yeterli.",
+      "explanation": "break, eşleşme sonrası başka bir profilin de karar üretmesini önler.",
+      "verification": "Kararın türünü ve ömrünü sınırladın."
+    },
+    {
+      "question": "sudo crowdsec ile /etc/crowdsec/config.yaml dosyasını -t modunda sına. Başarılıysa OK yazdır.",
+      "acceptedCommands": ["sudo crowdsec -c /etc/crowdsec/config.yaml -t && echo OK", "sudo crowdsec -t -c /etc/crowdsec/config.yaml && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "sudo crowdsec -c /etc/crowdsec/config.yaml -t ardından && echo OK kullan.",
+      "explanation": "Ayar testi geçti. Ekip profili staging LAPI üzerinde yükledi. Önceki alarmı saklayıp yeni bir test olayının sonucuna bak.",
+      "verification": "Ayarı devreye almadan sınadın."
+    },
+    {
+      "question": "Ekip aynı adres için yeni bir test alarmı üretti. 192.0.2.41 için önce geçmiş alarmları, ardından etkin kararı sudo cscli ile sorgula.",
+      "acceptedCommands": ["sudo cscli alerts list --ip 192.0.2.41 && sudo cscli decisions list --ip 192.0.2.41"],
+      "expectedOutput": "ID  Value           Reason                Created at\n72  Ip:192.0.2.41   crowdsecurity/ssh-bf  2026-09-18T09:00:00Z\n71  Ip:192.0.2.41   crowdsecurity/ssh-bf  2026-09-18T08:42:15Z\n\nID   Source    Scope:Value    Action  Expiration  Alert ID\n105  crowdsec  Ip:192.0.2.41  ban     3h59m52s    72",
+      "table": true,
+      "hint": "sudo cscli alerts list ve sudo cscli decisions list komutlarına aynı --ip filtresini ekle. && ile bağla.",
+      "explanation": "105 numaralı kararın Alert ID değeri 72. Dört saatten sekiz saniye geçmiş. İlk alarm için geriye dönük bir karar görünmüyor.",
+      "verification": "Yeni alarmın kararını ve süresini doğruladın."
+    },
+    {
+      "type": "decision",
+      "question": "105 numaralı ban kararı LAPI’de görünüyor. Hedefe giden trafiğin gerçekten durduğunu doğrulamak için ne eksik?",
+      "choices": [
+        { "text": "Bouncer’ın son sorgusu, etkin kural ve iki kaynaktan kontrollü erişim denemesi" },
+        { "text": "Eski alarmın tekrar görüntülenmesi", "feedback": "Geçmiş kayıt uygulamayı göstermez." },
+        { "text": "Profil dosyasının değiştirilme tarihi", "feedback": "Dosya tarihi veri yolunu doğrulamaz." }
+      ],
+      "correct": 0,
+      "hint": "LAPI kararını trafiğe uygulayan bileşeni düşün.",
+      "explanation": "Bouncer kararı alıp doğru zincire uygulamalı.",
+      "verification": "Karar ile uygulamayı ayırdın."
+    }
+  ],
+  "verification": "sudo cscli alerts list --ip 192.0.2.41 ve sudo cscli decisions list --ip 192.0.2.41 ile yeni alarm ID’sini eşleştir. sudo cscli bouncers list ile son sorguyu incele.",
+  "quiz": {
+    "question": "on_success hangi aşamayı etkiler?",
+    "choices": ["Günlük rotasyonunu", "Karar süresini", "Sonraki profillerin işlenmesini"],
+    "correct": 2,
+    "explanation": "break eşleşmeden sonra profil değerlendirmesini bitirir."
+  }
+}

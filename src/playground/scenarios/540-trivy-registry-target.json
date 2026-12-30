@@ -1,0 +1,76 @@
+{
+  "id": "trivy-registry-target",
+  "title": "Trivy ile registry’deki Docker imajını tara",
+  "description": "Aynı etiket iki farklı imajda kullanılmış. Docker soketi olmayan temiz CI işinde, doğrulanmış linux/amd64 manifestinin paket bulgularını incele. Trivy güncel veritabanını ve salt okunur registry erişimini kullanıyor.",
+  "category": "Docker",
+  "difficulty": "Orta",
+  "host": "ci-02",
+  "directory": "/srv/ci/cart",
+  "relatedGuide": ["security/trivy"],
+  "steps": [
+    {
+      "question": "İmzalı yayın kaydından çıkarılan image.ref dosyasını oku.",
+      "acceptedCommands": ["cat image.ref"],
+      "expectedOutput": "registry.internal/cart@sha256:7fb60e6c4719d2a4b781df983950ec53bd7664a47251d603e8bdff6a76a1ef09",
+      "hint": "cat ile referansı göster.",
+      "explanation": "İmzalı kayıt tek bir platform manifestini gösteriyor. Etiket yeniden kullanılsa bile bu referans değişmez.",
+      "verification": "Hedefi yayın kaydından aldın."
+    },
+    {
+      "type": "fix",
+      "file": "scan.yaml",
+      "question": "Yalnız uzak registry kaynağını ve istenen platformu seç.",
+      "template": "image:\n  source: [{{}}]\n  platform: {{}}",
+      "fields": [
+        { "label": "İmaj kaynağı", "initial": "docker", "answers": ["remote"], "hint": "Uzak kaynak için remote kullan." },
+        { "label": "Platform", "initial": "linux/arm64", "answers": ["linux/amd64"], "hint": "Sistem ve mimariyi / ile ayır." }
+      ],
+      "hint": "image.source arama sırasını, platform manifest seçimini yönetir.",
+      "explanation": "Paketler platforma göre değişebilir.",
+      "verification": "Registry ve mimariyi sabitledin."
+    },
+    {
+      "type": "config",
+      "file": "scan.yaml",
+      "question": "Aynı dosyaya paket açıkları için tarayıcıyı ve JSON çıktısını ekle.",
+      "template": "scan:\n  scanners: [{{}}]\nformat: {{}}\noutput: cart.json",
+      "fields": [
+        { "label": "Tarayıcı", "answers": ["vuln"], "hint": "Paket açığı tarayıcısının kısa adı vuln." },
+        { "label": "Biçim", "answers": ["json"], "hint": "Küçük harfle yaz." }
+      ],
+      "hint": "scanners listesini tek tarayıcıyla sınırla.",
+      "explanation": "Tarama kapsamı ve rapor türü ayrı ayarlanır.",
+      "verification": "Paket raporunu yapılandırdın."
+    },
+    {
+      "question": "trivy image ile scan.yaml ayarlarını ve image.ref içeriğini kullan. cart.json boş değilse ve ArtifactName tam referansla eşleşiyorsa OK yazdır.",
+      "acceptedCommands": ["ref=$(cat image.ref) && trivy image --config scan.yaml \"$ref\" && test -s cart.json && jq -e --arg ref \"$ref\" '.ArtifactName == $ref' cart.json && echo OK"],
+      "expectedOutput": "true\nOK",
+      "hint": "ref=$(cat image.ref) ile başla. trivy image --config scan.yaml \"$ref\" ve test -s cart.json sonrasında jq -e --arg ref \"$ref\" '.ArtifactName == $ref' cart.json ile karşılaştır. Başarıları && ile bağla.",
+      "explanation": "ArtifactName istenen referansla eşleşti. Bu işlem imzayı doğrulamaz. İmza ve mimariyi güvenilir yayın kaydı sağladı. Varsayılan çıkış kodunda bulgular işi durdurmayabilir.",
+      "verification": "Rapordaki tam imaj referansını yayın kaydıyla karşılaştırdın."
+    },
+    {
+      "question": "jq ile cart.json içindeki Results hedeflerinin Type alanlarını tırnaksız yazdır.",
+      "acceptedCommands": ["jq -r '.Results[].Type' cart.json", "jq -r '.Results[] | .Type' cart.json"],
+      "expectedOutput": "debian\nnode-pkg",
+      "hint": "-r ve .Results[].Type kullan.",
+      "explanation": "İşletim sistemi ve uygulama ayrı sonuçlarda görünüyor.",
+      "verification": "Sonuç türlerini kontrol ettin."
+    },
+    {
+      "type": "answer",
+      "question": "Uygulama bağımlılıklarını gösteren türü aynen yaz.",
+      "acceptedCommands": ["node-pkg"],
+      "hint": "Debian paketleri ilk satırda.",
+      "explanation": "Node.js paketleri de incelenmiş. Yayın için önem filtresini ve bulgu sayısını kontrol et."
+    }
+  ],
+  "verification": "jq -r '.ArtifactName, .Metadata.RepoDigests[]?' cart.json ile imajı kayıtla eşleştir. linux/amd64 bilgisini onaylı manifestten doğrula. Kimlik veya platform uyuşmazsa yayını beklet.",
+  "quiz": {
+    "question": "Etiket yarın başka bir imaja taşınırsa hangi kayıt sabit kalır?",
+    "choices": ["Manifest digest’i", "Etiketin güncel karşılığı", "Son CI işinin numarası"],
+    "correct": 0,
+    "explanation": "Digest içeriği tanımlar."
+  }
+}

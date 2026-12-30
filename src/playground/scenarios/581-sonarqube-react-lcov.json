@@ -1,0 +1,84 @@
+{
+  "id": "sonarqube-react-lcov",
+  "title": "SonarQube ve React için LCOV yollarını düzelt",
+  "description": "React monoreposunda Jest geçiyor, yeni TSX satırlarında kapsam görünmüyor. TSX dönüşümü hazır. Test ve tarama aynı temiz web dizininde, aynı commit üzerinde çalışıyor.",
+  "category": "CI/CD",
+  "difficulty": "Orta",
+  "host": "ci-03",
+  "directory": "/srv/ci/shop/web",
+  "relatedGuide": ["how-to/sonarqube"],
+  "steps": [
+    {
+      "question": "Tarama dizinini doğrula.",
+      "acceptedCommands": ["pwd"],
+      "expectedOutput": "/srv/ci/shop/web",
+      "hint": "Geçerli çalışma dizininin mutlak yolunu yazdıran kabuk komutunu kullan.",
+      "explanation": "Göreli yollar web kökünden çözümlenecek.",
+      "verification": "Tarama kökünü belirledin."
+    },
+    {
+      "type": "config",
+      "file": "jest.config.cjs",
+      "question": "Mevcut Jest ayarında kapsam toplamayı aç. TSX ayarlarını koruyarak coverage dizinine LCOV yaz. Yalnız kapsam alanları gösteriliyor.",
+      "template": "module.exports = {\n  collectCoverage: {{}},\n  coverageDirectory: \"coverage\",\n  coverageReporters: [\"{{}}\"]\n}",
+      "fields": [
+        { "label": "Kapsam", "answers": ["true"], "hint": "JavaScript mantıksal değeri kullan." },
+        { "label": "Raporlayıcı", "answers": ["lcov"], "hint": "LCOV adını küçük harfle yaz." }
+      ],
+      "hint": "Raporlayıcı lcov.info üretmeli.",
+      "explanation": "Jest testleri yürütür ve satır verisini üretir.",
+      "verification": "Jest kapsam çıktısını yapılandırdın."
+    },
+    {
+      "question": "npm test ile Jest’i tek süreçte çalıştır. Ardından coverage/lcov.info içinde ilk SF: satırını göster.",
+      "acceptedCommands": ["npm test -- --runInBand && grep -m 1 '^SF:' coverage/lcov.info", "npm test -- --runInBand && grep -m1 '^SF:' coverage/lcov.info"],
+      "expectedOutput": "PASS tests/Cart.test.tsx\nTests: 24 passed, 24 total\nSF:src/Cart.tsx",
+      "hint": "npm test -- --runInBand ardından && grep -m 1 ile satır başında SF: ara.",
+      "explanation": "Kapsam kaydı kaynak dosyasını web köküne göre gösteriyor.",
+      "verification": "LCOV içindeki kaynak yolunu okudun."
+    },
+    {
+      "type": "answer",
+      "question": "SF: önekinden sonraki göreli kaynak yolunu yaz.",
+      "acceptedCommands": ["src/Cart.tsx"],
+      "hint": "Dosya adındaki büyük C harfini koru.",
+      "explanation": "Kaynak taramasında src dizini bulunmalı."
+    },
+    {
+      "type": "fix",
+      "file": "sonar-project.properties",
+      "question": "Kaynak ve test dizinleri ayrı. TSX için güncel LCOV anahtarını ve web köküne göre rapor yolunu düzelt.",
+      "template": "sonar.projectKey=shop-web\nsonar.sources=src\nsonar.tests=tests\nsonar.{{}}.lcov.reportPaths={{}}\nsonar.qualitygate.wait=true",
+      "fields": [
+        { "label": "Dil anahtarı", "initial": "typescript", "answers": ["javascript"], "hint": "JS ve TS ortak javascript anahtarını kullanır." },
+        { "label": "LCOV yolu", "initial": "web/coverage/lcov.info", "answers": ["coverage/lcov.info"], "hint": "web önekini tekrarlama." }
+      ],
+      "hint": "Tarayıcı zaten web altında çalışıyor.",
+      "explanation": "JavaScript ve TypeScript aynı LCOV ayarını kullanır.",
+      "verification": "Tarayıcıya doğru rapor yolunu verdin."
+    },
+    {
+      "question": "Güvenilir CI tarama adımında LCOV dosyasının dolu olduğunu ve SF kaynağının varlığını sırayla kontrol et. Ardından SonarScanner CLI çalıştır.",
+      "acceptedCommands": ["test -s coverage/lcov.info && test -f src/Cart.tsx && sonar-scanner"],
+      "expectedOutput": "INFO: Sensor JavaScript/TypeScript Coverage\nINFO: Analysing coverage/lcov.info\nINFO: QUALITY GATE STATUS: PASSED",
+      "hint": "test -s ile raporu ve test -f ile TSX dosyasını sına. && ile sonar-scanner çağrısına bağla.",
+      "explanation": "Tarayıcı raporu buldu. Satır kapsamını sunucu görünümüyle de karşılaştır.",
+      "verification": "Analizden önce hem raporu hem örnek kaynak yolunu doğruladın."
+    },
+    {
+      "question": "coverage.tsv özetinde ilk sütunu tam olarak src/Cart.tsx olan satırı awk ile göster.",
+      "acceptedCommands": ["awk '$1 == \"src/Cart.tsx\"' coverage.tsv", "awk -F '\\t' '$1 == \"src/Cart.tsx\"' coverage.tsv"],
+      "expectedOutput": "src/Cart.tsx\tlines_to_cover=40\tuncovered_lines=4",
+      "hint": "awk için tek tırnak içinde $1 == \"src/Cart.tsx\" koşulunu yaz.",
+      "explanation": "40 ölçülebilir satırın 36’sı testte çalışmış. Satır kapsamı %90. Dal kapsamını içeren birleşik coverage metriği farklı olabilir.",
+      "verification": "Dosya düzeyinde satır eşleşmesini doğruladın."
+    }
+  ],
+  "verification": "grep '^SF:' coverage/lcov.info ve git rev-parse HEAD ile dosyaları ve sürümü kontrol et. Tarayıcıda çözülemeyen yol uyarısı kalmamalı.",
+  "quiz": {
+    "question": "LCOV dolu fakat tarayıcı SF yollarını çözemiyor. Neyi karşılaştırırsın?",
+    "choices": ["Analiz kökü ve SF dosya yollarını", "Yalnız Jest testlerinin sayısını", "Arka plan görevinin sıra numarasını"],
+    "correct": 0,
+    "explanation": "İçe aktarılan yollar analizdeki kaynaklarla aynı dosyaları göstermeli."
+  }
+}

@@ -90,6 +90,8 @@ journalctl -u <unit> -b -n 200 --no-pager
 
 ## Verifikasyon
 
+Ödeme p95 yükselirken istek sayısı sabitse işçi kuyruğunu ve banka çağrılarını aynı dakika içinde karşılaştırın. Bir bağımlılık bütün işçileri bekletiyorsa kısa bir pilotta eşzamanlılığı sınırlayın. p95, hata oranı ve retler birlikte azalmalı. Durumu belirsiz ödemeleri tekrar göndermeden önce sağlayıcı kaydıyla uzlaştırın.
+
 Sorun çözüldü demeden önce şu kontrolleri tekrar al:
 
 ```bash

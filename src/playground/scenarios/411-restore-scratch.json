@@ -54,6 +54,19 @@
       "hint": "Hedefi -d restore_test ile belirt ve sorguyu -c ile ilet.",
       "explanation": "Yeni bağlantı da beklenen satır sayısını görüyor. İçerik doğruluğu için iş kurallarını ve son sipariş zamanını da karşılaştır.",
       "verification": "Yüklemeyi bağımsız bağlantıda kayıt sayısıyla doğruladın."
+    },
+    {
+      "type": "decision",
+      "question": "3240 satır geri geldi. İzole uygulama son siparişi açınca satır sayısı aynı kalmasına rağmen tutar farklı çıkıyor. Ne yaparsın?",
+      "choices": [
+        { "text": "Geçişi durdurup aynı andaki iş kaydını karşılaştırırım" },
+        { "text": "COPY ile count eşleştiği için tatbikatı başarılı sayıp kapatırım", "feedback": "Aynı satır sayısı her alanın doğru olduğu anlamına gelmez." },
+        { "text": "Test hedefindeki tutarı elle düzeltip denemeyi başarılı kaydederim", "feedback": "Denetim kanıtı değişir ve asıl neden gizlenir." }
+      ],
+      "correct": 0,
+      "hint": "Veri miktarı ile iş doğruluğunu ayrı ölç.",
+      "explanation": "Doğru arşiv, zaman dilimi ve uygulama sürümünü eşleştir. Tutarları güvenilir işlem kaydıyla doğrulayıp provayı temiz hedefte tekrarla.",
+      "verification": "İş düzeyinde tutarsızlıkta geçişi durdurdun."
     }
   ],
   "verification": "psql -XAt -d restore_test -c 'SELECT count(*) FROM public.orders;' sonucu 3240 olmalı. İzole uygulamada örnek bir siparişi okuyarak testi tamamla.",
@@ -62,5 +75,6 @@
     "choices": ["psql oturumunda eksik tablo izinlerinin otomatik tanımlanması için", "Geri yükleme öncesinde hedef veritabanının anlık yedeğinin alınması için", "psql başarılı görünse bile gzip hatasının işlem sonucuna yansıması için"],
     "correct": 2,
     "explanation": "Boru hattında bir komut başarısız olduğunda pipefail hatayı çağıran sürece iletir. SQL hataları ayrıca ON_ERROR_STOP ile ele alınır."
-  }
+  },
+  "previousStepCount": 6
 }

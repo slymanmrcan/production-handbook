@@ -1,0 +1,86 @@
+{
+  "id": "falco-yaml-exception",
+  "title": "Falco istisnasındaki YAML hatasını düzelt",
+  "description": "Index Refresh kuralının laboratuvar kopyasında onaylı bakım çağrısı için dar bir istisna isteniyor. YAML doğrulaması başarısız. Canlı dosyalar değişmedi. Deneme kopyasında ad ve üst süreç eşleşmesini sına.",
+  "category": "Güvenlik",
+  "difficulty": "İleri",
+  "host": "search-01",
+  "directory": "/srv/review",
+  "relatedGuide": ["security/falco"],
+  "steps": [
+    {
+      "question": "Hata satırını ve son kontrol özetini validation.log dosyasının son iki satırından oku.",
+      "acceptedCommands": ["tail -n 2 validation.log", "tail -2 validation.log"],
+      "expectedOutput": "yaml: line 8: did not find expected key\ncandidate=rejected live=unchanged",
+      "hint": "validation.log sonundan iki satır al.",
+      "explanation": "Yükleme durdu. Mevcut kural izlemeye devam ediyor.",
+      "verification": "Hatalı adayın uygulanmadığını doğruladın."
+    },
+    {
+      "question": "calls.tsv dosyasını açıp onaylı bakım ile diğer çağrıları karşılaştır.",
+      "acceptedCommands": ["cat calls.tsv"],
+      "expectedOutput": "container    parent    proc     approved\nindex-lab    scheduler reindex  yes\nindex-lab    shell     reindex  no\nsearch-prod  scheduler reindex  no",
+      "table": true,
+      "hint": "cat ile calls.tsv dosyasını oku.",
+      "explanation": "Tek başına üst süreç veya konteyner adı yeterli ayrımı sağlamıyor.",
+      "verification": "İstisnanın iki koşulunu belirledin."
+    },
+    {
+      "type": "answer",
+      "question": "Onaylı çağrının üst süreç adı nedir?",
+      "acceptedCommands": ["scheduler"],
+      "hint": "yes satırının ikinci sütununu al.",
+      "explanation": "Aynı üst süreç başka bir konteynerde de görülüyor. İki alanı aynı değer çiftinde eşleştir."
+    },
+    {
+      "type": "fix",
+      "file": "/etc/falco/falco_rules.local.yaml",
+      "question": "Index Refresh içinde hatalı YAML anahtarını ve iki alan için eşitlik listesini düzelt.",
+      "template": "  {{}}\n    - name: approved_index_check\n      fields: [container.name, proc.pname]\n      comps: {{}}",
+      "fields": [
+        { "label": "YAML anahtarı", "initial": "exceptions", "answers": ["exceptions:"], "hint": "Anahtarın sonuna iki nokta ekle." },
+        { "label": "Karşılaştırmalar", "initial": "[=]", "answers": ["[=, =]", "[\"=\", \"=\"]"], "hint": "İki eşitlik işaretini [=, =] biçiminde yaz." }
+      ],
+      "hint": "exceptions bir liste başlatır. Karşılaştırma sayısı alan sayısını izler.",
+      "explanation": "Eksik iki nokta sözdizimini, kısa comps listesi kuralın yapısını bozuyordu.",
+      "verification": "YAML ve alan sayısını düzelttin."
+    },
+    {
+      "type": "config",
+      "file": "/etc/falco/falco_rules.local.yaml",
+      "question": "Aynı istisnanın values satırında yalnız onaylı konteyner ve üst süreci eşleştir.",
+      "template": "      values:\n        - [{{}}, {{}}]",
+      "fields": [
+        { "label": "Konteyner", "answers": ["index-lab"], "hint": "Onaylı satırdaki ilk değer." },
+        { "label": "Üst süreç", "answers": ["scheduler"], "hint": "Onaylı satırdaki ikinci değer." }
+      ],
+      "hint": "fields sırasını koru. İki değer aynı çiftin parçası.",
+      "explanation": "İstisna bu kuralda iki adın eşleştiği her çağrıyı susturur. İsimler kimlik kanıtı sağlamaz. İstisnayı yalnız onaylı test süresi boyunca kullan.",
+      "verification": "İstisnayı onaylı çiftle sınırladın."
+    },
+    {
+      "question": "sudo falco ile /etc/falco altındaki falco_rules.yaml ve falco_rules.local.yaml dosyalarını sırayla ayrı --validate seçenekleriyle sına. Başarılıysa OK yazdır.",
+      "acceptedCommands": ["sudo falco --validate /etc/falco/falco_rules.yaml --validate /etc/falco/falco_rules.local.yaml && echo OK", "sudo falco -V /etc/falco/falco_rules.yaml -V /etc/falco/falco_rules.local.yaml && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "/etc/falco altında falco_rules.yaml ve falco_rules.local.yaml kullan. && echo OK ekle.",
+      "explanation": "Ana makrolar yerel kuraldan önce yüklendi. Olay davranışını ayrıca sınamak gerekir.",
+      "verification": "Kural bağımlılıklarını doğruladın."
+    },
+    {
+      "question": "Ekip üç örneği yeniden oynattı. replay.tsv içindeki konteyner, üst süreç ve alarm sayılarını oku.",
+      "acceptedCommands": ["cat replay.tsv"],
+      "expectedOutput": "container    parent     alerts\nindex-lab    scheduler  0\nindex-lab    shell      1\nsearch-prod  scheduler  1",
+      "hint": "cat ile replay.tsv kayıtlarını incele.",
+      "explanation": "Yalnız onaylı çağrı sustu. Diğer iki gözlem korunuyor.",
+      "verification": "Yanlış pozitif azalırken kontrollerin çalıştığını gördün.",
+      "table": true
+    }
+  ],
+  "verification": "cat replay.tsv ile iki kapsam dışı çağrının da alarm ürettiğini doğrula. Bakım bitince istisnayı kaldır, kuralı yeniden doğrula ve üç çağrıda da alarm bekle.",
+  "quiz": {
+    "question": "Yalnız container.name ile istisna tanımlamanın riski nedir?",
+    "choices": ["Ana dosyanın silinmesi", "Günlüğün iki kez okunması", "Diğer çağrıların gizlenmesi"],
+    "correct": 2,
+    "explanation": "Aynı konteynerde farklı üst süreçler bulunabilir."
+  }
+}

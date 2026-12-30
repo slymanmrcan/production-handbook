@@ -189,6 +189,17 @@ Primary down, standby hazir ise failover prosedurunu sirket standardina gore cal
 
 ## 7. Verification
 
+Ayrılmış yönetim bağlantısından istemci oturumlarını ayırın. Örneğin aşağıdaki sorguyu `pool.sql` dosyasından `psql -XAt -f pool.sql` ile çalıştırın.
+
+```sql
+SELECT application_name, state, count(*)
+FROM pg_stat_activity
+WHERE backend_type = 'client backend'
+GROUP BY 1, 2 ORDER BY 3 DESC;
+```
+
+Bir exporter çok sayıda boş bağlantı tutuyorsa havuz sahibinden sınırı kademeli düşürmesini isteyin. Tüm oturumları sonlandırmayın. Aynı sorguyu tekrarlayın, exporter metrikleri ile uygulama hazır olma yanıtını birlikte izleyin.
+
 | Kontrol | Komut | Beklenen Sonuç |
 | :------ | :---- | :------------- |
 | Servis aktif mi | `systemctl is-active postgresql` | `active` olmalı |

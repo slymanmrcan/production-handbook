@@ -1,0 +1,76 @@
+{
+  "id": "renovate-manager-discovery",
+  "title": "Renovate ile monorepo bağımlılıklarını keşfet",
+  "description": "Pilot depoda yalnız npm güncellemeleri görünüyor. NuGet projesi ve Dockerfile da kapsamda olmalı. Bu depoda başka paket yöneticisi yok.",
+  "category": "CI/CD",
+  "difficulty": "Orta",
+  "host": "ci-04",
+  "directory": "/srv/ci/billing",
+  "relatedGuide": ["how-to/renovate"],
+  "steps": [
+    {
+      "question": "Takip edilen package.json, csproj ve Dockerfile yollarını Git ile listele.",
+      "acceptedCommands": ["git ls-files '*package.json' '*.csproj' '*Dockerfile'"],
+      "expectedOutput": "api/Billing.csproj\napi/Dockerfile\nweb/package.json",
+      "hint": "git ls-files sonrasında *package.json, *.csproj ve *Dockerfile desenlerini ayrı ayrı tırnakla.",
+      "explanation": "Üç farklı dosya biçimi izleniyor.",
+      "verification": "Depodaki paket kaynaklarını buldun."
+    },
+    {
+      "type": "config",
+      "file": "renovate.json",
+      "question": "Yalnız bu pilotta izin verilen listeyi npm, NuGet, Dockerfile sırasıyla tamamla.",
+      "template": "{\n  \"automerge\": false,\n  \"enabledManagers\": [\"npm\", \"{{}}\", \"{{}}\"]\n}",
+      "fields": [
+        { "label": ".NET yöneticisi", "answers": ["nuget"], "hint": "Küçük harfle nuget." },
+        { "label": "İmaj dosyası yöneticisi", "answers": ["dockerfile"], "hint": "Dosya adını küçük harfle gir." }
+      ],
+      "hint": "enabledManagers yalnız listedeki yöneticileri çalıştırır.",
+      "explanation": "NuGet proje dosyasını, dockerfile ise imaj referansını çıkarır.",
+      "verification": "Dosyaları ilgili yöneticilerle eşleştirdin."
+    },
+    {
+      "type": "fix",
+      "file": "renovate.json",
+      "question": "Aynı dosyaya eklenecek kuralda imaj sürümünü sağlayan veri kaynağını düzelt ve digest sabitlemeyi etkinleştir.",
+      "template": "{\n  \"automerge\": false,\n  \"enabledManagers\": [\"npm\", \"nuget\", \"dockerfile\"],\n  \"packageRules\": [{\n    \"matchDatasources\": [\"{{}}\"],\n    \"pinDigests\": {{}}\n  }]\n}",
+      "fields": [
+        { "label": "Veri kaynağı", "initial": "dockerfile", "answers": ["docker"], "hint": "İmaj veri kaynağı docker." },
+        { "label": "Digest sabitle", "initial": "false", "answers": ["true"], "hint": "JSON boolean kullan." }
+      ],
+      "hint": "Dosyayı okuyan yönetici ile sürüm verisinin kaynağını ayır.",
+      "explanation": "dockerfile okunan dosyayı, docker sürüm kaynağını belirler. pinDigests etikete digest eklemeyi önerir. Bu kuralı mevcut yönetici listesiyle aynı JSON nesnesinde sakla.",
+      "verification": "Docker veri kaynağını ve digest politikasını düzelttin."
+    },
+    {
+      "question": "renovate.json dosyasını kurulu renovate-config-validator ile strict ve no-global modlarında denetle. Başarıda OK yazdır.",
+      "acceptedCommands": ["renovate-config-validator --strict --no-global renovate.json && echo OK", "renovate-config-validator --no-global --strict renovate.json && echo OK"],
+      "expectedOutput": "INFO: Validating renovate.json\nOK",
+      "hint": "--strict --no-global ardından renovate.json && echo OK yaz.",
+      "explanation": "Dosya biçimi kabul edildi. Politikanın gerçek etkisini bot kaydından kontrol et.",
+      "verification": "Repo yapılandırmasını doğruladın."
+    },
+    {
+      "question": "Pilotun kökünde kurulu Renovate ile yerel denemeyi yalnız bağımlılık çıkarımı aşamasına kadar çalıştır. Dal veya PR açma.",
+      "acceptedCommands": ["renovate --platform=local --dry-run=extract", "renovate --dry-run=extract --platform=local"],
+      "expectedOutput": "INFO: Dependency extraction complete\n  \"managers\": {\n    \"npm\": {\"fileCount\": 1, \"depCount\": 18},\n    \"nuget\": {\"fileCount\": 1, \"depCount\": 6},\n    \"dockerfile\": {\"fileCount\": 1, \"depCount\": 2}\n  }",
+      "hint": "--platform=local ve --dry-run=extract kullan.",
+      "explanation": "Üç yönetici de kayıt buldu. Bu deneysel yerel deneme yeni sürümleri sorgulamaz. Digest önerisi ve PR içeriği botun ilk gerçek çalışmasında incelenmeli.",
+      "verification": "Dosya keşfini yazma işlemi olmadan sınadın."
+    },
+    {
+      "type": "answer",
+      "question": "NuGet yöneticisi kaç bağımlılık çıkardı?",
+      "acceptedCommands": ["6"],
+      "hint": "nuget içindeki depCount değerini oku.",
+      "explanation": "Bir proje dosyasından altı bağımlılık çıktı. Bu sayı açılacak PR sayısı değildir."
+    }
+  ],
+  "verification": "renovate --platform=local --dry-run=extract ile üç yöneticiyi doğrula. İlk Docker PR’ında kaynak registry, sürüm ve digest’i birlikte incele.",
+  "quiz": {
+    "question": "Dockerfile içindeki imaj için hangi alan docker değerini alır?",
+    "choices": ["matchManagers", "matchDatasources", "matchUpdateTypes"],
+    "correct": 1,
+    "explanation": "dockerfile yöneticidir, docker sürüm verisinin kaynağıdır."
+  }
+}

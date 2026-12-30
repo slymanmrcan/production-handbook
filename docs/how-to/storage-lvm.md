@@ -164,6 +164,8 @@ Buyuk sistemlerde log veya docker storage'u root filesystem'den ayirmak daha guv
 
 ## 8. Verify Matrix
 
+`sudo vgs -o vg_name,vg_free vg_data` çıktısında 24 GiB boş ve 8 GiB rezerv zorunluysa kalın tahsis için üst sınır 16 GiB’dir. 20 GiB talebini sessizce küçültmeyin. Yeni onayı alın. Büyütme sonrası `sudo lvs vg_data` ve `df -hT /srv/data` değerlerini karşılaştırın. Dosya sistemi yönetim alanı nedeniyle farklı görünen rakamları eşitlemek için LV küçültmeyin.
+
 | Kontrol | Komut | Beklenen Sonuc |
 | :------ | :---- | :------------- |
 | Disk görünürlüğü | `lsblk -f` | Yeni disk / partition görünmeli. |

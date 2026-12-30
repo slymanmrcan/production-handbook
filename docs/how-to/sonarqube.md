@@ -19,7 +19,56 @@ sonar.qualitygate.timeout=300
 
 [Quality Gate bekleme ayarı](https://docs.sonarsource.com/sonarqube-server/analyzing-source-code/analysis-parameters/parameters-not-settable-in-ui) analiz sonucunu CI işine taşır. Örnekte tarayıcı sunucunun raporu işlemesini en fazla 300 saniye bekler. [Kapsam raporunu](https://docs.sonarsource.com/sonarqube-server/analyzing-source-code/test-coverage/javascript-typescript-test-coverage) test aracı üretir.
 
-## Doğrulama
+## React ve TypeScript için LCOV
+
+Monorepo’da testleri ve CLI taramasını aynı uygulama kökünde çalıştırın. [Jest ayarlarına](https://jestjs.io/docs/configuration) aşağıdaki alanları ekleyin. Mevcut TSX dönüştürücülerinizi koruyun.
+
+```js
+module.exports = {
+  collectCoverage: true,
+  coverageDirectory: "coverage",
+  coverageReporters: ["lcov"]
+}
+```
+
+```bash
+set -Eeuo pipefail
+pwd
+npm test -- --runInBand
+test -s coverage/lcov.info
+grep -m 1 '^SF:' coverage/lcov.info
+```
+
+Örneğin `SF:src/Cart.tsx` için `test -f src/Cart.tsx` başarılı olmalı. Web dizinindeyseniz rapor yolunun başına tekrar `web/` eklemeyin. JavaScript ve TypeScript için ortak anahtar `sonar.javascript.lcov.reportPaths`. Kaynak ve test yollarını çakıştırmayın.
+
+## .NET için derleme ve kapsam
+
+Kurulu [SonarScanner for .NET](https://docs.sonarsource.com/sonarqube-server/analyzing-source-code/scanners/dotnet/using) ve [dotnet-coverage](https://docs.sonarsource.com/sonarqube-server/analyzing-source-code/test-coverage/dotnet-test-coverage) kullanın. Bu örnekte yalnız bu işe ayrılmış güvenilir runner, tarayıcının [SonarQube.Analysis.xml](https://github.com/SonarSource/sonar-scanner-msbuild/blob/master/docs/SonarQube.Analysis.xml) dosyasını geçici ve salt okunur olarak sağlıyor. İç HTTPS adresi ve proje kapsamlı kimlik bilgisi bu korumalı dosyada bulunuyor. Erişimi iş kullanıcısıyla sınırlayın, dosyayı repoya veya CI çıktılarına koymayın. İş bitiminde geçici ortamı kaldırın.
+
+```bash
+#!/usr/bin/env bash
+set -Eeuo pipefail
+dotnet sonarscanner begin /k:shop-api \
+  /d:sonar.cs.vscoveragexml.reportsPaths=coverage.xml \
+  /d:sonar.qualitygate.wait=true
+dotnet build --no-incremental
+dotnet-coverage collect "dotnet test --no-build" -f xml -o coverage.xml
+test -s coverage.xml
+dotnet sonarscanner end
+```
+
+Çözüm kökünde çalışın. .NET tarayıcısı kapsamı proje dosyalarından belirler. CLI örneğindeki `sonar.sources` ve `sonar.tests` ayarlarını buraya taşımayın. XML raporunu `end` öncesinde üretin. Doğru okuyucunun raporu açtığını ve sunucuda beklenen C# dosyalarına ölçüm geldiğini kontrol edin.
+
+## Yeni kod ve arka plan görevleri
+
+1. [Yeni kod](https://docs.sonarsource.com/sonarqube-server/user-guide/about-new-code) ölçümünü genel kapsamdan ayırın. Örneğin yeni kodda %80 kapsam ve sıfır yeni bulgu isteyen projede genel kapsam %91 olsa bile yeni kapsam %74 ise yayın bekler. [Küçük değişiklikler için varsayılan ayar](https://docs.sonarsource.com/sonarqube-server/quality-standards-administration/managing-quality-gates/introduction-to-quality-gates) kapsam koşulunu 20’den az kapsanabilir yeni satırda atlar. Laboratuvarda 26 satır var. Projenizde hangi koşulların gerçekten değerlendirildiğini sonuç ekranından doğrulayın.
+2. Uyarıyı iş kuralıyla sınayın. Örneğin ağır veya hacimli paket kontrolünde aynı koşul iki kez yazılmışsa yalnız hacimli olan hafif paketi test edin. Önce testin hata verdiğini görün. Koşulu düzeltip testi ve analizi yeniden çalıştırın. Sırf sonucu düzeltmek için dosyayı kapsam dışına çıkarmayın.
+3. CLI zaman aşımında `grep '^ceTaskId=' .scannerwork/report-task.txt` ile görevi bulup [Background Tasks](https://docs.sonarsource.com/sonarqube-server/analyzing-source-code/background-tasks) ekranıyla eşleştirin. `PENDING` kuyrukta bekler. `FAILED` durumunda işleme hatasını inceleyin. `SUCCESS` sonrasında ayrıca Quality Gate sonucunu kontrol edin.
+4. CI iş süresini bekleme sınırıyla uyumlu tutun. GitHub Actions dağıtım işinde `needs: [tests, analysis]` kullanın. Yeniden çalıştırmada görev ID’si değişebilir. Commit ve proje aynı olmalı.
+
+Tam `git rev-parse HEAD` çıktısını, proje anahtarını ve `ceTaskId` değerini aynı CI çalışmasında kaydedin. `SUCCESS` olarak biten görevde Quality Gate `ERROR` olabilir. Örneğin 42 kapsanabilir yeni satırda %66,7 kapsam, %80 sınırını karşılamaz. İlgili dalları sınayan testler ekleyin. Yeni commit ve yeni görev için LCOV aktarımını ve kapı sonucunu tekrar doğrulayın.
+
+## CLI doğrulaması
 
 Temiz bir CI çalışma dizininde proje anahtarını ve bekleme ayarlarını kontrol edin. Testler geçtikten sonra tarayıcıyı çalıştırın.
 

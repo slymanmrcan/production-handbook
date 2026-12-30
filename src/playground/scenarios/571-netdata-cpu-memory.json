@@ -1,0 +1,83 @@
+{
+  "id": "netdata-cpu-memory",
+  "title": "Netdata ile CPU ve RAM baskısını ayır",
+  "description": "Render servisinin işçi sayısı artınca API yavaşladı. Dört çekirdekli, 8 GiB RAM’li sunucuda istek hızı sabit. Netdata ölçümlerini aynı süreli pencerelerde karşılaştır. p95 hedefi 250 ms.",
+  "category": "İzleme",
+  "difficulty": "Orta",
+  "host": "render-01",
+  "directory": "/srv/review",
+  "relatedGuide": ["how-to/netdata"],
+  "steps": [
+    {
+      "question": "Netdata ve API ölçümlerinden üretilen beş dakikalık özetleri baseline.tsv dosyasından oku.",
+      "acceptedCommands": ["cat baseline.tsv"],
+      "expectedOutput": "UTC    user%  system%  iowait%  available_MiB  swap_in/out  p95_ms  workers\n10:00  41     8        1        3270           0/0          142     4\n10:05  89     8        1        3180           0/0          638     16",
+      "table": true,
+      "hint": "cat ile baseline.tsv dosyasını aç.",
+      "explanation": "Kullanıcı CPU zamanı artmış. Kullanılabilir bellek benzer ve iki aralıkta da swap trafiği yok. Öncelikle CPU tüketen süreçleri incele.",
+      "verification": "CPU ve bellek eğilimlerini karşılaştırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Gecikmenin yüksek olduğu pencerede kaç MiB bellek kullanılabilir?",
+      "acceptedCommands": ["3180"],
+      "hint": "10:05 satırında available_MiB sütununu bul.",
+      "explanation": "Tek başına boş RAM yerine geri kazanılabilir alanı da yansıtan kullanılabilir belleği izledin."
+    },
+    {
+      "type": "fix",
+      "file": "compare.jq",
+      "question": "Ekibin JSON özetinde system.cpu boyutları cpu altında, mem.available ve boş RAM ise memory altında. user ile available_mib değerlerini seç.",
+      "template": "[.cpu.{{}}, .memory.{{}}, .p95_ms] | @tsv",
+      "fields": [
+        { "label": "CPU boyutu", "initial": "iowait", "answers": ["user"], "hint": "Kullanıcı alanı user." },
+        { "label": "Bellek ölçüsü", "initial": "free_mib", "answers": ["available_mib"], "hint": "Birimle birlikte available_mib yaz." }
+      ],
+      "hint": "Netdata system.cpu grafiğinde user ve iowait ayrı boyutlardır. Özet belleği available_mib ve free_mib olarak saklar.",
+      "explanation": "Aynı filtre değişiklik öncesinde ve sonrasında uygulanacak.",
+      "verification": "Karşılaştırılabilir ölçüleri seçtin."
+    },
+    {
+      "question": "ps ile komut adını ve CPU yüzdesini azalan CPU sırasıyla göster. Başlık dahil ilk üç satırı al.",
+      "acceptedCommands": ["ps -eo comm,pcpu --sort=-pcpu | head -n 3"],
+      "expectedOutput": "COMMAND         %CPU\nrender-worker   368.0\norders-api       21.0",
+      "hint": "ps -eo comm,pcpu --sort=-pcpu çıktısını head -n 3 ile sınırla.",
+      "explanation": "Çok iş parçacıklı render-worker süreç ömründe ortalama 3,68 çekirdek kullanmış. Ölçüm aralığı Netdata ile aynı olmayabilir. Tek başına bu satır kök nedeni kanıtlamaz.",
+      "verification": "Kaynak artışını süreç verisiyle destekledin."
+    },
+    {
+      "type": "config",
+      "file": "render.conf",
+      "question": "Ekibin render servisinde kuyruk dayanıklı ve işler kontrollü boşaltıldı. 10:00 penceresindeki işçi sayısına dön.",
+      "template": "workers = {{}}",
+      "fields": [
+        { "label": "İşçi sayısı", "answers": ["4"], "hint": "10:00 satırındaki sayıyı kullan." }
+      ],
+      "hint": "Başka ayarı değiştirme.",
+      "explanation": "Ekip değişikliği tek düğümde uyguladı ve yükü sabit tuttu.",
+      "verification": "Tek değişkenli geri alma yaptın."
+    },
+    {
+      "question": "jq -r -f ile compare.jq filtresini önce peak.json sonra recovery.json üzerinde çalıştır.",
+      "acceptedCommands": ["jq -r -f compare.jq peak.json recovery.json"],
+      "expectedOutput": "89\t3180\t638\n43\t3220\t151",
+      "hint": "Dosyaları zaman sırasına göre ver.",
+      "explanation": "Bellek benzer kaldı. CPU ile p95 birlikte geriledi.",
+      "verification": "Geri alma sonrası kullanıcı etkisini ölçtün."
+    },
+    {
+      "type": "answer",
+      "question": "Geri alma sonrasında p95 kaç milisaniye oldu?",
+      "acceptedCommands": ["151"],
+      "hint": "İkinci satırın son değerini yaz.",
+      "explanation": "151 ms hedefin altında. Aynı istek hızında tek ayarı geri alınca CPU ile p95 birlikte düştü. İşçi kaynaklı CPU rekabeti en güçlü açıklama. Kuyruk yaşını ve hata oranını da izle."
+    }
+  ],
+  "verification": "jq -r -f compare.jq peak.json recovery.json çıktısında p95 ve user düşüşünü karşılaştır. Kuyruk yaşının büyümediğini ve hata oranının sabit kaldığını doğrula.",
+  "quiz": {
+    "question": "p95 düştükten sonra kuyruk yaşı sürekli artıyor. Ne incelersin?",
+    "choices": ["İş geliş hızı ve tamamlanan iş sayısı", "Yalnız kullanılmayan RAM yüzdesi", "Sadece son isteğin HTTP durum kodu"],
+    "correct": 0,
+    "explanation": "İşçi sayısı çok düşerse API iyileşirken kuyruk birikebilir. İki hizmet hedefini de izle."
+  }
+}

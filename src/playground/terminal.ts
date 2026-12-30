@@ -1,5 +1,5 @@
 import {
-  checkFields, commandOutput, lessonStatus, matchAnswer, readProgress, solution,
+  checkFields, commandOutput, lessonStatus, matchAnswer, progressTotal, readProgress, solution,
   type ConfigStep, type Progress, type Step, type TerminalStep,
 } from './exercise';
 import type { CatalogItem, Scenario } from './scenarios';
@@ -47,6 +47,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
 
   let scenario: Scenario;
   let progress: Progress;
+  let totalSteps: number;
   let step: Step;
   const history: string[] = [];
   let cursor = 0;
@@ -86,7 +87,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
 
   function save() {
     // Revisiting a finished lesson or changing its quiz must not displace an active one.
-    if (progress.answers.length < scenario.steps.length) {
+    if (progress.answers.length < totalSteps) {
       write('last', scenario.id);
       write('last-guide', home ? null : location.pathname);
     }
@@ -245,12 +246,12 @@ export function setupPlayground(dialog: HTMLDialogElement) {
 
   function showStep() {
     const { index } = progress;
-    const finished = index === scenario.steps.length;
+    const finished = index === totalSteps;
     const stage = finished && scenario.quiz ? '#test-stage' : index === 0 ? '#try-stage' : '#solve-stage';
     dialog.querySelector('.stages [aria-current]')?.removeAttribute('aria-current');
     find(stage).setAttribute('aria-current', 'step');
     find('#test-stage').hidden = !scenario.quiz;
-    find('#counter').textContent = `Adım ${Math.min(index + 1, scenario.steps.length)} / ${scenario.steps.length}`;
+    find('#counter').textContent = `Adım ${Math.min(index + 1, totalSteps)} / ${totalSteps}`;
     Array.from(segments.children).forEach((bar, position) => {
       bar.classList.toggle('active', position <= index);
     });
@@ -266,7 +267,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     options.replaceChildren();
     hint.disabled = answer.disabled = false;
     next.disabled = true;
-    find('#next span').textContent = index === scenario.steps.length - 1 ? 'Özeti gör' : 'Sonraki adım';
+    find('#next span').textContent = index === totalSteps - 1 ? 'Özeti gör' : 'Sonraki adım';
     message();
     const solved = progress.answers.length > index;
     if ('acceptedCommands' in step) {
@@ -291,8 +292,11 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     screen.scrollTop = screen.scrollHeight;
   }
 
-  function start(item: CatalogItem, reset = false) {
+  function start(item: CatalogItem, reset = false, extend = false) {
     progress = readProgress(item, reset ? null : read('scenario:' + scenario.id));
+    totalSteps = extend ? item.counts.length : progressTotal(item, progress);
+    if (extend) progress.index = progress.answers.length;
+    if (item.previousStepCount && totalSteps === item.counts.length) progress.stepCount = totalSteps;
     history.length = 0;
     transcript.replaceChildren();
     find('#category').textContent = scenario.category;
@@ -302,11 +306,11 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     find('#terminal-os').textContent = scenario.os ?? 'Ubuntu 24.04 LTS';
     const guide = [scenario.relatedGuide].flat()[0];
     find<HTMLAnchorElement>('#guide').href = `${import.meta.env.BASE_URL}${guide}/`;
-    segments.replaceChildren(...scenario.steps.map(() => document.createElement('span')));
+    segments.replaceChildren(...scenario.steps.slice(0, totalSteps).map(() => document.createElement('span')));
     summary.hidden = true;
     find('#exercise').hidden = false;
-    if (progress.answers.length === scenario.steps.length) {
-      progress.index = scenario.steps.length;
+    if (progress.answers.length === totalSteps) {
+      progress.index = totalSteps;
       return showStep();
     }
     save();
@@ -383,7 +387,10 @@ export function setupPlayground(dialog: HTMLDialogElement) {
   function finish() {
     find('#exercise').hidden = true;
     summary.hidden = false;
-    find('#review-steps').replaceChildren(...scenario.steps.map(reviewStep));
+    const extra = scenario.steps.length - totalSteps;
+    find('#extend').hidden = !extra;
+    find('#extend').textContent = `Eklenen ${extra} adımı uygula`;
+    find('#review-steps').replaceChildren(...scenario.steps.slice(0, totalSteps).map(reviewStep));
     showQuiz();
     find('#verification').textContent = scenario.verification;
     next.disabled = false;
@@ -542,7 +549,8 @@ export function setupPlayground(dialog: HTMLDialogElement) {
       const title = document.createElement('strong');
       title.textContent = item.title;
       const meta = document.createElement('small');
-      const label = status === 'completed' ? '✓ Tamamlandı' : solved ? `${solved}/${total} adım` : `${total} adım`;
+      const label = total < item.counts.length ? '✓ Tamamlandı · Yeni adımlar var' :
+        status === 'completed' ? '✓ Tamamlandı' : solved ? `${solved}/${total} adım` : `${total} adım`;
       meta.textContent = `${item.category} · ${item.difficulty} · ${item.interactive ? 'Yapılandırma · ' : ''}${label}`;
       button.append(title, meta);
       button.addEventListener('click', () => load(item, matches));
@@ -567,6 +575,10 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     if (related) related.checked = false;
     filter();
     search.focus();
+  });
+  find('#extend').addEventListener('click', () => {
+    start(sequence.find(({ id }) => id === scenario.id)!, false, true);
+    focusInput();
   });
   find('#reset').addEventListener('click', () => {
     if (!confirm(`“${scenario.title}” ilerlemesi sıfırlansın mı? Diğer senaryolar korunacak.`)) return;

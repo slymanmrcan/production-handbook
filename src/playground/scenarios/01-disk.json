@@ -54,11 +54,33 @@
     },
     {
       "type": "answer",
-      "question": "Toplam 38 GB kullanımın en büyük payı hangi alt dizine ait? Tam yolu yaz.",
+      "question": "Hangi alt dizin /var kullanımına en büyük katkıyı yapıyor? Tam yolu yaz.",
       "acceptedCommands": ["/var/log", "/var/log/"],
       "hint": "Toplam satırını dışarıda bırak. 32G değerinin yanındaki dizine bak.",
-      "explanation": "/var/log tek başına 32 GB yer kaplıyor. Temizlik kararı vermeden önce hangi günlüklerin büyüdüğünü araştır."
+      "explanation": "32G günlük verisi var. Önce hangi dosyaların etkin olduğunu, hangi arşivlerin saklama süresini doldurduğunu ayır."
+    },
+    {
+      "type": "decision",
+      "question": "Nöbetçi 12 GiB eski arşivin kopyasını ve bütünlüğünü doğruladı. Saklama süresi dolmuş. Alarm eşiği %90. Hangi müdahaleyi onaya sunarsın?",
+      "choices": [
+        { "text": "En büyük aktif günlüğü boşaltıp servisi yeniden başlatmak", "feedback": "Aktif kanıt kaybolabilir. Saklama onayı yalnız arşivleri kapsıyor." },
+        { "text": "Onaylı arşivleri kaldırıp rotasyonu denetlemek" },
+        { "text": "Önce kök bölümdeki tüm paket önbelleğini temizleyip tekrar ölçmek", "feedback": "Alarm ayrı bağlanmış /var bölümünde. Genel temizlik onay kapsamını aşıyor." }
+      ],
+      "correct": 1,
+      "hint": "Onayın kapsadığı dosyaları ve alarm veren bölümü birlikte değerlendir.",
+      "explanation": "Önce kopyaların geri okunabildiğini doğrula. Aktif dosyayı ve saklama kapsamındaki kayıtları koru.",
+      "verification": "Temizliği doğrulanmış arşivlerle sınırladın."
+    },
+    {
+      "question": "Onaylı taşıma tamamlandı. /var üzerinde alanı ve inode kullanımını sırayla ölç.",
+      "acceptedCommands": ["df -h /var && df -i /var", "df -h /var && df --inodes /var"],
+      "expectedOutput": "Filesystem      Size  Used Avail Use% Mounted on\n/dev/vdb1        40G   26G   13G  67% /var\nFilesystem      Inodes IUsed   IFree IUse% Mounted on\n/dev/vdb1      2621440 157274 2464166    6% /var",
+      "hint": "Aynı yolu iki df sorgusuna ver. İlkinde -h, ikincisinde -i kullan.",
+      "explanation": "Doluluk %98’den %67’ye indi. İnodelar %6 seviyesinde. Alarmı kapatmadan yeni kayıtların yazıldığını ve büyüme hızını doğrula.",
+      "verification": "Alan ve inode ölçümlerini alarm eşiğiyle karşılaştırdın."
     }
   ],
-  "verification": "Sonraki kontrolde sudo du -xhd1 /var/log ile büyük günlük dizinlerini bul. Müdahale sonrasında df -h /var ile kullanımın %90 altına indiğini doğrula."
+  "verification": "sudo du -xhd1 /var/log ile büyüyen günlüğü bul. sudo logrotate -d /etc/logrotate.conf ile politikayı değişiklik yapmadan sına. Bir sonraki rotasyonda yeni kayıtları ve df -h /var ile %90 altındaki doluluğu doğrula.",
+  "previousStepCount": 5
 }

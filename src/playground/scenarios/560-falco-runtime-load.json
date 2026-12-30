@@ -1,0 +1,75 @@
+{
+  "id": "falco-runtime-load",
+  "title": "Falco ile çalışma zamanı izlemeyi geri getir",
+  "description": "Staging’de paket kuralları çalışıyor ama yerel tespitler kayıp. İzlenen dizinlerin dışındaki falco.yaml kopyasını denetle. JSON çıkışı açık ve yerel dosyada Index Refresh kuralı var.",
+  "category": "Güvenlik",
+  "difficulty": "Orta",
+  "host": "search-01",
+  "directory": "/srv/review",
+  "relatedGuide": ["security/falco"],
+  "steps": [
+    {
+      "question": "falco.yaml içinde rules_files: ile başlayan satırdan itibaren dört satır göster. Sonraki bölümün nerede başladığını kontrol et.",
+      "acceptedCommands": ["grep -A 3 '^rules_files:' falco.yaml", "grep -A3 '^rules_files:' falco.yaml"],
+      "expectedOutput": "rules_files:\n  - /etc/falco/falco_rules.yaml\n  - /etc/falco/rules.d\nengine:",
+      "hint": "grep -A 3 ve satır başı filtresi kullan.",
+      "explanation": "engine bölümü başlamadan önce yalnız ana kurallar ve ek dizin var. Ayrı duran yerel dosya listede yok.",
+      "verification": "Etkinleştirilecek kural listesini inceledin."
+    },
+    {
+      "type": "config",
+      "file": "falco.yaml",
+      "question": "Mevcut listeyi ana kurallar, yerel kurallar ve ek dizin sırasıyla tamamla. Dosya adını yaz.",
+      "template": "rules_files:\n  - /etc/falco/falco_rules.yaml\n  - /etc/falco/{{}}\n  - /etc/falco/rules.d",
+      "fields": [
+        { "label": "Yerel kurallar", "answers": ["falco_rules.local.yaml"], "hint": "Ana ada .local ekle." }
+      ],
+      "hint": "Yerel kurallar paket makrolarını kullanıyor.",
+      "explanation": "Yerel dosya paket dosyasından sonra yüklenir.",
+      "verification": "Eksik dosyayı doğru sıraya ekledin."
+    },
+    {
+      "type": "fix",
+      "file": "falco.yaml",
+      "question": "Düğümün desteklediği modern eBPF sürücüsünü seç. Servis günlüğüne standart çıktıyı aç.",
+      "template": "engine:\n  kind: {{}}\nstdout_output:\n  enabled: {{}}",
+      "fields": [
+        { "label": "Motor", "initial": "kmod", "answers": ["modern_ebpf"], "hint": "modern ve ebpf arasına alt çizgi koy." },
+        { "label": "Yerel çıktı", "initial": "false", "answers": ["true"], "hint": "YAML mantıksal değeri yaz." }
+      ],
+      "hint": "Paketin falco-modern-bpf birimi kullanılıyor.",
+      "explanation": "İzleme motoru olayları toplar, stdout_output yerel teslimi sağlar.",
+      "verification": "Motor ve yerel çıkışı yapılandırdın."
+    },
+    {
+      "question": "Aday falco.yaml dosyasını sudo falco -c ile seç. Olay işlemeden başlangıcı dene ve başarılıysa OK yazdır.",
+      "acceptedCommands": ["sudo falco -c falco.yaml --dry-run && echo OK", "sudo falco --dry-run -c falco.yaml && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "--dry-run ve && echo OK ekle.",
+      "explanation": "Başlangıç kontrolü geçti. Ekip adayı yalnız staging’e yükledi. Önceki yapılandırma geri dönüş için saklanıyor.",
+      "verification": "Adayı olay işlemeden sınadın."
+    },
+    {
+      "question": "Kontrollü denemenin local.json kaydından sırasıyla time, rule ve source alanlarını jq ile tırnaksız oku. Yeni test 09:12:00 UTC’de başladı.",
+      "acceptedCommands": ["jq -r '.time, .rule, .source' local.json"],
+      "expectedOutput": "2026-09-18T09:12:01.125000000Z\nIndex Refresh\nsyscall",
+      "hint": "jq -r kullan. local.json alanları .rule ve .source.",
+      "explanation": "Zaman test başlangıcından sonra. Yerel kuralın bu denemede yüklendiğini ve çalıştığını doğruladın.",
+      "verification": "Canlı kural eşleşmesini gördün."
+    },
+    {
+      "type": "answer",
+      "question": "Olayı üreten Falco veri kaynağını yaz.",
+      "acceptedCommands": ["syscall"],
+      "hint": "Son satırdaki kaynağı aynen gir.",
+      "explanation": "Sistem çağrısı izleme hattı bu denemeyi gördü."
+    }
+  ],
+  "verification": "sudo systemctl is-active falco-modern-bpf ve jq -r '.time, .source' local.json ile yeni olayı doğrula. Hata varsa önceki doğrulanmış dosyaya dön ve aynı testi tekrarla.",
+  "quiz": {
+    "question": "Başarılı dry-run sonrasında hangi kanıt gerekir?",
+    "choices": ["Çalışan süreçte yeni test olayı", "Dosyanın değiştirilme zamanı", "Paketin indirme kaydı"],
+    "correct": 0,
+    "explanation": "Başlangıç kontrolü canlı sistem çağrısı işlemez."
+  }
+}

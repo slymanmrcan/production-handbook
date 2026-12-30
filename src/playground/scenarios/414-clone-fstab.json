@@ -45,6 +45,19 @@
       "acceptedCommands": ["f2a8d371-b80f-44a1-a8fa-9ee734a78b15", "UUID=f2a8d371-b80f-44a1-a8fa-9ee734a78b15"],
       "hint": "blkid çıktısındaki kimliği kopyala.",
       "explanation": "Yeni diskin UUID değeri kullanılmalı. Ayrı /boot veya EFI bölümlerini de kendi kimlikleriyle doğrula."
+    },
+    {
+      "type": "decision",
+      "question": "Aynı anda kaynak disk de bağlı. Hedef fstab eski UUID’yi içeriyor. İlk açılış için hangi kararı verirsin?",
+      "choices": [
+        { "text": "Hedefteki UUID düzeltmesi ve önyükleyici kontrolü tamamlanana kadar beklerim" },
+        { "text": "Kaynak bulunduğu sürece eski UUID ile ilk açılış testini başlatırım", "feedback": "Sistem yanlış kök dosya sistemini bağlayabilir." },
+        { "text": "Kurtarma ortamının kendi fstab kaydını değiştirerek hedefi doğrularım", "feedback": "Değişmesi gereken dosya hedef kökün altındaki kayıttır." }
+      ],
+      "correct": 0,
+      "hint": "Kurtarma ortamı, kaynak ve hedef üç ayrı köktür.",
+      "explanation": "Hedefe yazma onayından sonra yalnız hedef kaydı değiştirilmeli. Kaynağı ayırıp ilk açılışta findmnt / ile aygıtı doğrula.",
+      "verification": "Yanlış disk üzerinden başarılı görünen açılışı önledin."
     }
   ],
   "verification": "Düzeltme sonrası hedef ortamda findmnt --verify --tab-file /mnt/yeni-disk/etc/fstab çalıştır. Önyükleyicinin hedef diskini ve arşiv dışında kalan dosya sistemlerini ayrıca doğrula. Açılışı önce izole ortamda dene.",
@@ -53,5 +66,6 @@
     "choices": ["Ayrı /boot içeriğinin de yedeklenip geri yüklendiğini kontrol etmek", "Klonlanan arşivdeki /etc/fstab içinden /boot girdisini kaldırmak", "Kök dosya sisteminin UUID değerini /boot satırında da tekrar kullanmak"],
     "correct": 0,
     "explanation": "Tar farklı bir dosya sistemine geçmediğinde bağlantı noktasının içeriği arşiv dışında kalır."
-  }
+  },
+  "previousStepCount": 5
 }

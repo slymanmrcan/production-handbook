@@ -44,6 +44,26 @@
       "acceptedCommands": ["always", "Restart=always"],
       "hint": "İlk sorgunun sonucuna bak.",
       "explanation": "always normal çıkışları da kapsar. systemctl stop ile yöneticinin istediği durdurma ayrı bir durumdur."
+    },
+    {
+      "type": "fix",
+      "file": "/etc/systemd/system/catalog.service.d/restart.conf",
+      "question": "Paket dosyasını koru. Drop-in içinde yalnız hatalı çıkışlarda yeniden başlatma politikasına dön.",
+      "template": "[Service]\nRestart={{}}",
+      "fields": [
+        { "label": "Politika", "initial": "always", "answers": ["on-failure"], "hint": "Paketin beklenen hata politikasını seç." }
+      ],
+      "hint": "Başarılı çıkışın yeniden başlatma tetiklemediği değeri seç.",
+      "explanation": "Bu ayar hata çıkışları dışında bazı sinyal ve zaman aşımı durumlarını da kapsar.",
+      "verification": "Yalnız yerel override değerini düzelttin."
+    },
+    {
+      "question": "Birim dosyasını doğrula ve systemd tanımlarını yeniden okut. Ardından etkin Restart değerini getir.",
+      "acceptedCommands": ["sudo systemd-analyze verify catalog.service && sudo systemctl daemon-reload && systemctl show catalog -p Restart"],
+      "expectedOutput": "Restart=on-failure",
+      "hint": "verify işleminde .service uzantısını koru. daemon-reload ardından show ile tek özelliği oku.",
+      "explanation": "Yönetici yeni politikayı okudu. Servis sürecini yeniden başlatmadan etkin değeri gördün. Staging üzerinde temiz çıkışta NRestarts artmamalı.",
+      "verification": "Yöneticiye yüklenen politikayı doğruladın."
     }
   ],
   "verification": "journalctl -u catalog -b ile önceki çıkışları incele. Onaylı düzeltme sonrası systemd-analyze verify catalog.service ve sudo systemctl daemon-reload ardından systemctl show catalog -p Restart ile etkin değeri doğrula.",
@@ -52,5 +72,6 @@
     "choices": ["Paketin /usr/lib/systemd/system birim dosyasında", "/etc/systemd/system/catalog.service.d/ altında", "/run/systemd/system altındaki geçici dizinde"],
     "correct": 1,
     "explanation": "Yerel ek dosya paketle gelen ana tanımın üzerine uygulanır ve ayrı yönetilir."
-  }
+  },
+  "previousStepCount": 5
 }

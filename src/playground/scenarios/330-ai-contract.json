@@ -48,6 +48,19 @@
       "acceptedCommands": ["edge", "edge proxy"],
       "hint": "AGENTS.md içindeki ikinci koşulu hatırla.",
       "explanation": "Edge yalnızca API ile paylaştığı proxy ağında kalmalı. Düzeltilmiş dosyanın modelini tekrar kontrol etmeden yayına izin verme."
+    },
+    {
+      "type": "decision",
+      "question": "Compose modeli geçerli, backend internal=true. Edge hâlâ backend üyesi. İnceleme sonucu ne olmalı?",
+      "choices": [
+        { "text": "Öneriyi bekletip edge üyeliğini çıkaran dar bir değişiklik isterim" },
+        { "text": "Ağ internal olduğu için aynı ağdaki edge erişimini güvenli kabul ederim", "feedback": "internal aynı ağın üyelerini birbirinden ayırmaz." },
+        { "text": "Proxy yönlendirmesi için DB’yi de edge ağına eklemeyi öneririm", "feedback": "DB erişim sınırı daha da genişler." }
+      ],
+      "correct": 0,
+      "hint": "Modelin ayrıştırılması ile erişim politikasını ayrı değerlendir.",
+      "explanation": "Düzeltmede edge yalnız ön ağda, API iki ağda, DB yalnız backend üzerinde kalmalı. Aynı politikayı üretilen modelde yeniden sına.",
+      "verification": "Teknik geçerliliğe rağmen ağ ihlalini durdurdun."
     }
   ],
   "verification": "Düzeltme sonrası docker compose config --format json | jq '.services.edge.networks | keys' ile yalnız proxy ağını bekle. Aynı incelemeyi db için yap ve yalnız backend gördüğünü doğrula.",
@@ -56,5 +69,6 @@
     "choices": ["Compose dosyasında tanımlanan ağ adı büyük harf içermiyor", "Geçerli Compose modeli proje izolasyon kuralını ihlal ediyor", "Docker Compose v2 sürümleri internal ağ tanımını desteklemiyor"],
     "correct": 1,
     "explanation": "Compose modeli teknik olarak geçerli olabilir. Projenin erişim kurallarını doğrulamak ayrı bir inceleme adımıdır."
-  }
+  },
+  "previousStepCount": 5
 }

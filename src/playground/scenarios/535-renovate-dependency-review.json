@@ -44,12 +44,12 @@
       "verification": "Dosyayı repo ayarı olarak doğruladın."
     },
     {
-      "question": "İlk güncelleme dalında origin/main ile HEAD arasındaki değişen dosyaların yalnız adlarını ortak atadan itibaren listele.",
-      "acceptedCommands": ["git diff --name-only origin/main...HEAD", "git diff --name-only origin/main...HEAD --"],
-      "expectedOutput": "package-lock.json\npackage.json",
-      "hint": "git diff --name-only ile iki referans arasında üç nokta kullan.",
-      "explanation": "Paket tanımı ve kilit dosyası birlikte değişmiş. Sürüm farkını ve bağımlılık kaynaklarını incele.",
-      "verification": "PR kapsamını dosya listesiyle kontrol ettin."
+      "question": "Güncelleme dalında ortak atadan itibaren package.json ve package-lock.json farkını göster. Ardından bu HEAD için checks.tsv CI özetini oku. Çıktıda ilgili satırlar seçildi.",
+      "acceptedCommands": ["git diff origin/main...HEAD -- package.json package-lock.json && cat checks.tsv", "git diff --no-color origin/main...HEAD -- package.json package-lock.json && cat checks.tsv"],
+      "expectedOutput": "diff --git a/package-lock.json b/package-lock.json\n@@ node_modules/lab-builder @@\n-      \"version\": \"2.3.1\",\n+      \"version\": \"3.0.0\",\n+      \"resolved\": \"https://registry.npmjs.org/lab-builder/-/lab-builder-3.0.0.tgz\",\ndiff --git a/package.json b/package.json\n@@ devDependencies @@\n-    \"lab-builder\": \"2.3.1\"\n+    \"lab-builder\": \"3.0.0\"\nHEAD  registry=approved integrity=verified transitive_changes=0\nHEAD  npm_ci=pass tests=pass build=failed reason=unsupported_legacy_option",
+      "hint": "git diff için üç nokta kullan. -- sonrasında önce manifesti sonra kilit dosyasını sınırla ve son kontrol özetini oku.",
+      "explanation": "Manifest ve kilit dosyası aynı ana sürüme geçiyor. Kaynak ve bütünlük kontrolleri geçmiş ancak eski derleme seçeneği artık desteklenmiyor.",
+      "verification": "Bağımlılık farkını ve başarısız derleme sonucunu birlikte inceledin."
     },
     {
       "type": "answer",
@@ -60,19 +60,19 @@
     },
     {
       "type": "decision",
-      "question": "Geliştirme aracının sürümü 2.3.1’den 3.0.0’a çıkıyor. Bu öneriyi nasıl ele alırsın?",
+      "question": "Testler geçtiği halde bu major PR’ın derlemesi başarısız. Nasıl ilerlersin?",
       "choices": [
-        { "text": "Ana sürüm geçişini ayrı inceleyip test ve derlemeyi çalıştırırım" },
+        { "text": "Birleştirmeyi durdurur, major PR’da eski seçeneği düzeltip temiz kurulum, test ve derlemeyi tekrarlarım" },
         { "text": "Yama grubuna ekleyip otomatik olarak birleştiririm", "feedback": "İlk sayı değiştiği için bu bir major geçişidir." },
         { "text": "Kilit dosyası değişikliğini çıkarıp yalnız paket tanımını alırım", "feedback": "Kilit dosyasıyla paket tanımı uyuşmazsa npm ci başarısız olabilir." }
       ],
       "correct": 0,
       "hint": "Gruplama kuralında hangi iki güncelleme türü bulunuyordu?",
-      "explanation": "Ana sürüm geçişinde uyumsuzluk ihtimali vardır. Sürüm notlarını, kaynak değişikliklerini ve CI sonucunu kontrol et.",
+      "explanation": "Geçiş rehberinden yeni seçeneği kontrol et. Düzeltilen HEAD için bütün kontroller geçmeden birleştirme. Önceki çalışan kilit dosyasını ve imajı geri dönüş için sakla.",
       "verification": "Ana sürüm güncellemesini gruptan ayrı değerlendirdin."
     }
   ],
-  "verification": "renovate-config-validator --strict --no-global renovate.json ve git diff origin/main...HEAD -- package.json package-lock.json ile ayarları ve değişiklikleri doğrula. İncelenen dalı izole CI ortamında test et.",
+  "verification": "renovate-config-validator --strict --no-global renovate.json ve git diff origin/main...HEAD -- package.json package-lock.json ile ayarları ve değişiklikleri doğrula. İncelenen dalı izole CI ortamında test et. PR’ın son commit’inde kilit bütünlüğü, temiz kurulum, test ve derleme sonuçlarının tamamını kontrol et.",
   "quiz": {
     "question": "Renovate yapılandırma doğrulayıcısının başarılı olması neyi gösterir?",
     "choices": ["Paketlerin açık içermediğini", "Uygulama testlerinin geçtiğini", "Botun yapılandırmayı kabul ettiğini"],

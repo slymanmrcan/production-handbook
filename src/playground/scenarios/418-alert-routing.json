@@ -45,6 +45,19 @@
       "hint": "grep HostDown receiver.log çıktısını tail -n 1 ile sınırla.",
       "explanation": "Deneme kanalında teslimat görülüyor. Hedef döndüğünde çözülme bildirimi etkinse onu da kontrol et.",
       "verification": "Uçtan uca teslimatı alıcının kendi kaydıyla doğruladın."
+    },
+    {
+      "type": "decision",
+      "question": "Alıcı için send_resolved etkin. Hedef düzeldi ve alarm Prometheus listesinden düştü. Alıcıda hâlâ yalnız firing var. Tatbikat kapatılabilir mi?",
+      "choices": [
+        { "text": "Prometheus temiz olduğu için alıcıdaki durumu başarılı sayarım", "feedback": "Kuralın kapanması bildirimin teslim edildiğini kanıtlamaz." },
+        { "text": "Teslim süresini bekleyip aynı alarmın resolved kaydını doğrularım" },
+        { "text": "Gerçek üretim hedefine ikinci bir test alarmı göndermeyi denerim", "feedback": "Onay yalnız staging kaydı incelemesini kapsıyor." }
+      ],
+      "correct": 1,
+      "hint": "Aynı instance ve alıcıda durum geçişi arıyorsun.",
+      "explanation": "Teslim süresi aşılırsa bildirim hatalarını ve alıcı ayarını incele. Gerçek kişilere test bildirimi gönderme.",
+      "verification": "Alarmın kapanış teslimini ayrı doğruladın."
     }
   ],
   "verification": "Tatbikat sonrasında curl -fsS http://127.0.0.1:9090/api/v1/alerts ile HostDown kaydının düştüğünü ve grep HostDown receiver.log ile beklenen çözülme bildirimini kontrol et.",
@@ -53,5 +66,6 @@
     "choices": ["Aynı alarm için bildirimlerin hangi aralıkla tekrarlanacağını", "Alarmın firing olması için koşulun kesintisiz sağlanacağı süreyi", "Prometheus üzerinde ilgili metriklerin ne kadar saklanacağını"],
     "correct": 1,
     "explanation": "Kural, ilgili etiket kümesi için koşul değerlendirmelerde devam ederse bekleme süresi sonunda etkinleşir."
-  }
+  },
+  "previousStepCount": 5
 }

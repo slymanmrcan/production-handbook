@@ -1,6 +1,6 @@
 # Maintenance (Temizlik) Scripti
 
-Güncelleme notu: bu sürüm, daha güvenli pruning sınırları, dry-run desteği, daha okunur loglar ve disk/inode kontrolü ile sıkılaştırıldı.
+**Güncelleme** — Varsayılan kip artık denemedir. Planlanan her komut tek satırda görünür. Mevcut zamanlayıcıları gözden geçirin. Gerçek bakım için onaylı planda açıkça `DRY_RUN=0` gerekir.
 
 Bu script, disk doluluğu ve biriken system artifact'ları için planlı bakım işi olarak kullanılmalıdır.
 
@@ -37,6 +37,7 @@ PATH='/usr/sbin:/usr/bin:/sbin:/bin'
 readonly DISK_WARN_PERCENT=85
 readonly JOURNAL_RETENTION="3d"
 readonly SCRIPT_NAME="${0##*/}"
+readonly DRY_RUN="${DRY_RUN-1}"
 readonly ALLOW_VOLUME_PRUNE="${ALLOW_VOLUME_PRUNE:-0}"
 
 log() {
@@ -57,7 +58,8 @@ have() {
 }
 
 run() {
-  if [[ "${DRY_RUN:-0}" == "1" ]]; then
+  if [[ "$DRY_RUN" == "1" ]]; then
+    local IFS=' '
     log "[dry-run] $*"
     return 0
   fi
@@ -87,6 +89,7 @@ check_disk() {
 
 main() {
   require_root
+  [[ "$DRY_RUN" =~ ^[01]$ && "$ALLOW_VOLUME_PRUNE" =~ ^[01]$ ]] || die "invalid maintenance mode"
 
   log "maintenance started"
 
@@ -128,6 +131,14 @@ main "$@"
 
 ## Safety Notları
 
+Değişkenleri doğrudan onaylı çağrıya aktarın. Ayrı satırlarda tanımlanan kabuk değişkenleri yeni süreçte bulunmayabilir. Yetki politikası bu atamaları reddederse durun.
+
+```bash
+sudo ALLOW_VOLUME_PRUNE=0 DRY_RUN=1 /usr/local/bin/maintenance.sh
+```
+
+Çıktıda temizlik komutlarında `[dry-run]` arayın. Genel imaj temizliği geri dönüş imajını etkiliyorsa bu planı çalıştırmayın. Yalnız onaylı önbellek bakımından önce ve sonra `docker system df -v`, `df -h`, `docker image inspect -f '{{.Id}}' orders:2.4.1` ve `docker volume ls -q` sonuçlarını karşılaştırın. Hacim içeriğini izole geri yüklemeyle doğrulayın.
+
 - `docker system prune -af` geri dönüşsüz olabilir; yalnızca bilinçli bakım penceresinde çalıştır
 - `docker volume prune` varsayılan kapalıdır; gerekiyorsa `ALLOW_VOLUME_PRUNE=1` ile aç
 - `journalctl --vacuum-time` retention politikanla uyumlu olmalı
@@ -140,7 +151,7 @@ main "$@"
 | :------ | :---- | :------------- |
 | Syntax doğru mu | `bash -n maintenance.sh` | Parse hatası olmamalı |
 | Lint temiz mi | `shellcheck maintenance.sh` | Kritik hata olmamalı |
-| Dry-run çalışıyor mu | `DRY_RUN=1 ./maintenance.sh` | Komutlar loglanmalı, silme yapılmamalı |
+| Dry-run çalışıyor mu | `sudo ALLOW_VOLUME_PRUNE=0 DRY_RUN=1 /usr/local/bin/maintenance.sh` | Komutlar loglanmalı, silme yapılmamalı |
 | Disk yüzdesi okunuyor mu | `df -P /` | Uygun kullanım yüzdesi dönmeli |
 | Inode yüzdesi okunuyor mu | `df -Pi /` | Inode kullanım yüzdesi dönmeli |
 | Timer ile çalışıyor mu | `systemctl list-timers --all` | Bakım job'u görünmeli |

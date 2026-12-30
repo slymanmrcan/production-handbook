@@ -157,6 +157,8 @@ apt clean
 
 ## 9. Verify Matrix
 
+Bütçe bildirimiyle gelen sahipsiz bir diski kaynak kimliği, gerçek ücret kalemi ve son bağlantı zamanıyla inceleme listesine alın. `detached` diskin atıl olduğunu kanıtlamaz. Kurtarma ve saklama kayıtlarıyla karşılaştırın. Sahip onayı bulunmazsa silme kararını yetkili ekibe iletin.
+
 | Kontrol | Komut / İşlem | Beklenen Sonuç |
 | :------ | :------------ | :------------- |
 | Host disk | `df -h` | Beklenmeyen doluluk olmamalı |

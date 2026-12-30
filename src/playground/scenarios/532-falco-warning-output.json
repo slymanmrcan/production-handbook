@@ -30,12 +30,12 @@
       "verification": "Alarm biçimini ve önem eşiğini düzelttin."
     },
     {
-      "question": "Yerel kural ana dosyadaki makroları kullanıyor. sudo falco ile önce ana, sonra yerel kural dosyasını ayrı --validate seçenekleriyle denetle. Başarılıysa OK yazdır.",
-      "acceptedCommands": ["sudo falco --validate /etc/falco/falco_rules.yaml --validate /etc/falco/falco_rules.local.yaml && echo OK", "sudo falco -V /etc/falco/falco_rules.yaml -V /etc/falco/falco_rules.local.yaml && echo OK"],
+      "question": "Aday dosyalar izole test makinesinde /etc/falco altında. Ana ve yerel kuralları sırayla --validate ile doğrula. Ardından falco.yaml ile --dry-run çalıştır. İki kontrol de geçerse OK yazdır.",
+      "acceptedCommands": ["sudo falco --validate /etc/falco/falco_rules.yaml --validate /etc/falco/falco_rules.local.yaml && sudo falco -c /etc/falco/falco.yaml --dry-run && echo OK", "sudo falco -V /etc/falco/falco_rules.yaml -V /etc/falco/falco_rules.local.yaml && sudo falco -c /etc/falco/falco.yaml --dry-run && echo OK"],
       "expectedOutput": "OK",
-      "hint": "/etc/falco/ altında falco_rules.yaml ve falco_rules.local.yaml dosyalarını sırayla ver. Sona && echo OK ekle.",
-      "explanation": "Kural dosyalarının doğrulanması merkezi teslimi garanti etmez. Test olayının ulaştığını ayrıca kontrol et.",
-      "verification": "Kuralları bağımlılık sırasıyla doğruladın."
+      "hint": "İki adet --validate sonrasında && sudo falco -c /etc/falco/falco.yaml --dry-run && echo OK kullan.",
+      "explanation": "Kural denetimi, değişen çıktı biçimi ve eşik ayarlarını tek başına sınamaz. Olay işlemeden başlangıcı da dene. Hata halinde canlı kopyayı koru.",
+      "verification": "Kuralların sırasını ve aday ayarlarla başlangıcı sınadın."
     },
     {
       "question": "Ekip ayarları uyguladı ve test olayını merkezden event.json olarak aldı. jq ile output_fields altındaki container.name ve proc.name değerlerini ayrı satırlara tırnaksız yazdır.",

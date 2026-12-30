@@ -143,7 +143,7 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
         </div>
       </form>
       <div id="decision" hidden>
-        <div class="decision-title">Mimari karar</div>
+        <div class="decision-title">Karar</div>
         <div id="options" role="group" aria-labelledby="question"></div>
       </div>
       <div class="terminal" role="region" aria-label="Simülasyon terminali">
@@ -194,6 +194,7 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
     <div id="summary" hidden>
       <Icon name="approve-check-circle" size="2.5rem" />
       <h4 tabindex="-1">Senaryoyu tamamladın</h4>
+      <button id="extend" hidden></button>
       <div id="quiz" hidden>
         <strong>Kendini test et</strong>
         <p id="quiz-question"></p>
@@ -753,6 +754,7 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
     border: var(--line);
   }
   #summary { margin-block: 0.75rem; }
+  #extend { margin-top: 0.75rem; color: var(--sl-color-accent-high); background: var(--sl-color-accent-low); }
   #summary, #description, #question, #scenario-title, #category { overflow-wrap: anywhere; }
   #summary :global(svg) { color: var(--success); }
   h4 { font-size: 1.35rem; }

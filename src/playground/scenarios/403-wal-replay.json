@@ -44,6 +44,19 @@
       "hint": "psql -Atc ile parametresiz işlevi SELECT içinde çağır.",
       "explanation": "Uygulama duraklatılmış. Nedeni ve yetkilendirmeyi nöbetçi DBA ile kontrol et. Devam eden bir kurtarma planı olabilir.",
       "verification": "Bekleyen WAL için duraklatma durumunu kontrol ettin."
+    },
+    {
+      "type": "decision",
+      "question": "WAL alınmış ancak uygulama paused. Tatbikat ekibi bu düğümü bir kurtarma noktasında tutuyor olabilir. Ne yaparsın?",
+      "choices": [
+        { "text": "Bekleyen WAL kaybını önlemek için düğümü hemen birincil yaparım", "feedback": "Uygulanmamış veri varken rol değişimi tutarsızlığa yol açabilir." },
+        { "text": "Replikayı trafikten uzak tutup duraklatma amacını sahibine doğrulatırım" },
+        { "text": "Yeni siparişlerin görünmesi için haber vermeden replay başlatırım", "feedback": "Planlı bir kurtarma noktası geri alınamayacak biçimde geçilebilir." }
+      ],
+      "correct": 1,
+      "hint": "Duraklatma bilinçli bir koruma kararı olabilir.",
+      "explanation": "Onayla devam edildikten sonra alınan ve uygulanan konumların yakınsadığını ve son siparişin göründüğünü doğrula.",
+      "verification": "Kurtarma noktasını ve okuma tutarlılığını korudun."
     }
   ],
   "verification": "Yetkili ekip devam kararı verdikten sonra psql -Atc 'SELECT pg_get_wal_replay_pause_state();' ile durumu ve önceki fark sorgusuyla eğilimi izle. Trafik öncesi kaynakla son siparişi karşılaştır.",
@@ -52,5 +65,6 @@
     "choices": ["Fark sıfır göründüğü için replikayı hemen primary yaparım", "Yalnızca replikadaki veri dizininin disk boyutuna bakarım", "Primary WAL konumunu ve aktarım durumunu da karşılaştırırım"],
     "correct": 2,
     "explanation": "Alıcı bağlantısı durmuşsa alınan tüm kayıtlar uygulansa bile kaynakta yeni kayıtlar olabilir."
-  }
+  },
+  "previousStepCount": 5
 }

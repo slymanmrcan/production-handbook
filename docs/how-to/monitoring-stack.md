@@ -338,6 +338,8 @@ Grafana'da ilk bakılacak dashboard'lar:
 
 ## 10. Verify Matrix
 
+Prometheus hazır yanıtı verdiğinde `curl -fsS http://127.0.0.1:9090/api/v1/targets | jq '.data.activeTargets[] | {health,lastScrape,lastError}'` ile son toplama zamanının ilerlediğini inceleyin. [Hedef durumunda](https://prometheus.io/docs/concepts/jobs_instances/) `up=0` son toplamanın başarısız olduğunu gösterir. Tatbikatta `send_resolved` etkinse aynı alarm, instance ve alıcı için firing sonrasında resolved kaydını da bekleyin.
+
 | Kontrol | Komut | Beklenen Sonuç |
 | :------ | :---- | :------------- |
 | Prometheus hazır mı | `curl -fsS http://127.0.0.1:9090/-/ready` | `Ready` dönmeli |

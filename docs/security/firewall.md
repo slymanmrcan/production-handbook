@@ -49,6 +49,10 @@ sudo ufw enable
 
 Çıkış filtresini devreye almadan önce DNS, NTP, paket depoları, log hedefleri, yedekleme ve uygulama bağımlılıklarını envantere alın. Gereken çıkış kurallarını önce ekleyin. Yönetim konsolu açıkken `sudo ufw default deny outgoing` politikasını uygulayın ve bu bağımlılıkları test edin. Docker bridge trafiği için filtreyi Docker ve ağ katmanında ayrıca doğrulayın.
 
+### Belirli bir istemci engelleniyorsa
+
+`sudo ufw status numbered` ile kaynak, hedef ve protokol için ilk eşleşmeyi bulun. Bir ağın 443 engeli genel HTTPS izninden önce gelebilir. Onay tek adrese aitse istisnayı yalnız o adres ve TCP 443 ile sınırlayın. Ekleme öncesinde ve sonrasında numaraları yeniden okuyun. İzinli istemciden HTTPS yanıtını, engelli komşu adresten kısıtlamanın sürdüğünü ve ikinci SSH oturumunu kontrol edin. Geri dönüşte yeni istisnayı güncel konumundan kaldırın.
+
 ## 4. Docker Portları
 
 Docker'ın yayımladığı portlar UFW'nin host giriş kurallarından önce yönlendirilebilir. UFW durumu tek başına container portunun kapsamını göstermez. Docker'ın paket filtreleme kurallarını etkin bırakın. Public portları yalnızca edge proxy için yayınlayın. Uygulama, veritabanı ve admin UI'ı özel ağda tutun veya host erişimi gerekiyorsa loopback'e bağlayın. [Docker Gateway](docker-gateway.md) · [Docker paket filtreleme belgeleri](https://docs.docker.com/engine/network/packet-filtering-firewalls/)
@@ -58,6 +62,8 @@ Docker'ın yayımladığı portlar UFW'nin host giriş kurallarından önce yön
 Sağlayıcı konsolundan `sudo ufw status numbered` ve `sudo ss -lntp` çıktısını kontrol edin. Yönetim IP'niz için doğru porta dar kapsamlı izin ekleyin. Engelleyen bir kural daha önce eşleşiyorsa, kuralları inceleyip yönetim iznini o kuraldan önce `sudo ufw insert NUMARA allow from YONETIM_IP to any port SSH_PORT proto tcp` ile ekleyin. Yeni SSH oturumunu doğrulayıp geçici izinleri gözden geçirin. [SSH erişim kurtarma rehberi](../runbooks/ssh-lockout.md)
 
 ## 6. Doğrulama
+
+Örneğin TCP 443 için ağ engeli güncel listede 3. sıradaysa yalnız onaylı istemci istisnasını önce `sudo ufw --dry-run insert 3 allow from 198.51.100.27 to any port 443 proto tcp` ile inceleyin. [Kural sırasını](https://manpages.ubuntu.com/manpages/noble/man8/ufw.8.html) tekrar okuyun. Uygulamadan sonra aynı engel 4. sıraya kayar. Önceden kaydedilmiş sıra numarasıyla geri alma yapmayın.
 
 ```bash
 sudo ufw status verbose

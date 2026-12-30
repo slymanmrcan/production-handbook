@@ -79,6 +79,8 @@ Bu durumda uygulama sahibiyle birlikte file growth source'u bulun veya volume ex
 
 ## 7. Verification
 
+`df -i /srv/previews` sıfır boş inode gösteriyorsa yeni iş üretimini sınırlayın. `sudo du --inodes -x -d 1 /srv/previews` ile birikimi bulun. Değişiklik zamanı teslim onayı sayılmaz. İş sahibiyle tamamlanmış kayıtları ayırın. Temizlikten sonra IFree artışını, deneme dosyasının oluşturulmasını ve işin tek kez tüketildiğini doğrulayın.
+
 ```bash
 df -iT
 sudo du --inodes -xhd1 /var /tmp /home /opt 2>/dev/null | sort -h

@@ -31,10 +31,10 @@
       "verification": "Yönetim için ayrılan bağlantı payını hesapladın."
     },
     {
-      "question": "pg_stat_activity içindeki client backend oturumlarını application_name ve state alanlarına göre grupla. Sayıyı üçüncü sütunda azalan sırada göster.",
-      "acceptedCommands": ["psql -Atc \"SELECT application_name, state, count(*) FROM pg_stat_activity WHERE backend_type='client backend' GROUP BY 1,2 ORDER BY 3 DESC;\"", "psql -Atc \"SELECT application_name, state, count(*) FROM pg_stat_activity WHERE backend_type='client backend' GROUP BY 1, 2 ORDER BY 3 DESC;\""],
+      "question": "pg_stat_activity içindeki client backend oturumlarını application_name ve state alanlarına göre grupla. Sayıyı üçüncü sütunda azalan sırada göster. Denetlenmiş pool.sql aynı sorguyu içeriyor.",
+      "acceptedCommands": ["psql -Atc \"SELECT application_name, state, count(*) FROM pg_stat_activity WHERE backend_type='client backend' GROUP BY 1,2 ORDER BY 3 DESC;\"", "psql -Atc \"SELECT application_name, state, count(*) FROM pg_stat_activity WHERE backend_type='client backend' GROUP BY 1, 2 ORDER BY 3 DESC;\"", "psql -XAt -f pool.sql"],
       "expectedOutput": "exporter|idle|85\norders|active|12\npsql|active|1",
-      "hint": "psql -Atc ile SELECT application_name, state, count(*) kullan. Filtre sonrası GROUP BY 1,2 ORDER BY 3 DESC yaz.",
+      "hint": "psql -XAt ve -f ile hazır dosyayı kullanabilir veya GROUP BY 1,2 ile gruplayıp ORDER BY 3 DESC ile sıralayabilirsin.",
       "explanation": "85 boşta bağlantı da kapasite tüketiyor. Son satırdaki yönetim bağlantısı dahil 98 oturum görülüyor.",
       "verification": "Bağlantıları uygulama adına ve durumuna göre ayırdın."
     },
@@ -44,6 +44,19 @@
       "acceptedCommands": ["exporter", "exporter havuzu"],
       "hint": "En çok idle bağlantı tutan uygulamanın adını yaz.",
       "explanation": "exporter havuzu çok sayıda bağlantı tutuyor. İş sahibine danışarak yeni işi sınırla ve havuzu kontrollü küçült. Oturumları topluca sonlandırma."
+    },
+    {
+      "type": "decision",
+      "question": "exporter 85 boş bağlantı tutuyor. Sipariş trafiği sürüyor ve yönetim oturumu kullanılabilir. En dar müdahale hangisi?",
+      "choices": [
+        { "text": "Exporter havuzunu sınırlayıp boş bağlantıları kademeli bırakmak" },
+        { "text": "Tüm oturumları sonlandırıp uygulamalara aynı anda tekrar bağlatmak", "feedback": "Aktif siparişleri kesebilir ve yeniden bağlantı dalgası oluşturabilirsin." },
+        { "text": "Bellek bütçesini ölçmeden max_connections değerini artırmak", "feedback": "Yeni bağlantı kapasitesi daha fazla bellek gerektirebilir ve nedeni ortadan kaldırmaz." }
+      ],
+      "correct": 0,
+      "hint": "Bağlantı kullanımını uygulama adına göre karşılaştır.",
+      "explanation": "Yönetim bağlantısını koru. Exporter metriğinin akmaya devam ettiğini, yeni siparişlerin ve readyz kontrolünün düzeldiğini doğrula.",
+      "verification": "Sipariş oturumlarını koruyan havuz müdahalesini seçtin."
     }
   ],
   "verification": "Oturum dağılımını yeniden ölç. curl -fsS http://127.0.0.1:4000/readyz ile orders hazır yanıtını ve journalctl -u orders --since '5 min ago' ile yeni 53300 hatası olmadığını doğrula.",
@@ -52,5 +65,6 @@
     "choices": ["Boştaki uygulama oturumları her saniye kapanır", "Yönetici ayrılmış bağlantı yuvasını kullanabilir", "SELECT 1 sorgusu bağlantı havuzunu tamamen atlar"],
     "correct": 1,
     "explanation": "Yönetim erişimi için tutulan pay normal rollere açık olmayabilir. Son testi uygulama yolu üzerinden yap."
-  }
+  },
+  "previousStepCount": 5
 }

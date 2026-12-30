@@ -134,6 +134,8 @@ Ek olarak su bilgileri kaydedin:
 
 ## 7. Dogrulama
 
+Kalan tek düğüm 2200 istek/dk taşıyabiliyor ve toplam yük 1800 ise ölçülen kapasite payı 400 istek/dk olur. Trafiği kademeli aktarın. Her adımda `tail -n 10 traffic.log` ile yük, 503 ve kuyruk sayılarını izleyin. Kapasite payı kapanırsa aktarımı durdurun. Sorunlu düğümün yayın kaydını inceleme için koruyun.
+
 Incident kapatma karari icin su kriterleri kullanin:
 
 - servis health check geciyor

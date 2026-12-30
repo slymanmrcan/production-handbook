@@ -38,12 +38,12 @@
       "verification": "docker compose logs ile 503 yanıtını veritabanı bağlantı hatasına kadar izledin."
     },
     {
-      "question": "Compose yapılandırmasında tanımlı servis adlarını listele. Yalnızca adları göster.",
+      "question": "Compose tanımındaki servis adlarını listele. Parola ve bağlantı dizelerini gösterme.",
       "acceptedCommands": ["docker compose config --services"],
       "expectedOutput": "db\napi",
-      "hint": "Çalışan süreçler yerine yapılandırmayı incele. docker compose config komutuna --services seçeneğini ekle.",
-      "explanation": "Ortak Compose ağında servisler birbirlerine servis adıyla ulaşabilir. PostgreSQL bu ağda 5432 portunu dinliyor.",
-      "verification": "docker compose config --services ile ağda kullanabileceğin servis adlarını doğruladın."
+      "hint": "config alt komutunda --services görünümünü kullan.",
+      "explanation": "Ortak ağda konteynerler servis adıyla birbirini bulur. API içindeki loopback yine API’ye gider.",
+      "verification": "Veritabanı servisinin adını belirledin."
     },
     {
       "type": "answer",
@@ -51,7 +51,36 @@
       "acceptedCommands": ["db:5432"],
       "hint": "PostgreSQL servisinin adını ve logdaki hedef portu birleştir.",
       "explanation": "db:5432 ortak ağdaki PostgreSQL servisine gider. Bunun için veritabanı portunu host üzerinde yayımlamak gerekmez."
+    },
+    {
+      "type": "fix",
+      "file": "compose.yaml",
+      "question": "API, DB_HOST ve DB_PORT değişkenlerini ayrı okuyor. Hatalı hedefi düzelt. Diğer ayarları koru.",
+      "template": "services:\n  api:\n    environment:\n      DB_HOST: {{}}\n      DB_PORT: \"5432\"",
+      "fields": [
+        { "label": "Hedef", "initial": "127.0.0.1", "answers": ["db"], "hint": "Ortak ağdaki PostgreSQL servisinin adı." }
+      ],
+      "hint": "DB_HOST alanına port ekleme.",
+      "explanation": "Docker’ın dahili DNS kaydı kullanılır. Veritabanına host portu açmak gerekmez.",
+      "verification": "API bağlantısını servis adına yönlendirdin."
+    },
+    {
+      "question": "Onaylı değişikliği sessizce doğrula. Yalnız API’yi bağımlılıklara dokunmadan yeniden oluşturup sağlık kontrolünü bekle.",
+      "acceptedCommands": ["docker compose config -q && docker compose up -d --no-deps --wait api"],
+      "expectedOutput": "[+] Running 1/1\n ✔ Container shop-api-1  Healthy",
+      "hint": "up komutunda -d, --no-deps ve --wait kullan. Hedefi sona yaz.",
+      "explanation": "Compose değişen ortamı konteyneri yeniden oluşturarak uygular. Basit restart yeni değişkenleri yüklemez.",
+      "verification": "Bağımlılıkları koruyarak API’yi yeniledin."
+    },
+    {
+      "question": "127.0.0.1:4000 üzerinden /healthz yanıtında DB durumunu kontrol et.",
+      "acceptedCommands": ["curl -fsS http://127.0.0.1:4000/healthz"],
+      "expectedOutput": "{\"status\":\"ok\",\"database\":\"connected\"}",
+      "hint": "curl ile HTTP hatalarını başarısız say ve yanıt gövdesini oku.",
+      "explanation": "İlk 503 ortadan kalktı. Uygulama kendi veritabanı bağlantısını da doğruluyor.",
+      "verification": "Veritabanına uygulama üzerinden erişimi sınadın."
     }
   ],
-  "verification": "Bağlantı ayarı düzeltildikten sonra docker compose ps ile api durumunun healthy olduğunu, curl -fsS http://127.0.0.1:4000/healthz ile sağlık yanıtını doğrula."
+  "verification": "Bağlantı ayarı düzeltildikten sonra docker compose ps ile api durumunun healthy olduğunu, curl -fsS http://127.0.0.1:4000/healthz ile sağlık yanıtını doğrula.",
+  "previousStepCount": 5
 }

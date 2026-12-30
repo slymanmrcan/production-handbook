@@ -108,6 +108,8 @@ sudo /etc/cron.daily/aide
 
 ## Verification Matrix
 
+`sudo ausearch -k ssh_config -ts today -f /etc/ssh/sshd_config.d/50-policy.conf -i` çıktısında aynı olayın PATH ve SYSCALL kayıtlarını birlikte okuyun. Bir işlem için birden fazla PATH bulunabilir. İşlem yapan hesap ile zaman uyuşsa bile içerik farkı ve etkin SSH politikası onaylanmadan AIDE referansını güncellemeyin.
+
 | Kontrol | Komut | Beklenen Sonuc |
 | :------ | :---- | :------------- |
 | AIDE kurulu mu | `aide --version` | Surum bilgisi donmeli |

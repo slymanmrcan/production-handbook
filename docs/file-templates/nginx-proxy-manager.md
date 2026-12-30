@@ -22,6 +22,10 @@
 
 NPM yönetim paneli (`81/tcp`) asla `0.0.0.0` üzerinde yayınlanmaz; yalnızca `127.0.0.1:81:81` adresine bağlanır. Public web trafiği (`80/443`) `npm_public` ağı üzerinden uygulamalara iletilirken, veritabanı bağlantısı `internal: true` olarak tanımlı ayrı bir `npm_internal` ağında izole edilir.
 
+:::caution[Ortak köprü üzerinden panel erişimi]
+Loopback bağlaması host yayınını sınırlar. [Aynı köprüdeki konteynerler](https://docs.docker.com/engine/network/drivers/bridge/) birbirlerinin dinleyen portlarına erişebilir. Yalnız hosttan yönetim isteniyorsa ağ politikasında uygulama ağlarından NPM’in 81/tcp portuna gidişi engelleyin. NPM’den uygulamanın web portuna gidişi ve yanıt trafiğini koruyun. Kullandığınız ağ sürücüsü bu ayrımı uygulayamıyorsa paneli ayrı bir yönetim sınırında izole etmeden yayına geçmeyin.
+:::
+
 Yeni bir kurulumda `/opt/npm` dizinini ve parola dosyalarını hazırlayın (parola dosyalarını Git dışında tutun):
 
 ```bash
@@ -568,7 +572,9 @@ Beklenen sonuç:
 
 - `docker compose ps` çıktısında `npm_app` (ve varsa `npm_db`) `healthy` görünmeli.
 - `docker port npm_app 81/tcp` çıktısı yalnızca `127.0.0.1:81` dönmeli; yetkili dış bir test noktasından `http://<sunucu>:81` erişilememeli.
-- `docker inspect npm_app --format '{{json .Config.Env}}'` çıktısında ham parola bulunmamalı, yalnızca `...__FILE=/run/secrets/...` yolu görünmeli.
+- Her ortak ağda yetkili bir test istemcisinden önce NPM adını doğrulayın. `curl -sS --connect-timeout 3 -o /dev/null -w '%{http_code}' http://npm_app:81/` bir HTTP yanıtı almamalı. 401 veya 403 de ağ erişimi olduğunu gösterir. DNS hatasını engel saymayın. Test penceresinde ilgili engel sayacını ve hosttan panel erişimini birlikte kontrol edin.
+- Aynı anda dış test istemcisinden 81/tcp engelini, `curl -fsS https://shop.example.com/healthz` ile mağaza yanıtını doğrulayın. Herhangi bir yön beklenenden farklıysa son onaylı izolasyon politikasına dönün.
+- `docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' npm_app | cut -d= -f1` ile yalnız anahtar adlarını inceleyin. Parola için dosya başvurusu kullanılmalı.
 - `npm_public` listesinde `npm_db` veya `production_db` yer almamalı.
 
 ---

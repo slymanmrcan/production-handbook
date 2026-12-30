@@ -125,6 +125,8 @@ Secret gerektiren restore/backup işlerinde password'u komut satırına yazma; `
 
 ## Verify Matrix
 
+Sıkıştırma kontrolü başarılı ancak izole yüklemede gerekli PostgreSQL uzantısı eksikse son sağlam yedeği rotasyondan koruyun. Uzantının uyumlu sürümünü boş bir hedefte hazırlayın. Geri yükleme, kayıt sayıları ve örnek uygulama okuması geçene kadar kurtarma denemesini başarısız olarak kaydedin.
+
 | Kontrol | Komut | Beklenen Sonuç |
 | :------ | :---- | :------------- |
 | Syntax doğru mu | `bash -n backup-db.sh` | Parse hatası olmamalı |

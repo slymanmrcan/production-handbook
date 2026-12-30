@@ -44,6 +44,19 @@
       "acceptedCommands": ["public-edge"],
       "hint": "Kuralın hedefi ve edge-01 etiketi aynı.",
       "explanation": "public-edge etiketini kullanan diğer kuralları da incele. Aynı etiket başka erişimleri etkinleştirebilir."
+    },
+    {
+      "type": "decision",
+      "question": "public-edge etiketi farklı izinlerde de kullanılıyor olabilir. edge-02 için nasıl karar verirsin?",
+      "choices": [
+        { "text": "Yalnız allow-https kuralına bakarak etiketi doğrudan eklerim", "feedback": "Aynı etiketi hedefleyen başka izinler de etkinleşebilir." },
+        { "text": "HTTPS için hedef etiketini kaldırıp VPC genelinde erişim veririm", "feedback": "Yalnız iki edge sunucusu için istenen erişim diğer VM’lere yayılır." },
+        { "text": "Etiketi kullanan tüm kuralları önce incelerim" }
+      ],
+      "correct": 2,
+      "hint": "Aynı etiketi kullanan diğer servis ve portları kontrol et.",
+      "explanation": "Mevcut edge-canary etiketini koru. Onaydan sonra iki edge düğümünde HTTPS ve diğer portların beklenen durumunu karşılaştır.",
+      "verification": "GCP etiketinin ek erişim etkilerini kontrol ettin."
     }
   ],
   "verification": "gcloud compute firewall-rules list --filter='targetTags:public-edge' ile etkilenen kuralları gözden geçir. Onay sonrası iki edge hedefi için ayrı HTTPS kontrolleri yap.",
@@ -52,5 +65,6 @@
     "choices": ["Mevcut VPC alt ağlarının IP aralıkları değişir", "İlgisiz VM’ler de izin kapsamına girebilir", "VM üzerindeki mevcut ağ etiketleri sıfırlanır"],
     "correct": 1,
     "explanation": "Ağ etiketleri aynı ağdaki farklı rolleri ayırır. Yalnızca onaylı edge makineleri kapsamda olmalı."
-  }
+  },
+  "previousStepCount": 5
 }

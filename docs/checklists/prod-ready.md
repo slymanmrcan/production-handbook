@@ -50,6 +50,8 @@ Bu maddeler eksikse Manager onayı ile geçilebilir ama 24 saat içinde düzelti
 
 ## Yayından sonraki ilk 15 dakika { #post-deploy-15-dakika-kontrolu }
 
+Eksik uzantı nedeniyle yarıda kalan geri yükleme sonrası aynı hedefte kalan tabloları başarı kanıtı saymayın. Uyumlu sürümle boş hedefe yapılan yeni prova, kayıt sayısı ve uygulama okuması geçmeden NO-GO kararını kaldırmayın.
+
 Deploy tamamlandıktan sonra "çıktı geçti" demek yetmez. İlk 15 dakikada aşağıdaki kısa tur yapılmalı:
 
 | Kontrol | Komut | Beklenen Sonuç |

@@ -45,6 +45,45 @@
       "acceptedCommands": ["http://prometheus:9090", "http://prometheus:9090/"],
       "hint": "http:// sonrasında Prometheus servis adını, ardından :9090 yaz.",
       "explanation": "Grafana iç ağdaki Prometheus'a servis adıyla bağlanabilir. Bu değişiklik için dışarıya yeni bir port açmaya gerek yok."
+    },
+    {
+      "type": "fix",
+      "file": "grafana/provisioning/datasources/prometheus.yml",
+      "question": "Mevcut Prometheus kaydının URL ve erişim biçimini düzelt. Veri kaynağının adını ve varsa UID değerini koru.",
+      "template": "apiVersion: 1\ndatasources:\n  - name: Prometheus\n    type: prometheus\n    access: {{}}\n    url: {{}}",
+      "fields": [
+        { "label": "Erişim", "initial": "direct", "answers": ["proxy"], "hint": "İsteği Grafana sunucusu göndermeli." },
+        { "label": "Adres", "initial": "http://127.0.0.1:9090", "answers": ["http://prometheus:9090"], "hint": "Ortak ağdaki hizmetin HTTP adresi." }
+      ],
+      "hint": "Sunucu taraflı proxy erişimi ve Compose DNS adını kullan.",
+      "explanation": "Tarayıcının özel ağa erişmesi gerekmez. Ekip onaylı değişiklikte Grafana’ya tanımı yeniden okuttu.",
+      "verification": "Grafana veri kaynağını iç ağa yönlendirdin."
+    },
+    {
+      "type": "config",
+      "file": "Grafana Explore · PromQL",
+      "question": "Aynı veri kaynağında yalnız node-exporter işinin scrape durumunu sorgula.",
+      "template": "{{}}{job=\"{{}}\"}",
+      "fields": [
+        { "label": "Metrik", "answers": ["up"], "hint": "Prometheus’un hedef başına ürettiği başarı metriği." },
+        { "label": "İş", "answers": ["node-exporter"], "hint": "Compose listesinde görülen host metrik işi." }
+      ],
+      "hint": "Bu laboratuvarda job etiketi Compose servis adıyla aynı.",
+      "explanation": "Serinin görünmesi veri kaynağının cevap verdiğini gösterir. Sıfır değeri son toplamanın başarısız olduğunu bildirir.",
+      "verification": "İlgili işi tek sorguda izole ettin."
+    },
+    {
+      "type": "decision",
+      "question": "Explore son örnekte up=0 ve güncel zaman damgası döndürdü. Grafana sorgusu HTTP 200. Sırada ne var?",
+      "choices": [
+        { "text": "Targets ekranında son scrape hatasını incelemek" },
+        { "text": "Grafana veri kaynağını tekrar loopback adresine yönlendirmek", "feedback": "Güncel serinin gelmesi Grafana ile Prometheus arasında erişim olduğunu gösteriyor." },
+        { "text": "HTTP 200 geldiği için veri toplama alarmını kapatmak", "feedback": "Sorgu çalıştı ama hedefin son scrape işlemi hâlâ başarısız." }
+      ],
+      "correct": 0,
+      "hint": "Sorgu teslimi ile hedef durumunu ayrı değerlendir.",
+      "explanation": "İlgili hedefin adresini ve son hatayı gider. Ardışık örneklerde up=1 ve panelde güncel host ölçümleri görülene kadar olayı izle.",
+      "verification": "Veri kaynağı sorununu hedef toplama hatasından ayırdın."
     }
   ],
   "verification": "Onaylı düzeltmeden sonra grep 'url:' grafana/provisioning/datasources/prometheus.yml çıktısını doğrula. Grafana Explore içinde up sorgusuyla serilerin geri geldiğini kontrol et.",
@@ -53,5 +92,6 @@
     "choices": ["Prometheus üzerindeki tüm hedefler sağlıklı", "Alertmanager bildirim kanalı testten başarıyla geçti", "Grafana kendi veritabanıyla iletişim kurabiliyor"],
     "correct": 2,
     "explanation": "Her harici veri kaynağını ilgili bağlantı testi ve örnek bir sorguyla ayrıca kontrol et."
-  }
+  },
+  "previousStepCount": 5
 }

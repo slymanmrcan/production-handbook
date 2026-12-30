@@ -1,0 +1,84 @@
+{
+  "id": "crowdsec-ssh-journal",
+  "title": "CrowdSec için SSH günlüklerini ayrıştır",
+  "description": "Yeni Ubuntu düğümünde SSH yalnız journald kullanıyor. syslog ayrıştırıcısı mevcut, SSH koleksiyonu eksik. Henüz SSH kaynağı tanımlanmamış.",
+  "category": "Güvenlik",
+  "difficulty": "Orta",
+  "host": "edge-02",
+  "directory": "/srv/review",
+  "relatedGuide": ["security/crowdsec"],
+  "steps": [
+    {
+      "question": "sshd sürecinden alınan journal.json kaydında _SYSTEMD_UNIT alanını jq ile tırnaksız oku.",
+      "acceptedCommands": ["jq -r '._SYSTEMD_UNIT' journal.json"],
+      "expectedOutput": "ssh.service",
+      "hint": "journald alanı _SYSTEMD_UNIT.",
+      "explanation": "Birim adını doğrudan kayıt belirliyor.",
+      "verification": "Kaynak birimini buldun."
+    },
+    {
+      "type": "answer",
+      "question": "Filtrede hangi tam birim adı kullanılmalı?",
+      "acceptedCommands": ["ssh.service"],
+      "hint": ".service uzantısını koru.",
+      "explanation": "Bu düğümde journal kayıtları ssh.service ile etiketli. Birim adını her sunucuda kayıttan doğrula."
+    },
+    {
+      "question": "sudo cscli collections install ile crowdsecurity/sshd koleksiyonunu yükle.",
+      "acceptedCommands": ["sudo cscli collections install crowdsecurity/sshd"],
+      "expectedOutput": "Installed crowdsecurity/sshd-logs\nInstalled crowdsecurity/sshd",
+      "hint": "Koleksiyonun adı sshd, hizmet biriminin adı ssh.",
+      "explanation": "Koleksiyon SSH ayrıştırıcısını ve ilgili senaryoları sağlar.",
+      "verification": "Eksik koleksiyonu ekledin."
+    },
+    {
+      "type": "config",
+      "file": "/etc/crowdsec/acquis.d/ssh.yaml",
+      "question": "journalctl kaynağını ve kayıttaki birim filtresini tamamla.",
+      "template": "source: {{}}\njournalctl_filter:\n  - _SYSTEMD_UNIT={{}}",
+      "fields": [
+        { "label": "Kaynak", "answers": ["journalctl"], "hint": "Journal okuyucusunun adını yaz." },
+        { "label": "Birim", "answers": ["ssh.service"], "hint": "journal.json içindeki birimi kullan." }
+      ],
+      "hint": "Filtreye yalnız birim adını ekle.",
+      "explanation": "Tek bir birim okunur. Aynı olayları auth.log üzerinden yeniden toplama.",
+      "verification": "SSH kaynağını daralttın."
+    },
+    {
+      "type": "fix",
+      "file": "/etc/crowdsec/acquis.d/ssh.yaml",
+      "question": "Aynı tanımdaki labels bölümünü standart sistem günlüğü biçimine yönlendir.",
+      "template": "labels:\n  type: {{}}",
+      "fields": [
+        { "label": "Günlük türü", "initial": "nginx", "answers": ["syslog"], "hint": "Sistem günlükleri için syslog seç." }
+      ],
+      "hint": "type dosya adını değil satır biçimini belirtir.",
+      "explanation": "Syslog aşamasından sonra SSH ayrıştırıcısı çalışabilir.",
+      "verification": "Ayrıştırıcı girişini düzelttin."
+    },
+    {
+      "question": "sudo crowdsec ile /etc/crowdsec/config.yaml dosyasını -t modunda sına. Başarılıysa OK yazdır.",
+      "acceptedCommands": ["sudo crowdsec -c /etc/crowdsec/config.yaml -t && echo OK", "sudo crowdsec -t -c /etc/crowdsec/config.yaml && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "sudo crowdsec -c /etc/crowdsec/config.yaml -t ardından && echo OK kullan.",
+      "explanation": "Test başarılı. Ekip doğrulanan ayarı bakım penceresinde yükledi.",
+      "verification": "Ayarı devreye almadan sınadın."
+    },
+    {
+      "question": "Maskelenmiş ssh.log örneğini sudo cscli explain ile syslog olarak çözümle. Ardından yeni SSH olayları için acquisition sayaçlarını göster.",
+      "acceptedCommands": ["sudo cscli explain --file ssh.log --type syslog && sudo cscli metrics show acquisition", "sudo cscli explain --type syslog --file ssh.log && sudo cscli metrics show acquisition"],
+      "expectedOutput": "line: Sep 18 10:12:37 edge-02 sshd[1221]: Failed password for invalid user demo from 192.0.2.8 port 51231 ssh2\n  ├ s00-raw     ✔ crowdsecurity/syslog-logs\n  └ s01-parse   ✔ crowdsecurity/sshd-logs\n\nAcquisition Metrics:\nSource                                 Lines read  Lines parsed\njournalctl:_SYSTEMD_UNIT=ssh.service           12            12",
+      "hint": "--file ssh.log ve --type syslog kullan. Ardından && sudo cscli metrics show acquisition ekle.",
+      "explanation": "Örnek SSH ayrıştırıcısından geçti. Yükleme sonrası sıfırdan başlayan canlı sayaçlarda 12 yeni satır okunmuş ve 12’si ayrıştırılmış.",
+      "verification": "Statik örneği ve canlı journal akışını ayrı ayrı sınadın.",
+      "table": true
+    }
+  ],
+  "verification": "sudo cscli parsers list ve sudo cscli metrics show acquisition ile sshd-logs ve yeni SSH satırlarını doğrula.",
+  "quiz": {
+    "question": "Örnek ayrışırken canlı satır sayısı sıfırsa neyi incelersin?",
+    "choices": ["Ban süresini", "Journal filtresini ve erişim iznini", "Bouncer karar listesini"],
+    "correct": 1,
+    "explanation": "Dosya örneğinin işlenmesi canlı kaynağın okunduğunu kanıtlamaz."
+  }
+}

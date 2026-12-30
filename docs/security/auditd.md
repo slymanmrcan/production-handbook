@@ -156,6 +156,17 @@ sudo aureport -au --failed
 sudo aureport -f --summary
 ```
 
+## Bir dosya değişikliğini oturumla eşleştirin
+
+[FIM](fim.md) uyarısındaki yol ile zaman aralığını kullanın. Örnekte `ssh_config` anahtarı önceden tanımlı. Aynı günün başka oturumlarından gelen kullanıcıları birleştirmeyin.
+
+```bash
+sudo ausearch -k ssh_config -ts today -f /etc/ssh/sshd_config.d/50-policy.conf -i | grep -E 'type=(SYSCALL|PATH)'
+sudo ausearch -a 284 -ts today -i | grep -E 'type=(SYSCALL|PATH)'
+```
+
+İlk sonuçtaki olay numarasını ikinci sorguda kullanın. Aynı makine, zaman ve olay numarasına ait PATH ve SYSCALL kayıtlarını birlikte okuyun. `auid` oturumu açan hesabı, `uid` işlemin gerçek kullanıcı kimliğini gösterir. Başarı durumunu, işlemi ve değişiklik onayını karşılaştırın. Bir kullanıcı adı tek başına onay kanıtı sağlamaz.
+
 ## Sonuç Nasıl Okunur
 
 `ausearch -k <key> -i` çıktısında en kritik alanlar şunlardır:

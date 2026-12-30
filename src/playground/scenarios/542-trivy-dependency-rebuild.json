@@ -1,0 +1,83 @@
+{
+  "id": "trivy-dependency-rebuild",
+  "title": "Trivy bulgusunu bağımlılıktan imaja kadar izle",
+  "description": "Cart servisinde doğrudan npm bağımlılığı için HIGH bulgu var. Bu bağımsız örnekte cart-codec tek engelleyici paket. CI, değişikliği incelemek için dağıtım yetkisi olmayan geçici bir ortam kullanıyor.",
+  "category": "Docker",
+  "difficulty": "Orta",
+  "host": "ci-02",
+  "directory": "/srv/ci/cart",
+  "relatedGuide": ["security/trivy"],
+  "steps": [
+    {
+      "question": "before.json bulgularının paket, kurulu sürüm ve düzeltme sürümünü jq ile TSV olarak çıkar.",
+      "acceptedCommands": ["jq -r '.Results[].Vulnerabilities[]? | [.PkgName, .InstalledVersion, .FixedVersion] | @tsv' before.json"],
+      "expectedOutput": "cart-codec\t2.4.1\t2.4.3",
+      "hint": "jq -r ile .Results[].Vulnerabilities[]? | [.PkgName, .InstalledVersion, .FixedVersion] | @tsv kullan.",
+      "explanation": "Son sütun bu kayıt için düzeltme içeren sürümü gösteriyor.",
+      "verification": "Etkilenen paketi buldun."
+    },
+    {
+      "type": "answer",
+      "question": "Raporda hangi düzeltme sürümü önerilmiş?",
+      "acceptedCommands": ["2.4.3"],
+      "hint": "Üçüncü sütunu oku.",
+      "explanation": "Kilit dosyasını da yeniden üretip test etmelisin."
+    },
+    {
+      "type": "fix",
+      "file": "package.json",
+      "question": "Doğrudan bağımlılığı rapordaki tam sürüme sabitle.",
+      "template": "{\n  \"dependencies\": { \"cart-codec\": \"{{}}\" }\n}",
+      "fields": [
+        { "label": "Paket sürümü", "initial": "2.4.1", "answers": ["2.4.3"], "hint": "Aralık operatörü kullanma." }
+      ],
+      "hint": "FixedVersion değerini kullan.",
+      "explanation": "Bildirilen sürüm değişti. Çözümlenen bağımlılıkları ayrıca doğrula.",
+      "verification": "Manifesti düzelttin."
+    },
+    {
+      "question": "npm install ile yalnız kilidi yenile, betikleri çalıştırma. Ardından git diff ile package.json ve package-lock.json farkını göster.",
+      "acceptedCommands": ["npm install --package-lock-only --ignore-scripts && git diff -- package.json package-lock.json", "npm install --ignore-scripts --package-lock-only && git diff -- package.json package-lock.json"],
+      "expectedOutput": "up to date, audited 42 packages\n... package-lock.json\n-        \"cart-codec\": \"2.4.1\"\n+        \"cart-codec\": \"2.4.3\"\n       \"node_modules/cart-codec\": {\n-        \"version\": \"2.4.1\",\n+        \"version\": \"2.4.3\",\n... package.json\n-    \"cart-codec\": \"2.4.1\"\n+    \"cart-codec\": \"2.4.3\"",
+      "hint": "--package-lock-only --ignore-scripts sonrasına && git diff -- package.json package-lock.json ekle.",
+      "explanation": "Kısaltılmış farkta hem istenen hem çözümlenen sürüm 2.4.3. Ekip tam farkta kaynak, bütünlük ve betikleri inceledi. Ayrı CI işi npm ci && npm test sonrasında yeni cart-42.tar imajını üretti.",
+      "verification": "Betik çalıştırmadan manifest ve kilit değişikliklerini karşılaştırdın."
+    },
+    {
+      "type": "config",
+      "file": "recheck.yaml",
+      "question": "86 test geçti. Derleme işinin cart-42.tar arşivini seç ve raporu after.json olarak kaydet. Eski HIGH ve CRITICAL kapsamı korunsun.",
+      "template": "image:\n  input: {{}}\nscan:\n  scanners: [vuln]\nseverity: [HIGH, CRITICAL]\nexit-code: 2\nformat: json\noutput: {{}}",
+      "fields": [
+        { "label": "Yeni imaj", "answers": ["cart-42.tar"], "hint": "42 numaralı derlemenin arşivi." },
+        { "label": "Yeni rapor", "answers": ["after.json"], "hint": "Önceki raporu koru." }
+      ],
+      "hint": "Önceki raporu kanıt olarak sakla.",
+      "explanation": "Aynı önem seviyelerini koruyarak yeni arşivi seçtin.",
+      "verification": "Yeniden tarama hedefini ayırdın."
+    },
+    {
+      "question": "trivy image ile recheck.yaml kullan. jq -e ile after.json içinde node-pkg hedefinin varlığını ve toplam bulgu sayısının sıfır olduğunu birlikte doğrula.",
+      "acceptedCommands": ["trivy image --config recheck.yaml && jq -e 'any(.Results[]; .Type == \"node-pkg\") and ([.Results[].Vulnerabilities[]?] | length == 0)' after.json"],
+      "expectedOutput": "true",
+      "hint": "--config recheck.yaml ardından && jq -e kullan. Filtre için any(.Results[]; .Type == \"node-pkg\") and ([.Results[].Vulnerabilities[]?] | length == 0) yaz.",
+      "explanation": "Tarama başarılı oldu ve uygulama hedefi raporda mevcut. HIGH veya CRITICAL kayıt kalmadı. Hedef eksik olsaydı boş liste başarı sayılmayacaktı.",
+      "verification": "Yeni arşivin riskini tekrar ölçtün."
+    },
+    {
+      "question": "Yeni imajın packages-42.tsv envanterinde ilk sütunu tam olarak cart-codec olan satırı awk ile göster.",
+      "acceptedCommands": ["awk '$1 == \"cart-codec\"' packages-42.tsv", "awk -F '\\t' '$1 == \"cart-codec\"' packages-42.tsv"],
+      "expectedOutput": "cart-codec\t2.4.3",
+      "hint": "awk içinde $1 == \"cart-codec\" koşulunu tek tırnakla yaz.",
+      "explanation": "Bu arşivin envanterinde tek cart-codec kaydı var ve sürümü 2.4.3. Eski bir geçişli kopya görünseydi ayrıca incelemen gerekirdi.",
+      "verification": "İmajdaki sürümü manifestle eşleştirdin."
+    }
+  ],
+  "verification": "git diff -- package.json package-lock.json ve awk '$1 == \"cart-codec\"' packages-42.tsv ile sürümleri karşılaştır. Arşiv kimliğini CI kaydından doğrula. Eksik rapor, test hatası veya eski sürüm varsa yayını beklet.",
+  "quiz": {
+    "question": "FixedVersion boşsa hangi bilgi eksiktir?",
+    "choices": ["Kurulu sürüm", "Paketin adı", "Bilinen düzeltme sürümü"],
+    "correct": 2,
+    "explanation": "Boş alan riski ortadan kaldırmaz. Etkiyi ve alternatifleri incele."
+  }
+}

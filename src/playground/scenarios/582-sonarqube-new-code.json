@@ -1,0 +1,88 @@
+{
+  "id": "sonarqube-new-code",
+  "title": "SonarQube bulgusunu regresyon testiyle kapat",
+  "description": "Kargo değişikliği 26 yeni ölçülebilir satır içeriyor. Ekip yeni kodda en az %80 kapsam ve sıfır yeni bulgu istiyor. Statik analiz uyarısının gerçek bir davranış hatası olup olmadığını incele.",
+  "category": "CI/CD",
+  "difficulty": "Orta",
+  "host": "ci-03",
+  "directory": "/srv/ci/shop/web",
+  "relatedGuide": ["how-to/sonarqube"],
+  "steps": [
+    {
+      "question": "CI tarafından birleştirilen kalite ve bulgu özetini review.tsv dosyasından oku.",
+      "acceptedCommands": ["cat review.tsv"],
+      "expectedOutput": "commit=43da7f1 coverage=91 new_lines_to_cover=26 new_coverage=74 new_issues=1 gate=ERROR\nsrc/shipping.ts:8  Identical expressions on both sides of ||\nreturn isHeavy || isHeavy",
+      "hint": "review.tsv için cat kullan.",
+      "explanation": "Bu analizde kapsam koşulu etkin. Proje genelinde %91 görülse de yeni kodda kapsam hedefi kaçırılmış ve bir bulgu açılmış.",
+      "verification": "Genel ölçümü yeni koddan ayırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Hedefin altında kalan kapsam metriğinin anahtarını aynen yaz.",
+      "acceptedCommands": ["new_coverage"],
+      "hint": "%74 olan anahtara bak.",
+      "explanation": "Kapsam koşulunu geçmek tek başına yeni bulguyu kapatmaz."
+    },
+    {
+      "type": "decision",
+      "question": "İş kuralı ağır veya büyük hacimli paketlere ek ücret istiyor. Önce ne yaparsın?",
+      "choices": [
+        { "text": "Dosyayı analizden çıkarırım.", "feedback": "Bu değişiklik davranışı düzeltmez." },
+        { "text": "Bulguyu yanlış pozitif işaretlerim.", "feedback": "Büyük ama hafif paketin davranışını henüz sınamadın." },
+        { "text": "Hafif ve büyük hacimli paketi test ederim." }
+      ],
+      "correct": 2,
+      "hint": "Tekrarlanan ifade hangi girdiyi gözden kaçırıyor?",
+      "explanation": "İkinci koşulu tek başına doğru yapan girdi kusuru görünür kılar.",
+      "verification": "Bulguyu iş kuralına göre değerlendirdin."
+    },
+    {
+      "type": "config",
+      "file": "tests/shipping.test.ts",
+      "question": "Mevcut Jest dosyasına hafif ama hacimli paket için test ekle. Argümanlar sırasıyla isHeavy ve isBulky.",
+      "template": "test(\"light but bulky\", () => {\n  expect(extraFee({{}}, {{}})).toBe(true)\n})",
+      "fields": [
+        { "label": "Ağır mı", "answers": ["false"], "hint": "Hafif paket." },
+        { "label": "Hacimli mi", "answers": ["true"], "hint": "Hacimli paket." }
+      ],
+      "hint": "Tırnaksız boolean kullan.",
+      "explanation": "Bu girdi eski mantıkta yanlış sonuç üretmeli.",
+      "verification": "Regresyon testi yazdın."
+    },
+    {
+      "question": "Yalnız shipping.test.ts testini npm test üzerinden çalıştır.",
+      "acceptedCommands": ["npm test -- shipping.test.ts"],
+      "expectedOutput": "FAIL tests/shipping.test.ts\nlight but bulky\nExpected: true\nReceived: false",
+      "hint": "npm test -- ardından test adını gir.",
+      "explanation": "Test iş kuralının sağlanmadığını doğruladı.",
+      "verification": "Kusuru düzeltme öncesinde yeniden ürettin."
+    },
+    {
+      "type": "fix",
+      "file": "src/shipping.ts",
+      "question": "Tekrarlanan ikinci koşulu düzelt. İki bağımsız ölçütten biri yeterli.",
+      "template": "export function extraFee(isHeavy: boolean, isBulky: boolean) {\n  return isHeavy || {{}}\n}",
+      "fields": [
+        { "label": "İkinci koşul", "initial": "isHeavy", "answers": ["isBulky"], "hint": "İkinci parametreyi kullan." }
+      ],
+      "hint": "Mantıksal veya işlemini koru.",
+      "explanation": "Hafif ve hacimli paket artık kapsanır.",
+      "verification": "Hatanın kaynağını düzelttin."
+    },
+    {
+      "question": "Düzeltmeden sonra npm test ile shipping.test.ts testini tekrarla. Başarıda aynı değişikliğin CI özetini recheck.tsv dosyasından oku.",
+      "acceptedCommands": ["npm test -- shipping.test.ts && cat recheck.tsv"],
+      "expectedOutput": "PASS tests/shipping.test.ts\ncommit=7fc92d1 tests=passed new_lines_to_cover=26 new_coverage=83 new_issues=0 gate=OK",
+      "hint": "Başarısız olan testi aynen çalıştır ve && cat recheck.tsv ekle.",
+      "explanation": "Aynı regresyon testi artık geçiyor. CI tam paketi ve yeni analizi tamamlamış. Yeni kod kapsamı %83, açık yeni bulgu yok.",
+      "verification": "Önce başarısız olan testi ve yeni kod koşullarını doğruladın."
+    }
+  ],
+  "verification": "npm test -- shipping.test.ts ve git rev-parse --short HEAD ile davranışı ve revizyonu denetle. SonarQube’da yeni kod koşullarını aynı revizyonda doğrula.",
+  "quiz": {
+    "question": "Yeni kapsam %83 ama bir yeni bulgu kalırsa bu projede sonuç nedir?",
+    "choices": ["Kapsam nedeniyle başarılı", "Önceki sonuç geçerli", "Quality Gate başarısız"],
+    "correct": 2,
+    "explanation": "İki koşulun da sağlanması gerekir."
+  }
+}

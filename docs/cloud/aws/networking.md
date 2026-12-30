@@ -179,6 +179,17 @@ aws ec2 describe-network-acls --output table
 
 ## 12. Verify Matrix
 
+Paylaşılan bir güvenlik grubu değişmeden önce bağlı [ağ arayüzlerini](https://docs.aws.amazon.com/cli/latest/reference/ec2/describe-network-interfaces.html) çıkarın. Bu örnekte hesap ve bölge doğrulandı, `SG_ID` onaylı değişiklikten alındı.
+
+```bash
+GROUP_QUERY='Reservations[].Instances[].SecurityGroups[].GroupId'
+aws ec2 describe-instances --instance-ids "$INSTANCE_ID" --query "$GROUP_QUERY" --output text
+ENI_QUERY='NetworkInterfaces[].[NetworkInterfaceId,Attachment.InstanceId]'
+aws ec2 describe-network-interfaces --filters "Name=group-id,Values=$SG_ID" --query "$ENI_QUERY" --output text
+```
+
+Ek makine veya boş instance kimliği varsa arayüz sahibini doğrulayın. Onay yalnız edge içinse diğer kaynaklara erişim açmayın. Değişiklikten sonra dış HTTPS ve özel servis kısıtlarını birlikte sınayın.
+
 | Kontrol | Komut | Beklenen Sonuç |
 | :------ | :---- | :------------- |
 | VPC listesi | `aws ec2 describe-vpcs --output table` | VPC görünmeli |

@@ -251,7 +251,34 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:5433:127.0.0.1:54321 ops@sunucu.
 
 İkinci terminalde `psql -h 127.0.0.1 -p 5433 -U proje1_user -d proje1_db -W -c 'SELECT current_user;'` ile doğrulayın. İş bittiğinde tüneli kapatın. Ana dosyayla `docker compose -f docker-compose.yml up -d --wait` çalıştırıp `docker port postgres-global` çıktısının boş olduğunu doğrulayın. [UFW tek başına Docker port yayınını sınırlandırmaz.](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw)
 
+### Engelleyici işlemi teşhis edin
+
+Kısıtlı bir izleme oturumunda [pg_read_all_stats](https://www.postgresql.org/docs/16/predefined-roles.html) yetkisini doğrulayın. Bu rol diğer oturumların hassas sorgu metinlerini de görebilir. Normal uygulama hesabına vermeyin.
+
+```bash
+psql -XAtc "SELECT current_user, pg_has_role(current_user, 'pg_read_all_stats', 'USAGE');"
+psql -XAtc "SELECT pid, wait_event_type, wait_event, pg_blocking_pids(pid) FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0;"
+psql -XAtc "SELECT pid, usename, application_name, state, now()-xact_start FROM pg_stat_activity WHERE pid = 4102;"
+```
+
+Son sorguda gözlenen engelleyicinin PID değerini kullanın. Açık migration işlemini sahibine doğrulatın. İşlemi başlatan oturumda onaylı commit veya rollback yapıldıktan sonra bekleme sorgusunu tekrarlayın. İsteklerin başarı oranını ve gecikmesini kontrol edin. Tek bir PID gözlemine dayanarak oturum sonlandırmayın.
+
 ## 5. Faydalı Komutlar
+
+Bekleyenleri seçen sorguyu `waiters.sql` olarak kaydedin. Olay sahibinin onaylı yerel incelemesinde `owner.sql` için `SELECT pid, usename, application_name, state, query FROM pg_stat_activity WHERE pid = 4102;` kullanın. Gözlenen PID değerine göre uyarlayın. Dosyaları ayrı ayrı `psql -XAt -f waiters.sql` ve `psql -XAt -f owner.sql` ile çalıştırın. Sorgu metninde hassas veri bulunabileceğinden dışarı aktarmayın.
+
+Engelin kalktığını kontrol ederken ilk ölçümdeki PID değerlerini koruyun. Aşağıdaki örnek `check.sql` dosyasını `psql -XAt -f check.sql` ile işlem sahibinin müdahalesinden önce ve sonra çalıştırın.
+
+```sql
+SELECT pid, pg_blocking_pids(pid)
+FROM pg_stat_activity
+WHERE pid IN (4218, 4225)
+ORDER BY pid;
+```
+
+[Engelleyici dizisi](https://www.postgresql.org/docs/16/functions-info.html) boşsa ilgili oturum için engel yoktur. Satırın kaybolması oturumun kapandığını da gösterebilir. Aynı zaman penceresinde ödeme p95 ve zaman aşımı sayısını karşılaştırın.
+
+Raporlamada 32 işlemin her biri aynı anda iki adet 64 MiB sıralama alanı kullanırsa yalnız bu alanlar 4 GiB tutar. İşçi sayısını pilotta sınırlayın. Tepe bellek ve `pg_stat_database.temp_bytes` farkını aynı iş yükünde karşılaştırın.
 
 | İşlem                  | Komut                                                                                                  |
 | :--------------------- | :----------------------------------------------------------------------------------------------------- |

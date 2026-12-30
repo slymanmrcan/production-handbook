@@ -32,6 +32,8 @@ This application will be deployed to a hardened Ubuntu LTS server running Docker
 5. **Secrets & CI Hygiene:**
    - Never hardcode secrets or commit `.env`. Maintain `.env.example` with placeholders only.
    - Support file-based secrets (`/run/secrets/...`) where applicable.
+   - Check secret file access as the runtime UID without printing values. Keep database bootstrap and application roles separate.
+   - Use a separate CI account restricted to one root-owned deployment command with no arguments. Do not grant Docker group membership or interactive administrator access.
    - Enforce `gitleaks` in pre-commit (`gitleaks protect --staged --redact`) and CI (`gitleaks git --redact`), and pin all GitHub Actions `uses:` references to full commit SHAs (never mutable tags).
 ```
 

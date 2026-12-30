@@ -1,0 +1,86 @@
+{
+  "id": "netdata-iowait-alarm",
+  "title": "Netdata anomalisinden I/O alarmı oluştur",
+  "description": "Eğitilmiş modeller sapma gösterdi. Disk beklemesinin kullanıcıları etkilediği yükü staging’de yeniden üret. sysadmin bildirim rotası hazır. İki dakikalık ortalama ve nöbetçiye teslim birlikte doğrulanmalı.",
+  "category": "İzleme",
+  "difficulty": "İleri",
+  "host": "store-01",
+  "directory": "/srv/review",
+  "relatedGuide": ["how-to/netdata"],
+  "steps": [
+    {
+      "question": "Anomali oranıyla API gecikmesini birleştiren incident.tsv özetini oku.",
+      "acceptedCommands": ["cat incident.tsv"],
+      "expectedOutput": "UTC    anomalous%  iowait_avg%  p95_ms\n01:55  0.4         2            120\n02:05  12.1        27           910",
+      "table": true,
+      "hint": "cat ile incident.tsv dosyasını aç.",
+      "explanation": "Anomali payı ile CPU’nun I/O bekleme yüzdesi ayrı ölçülerdir.",
+      "verification": "Sapmayı kullanıcı etkisiyle ilişkilendirdin."
+    },
+    {
+      "type": "answer",
+      "question": "Olay sırasındaki ortalama iowait yüzdesini sayı olarak gir.",
+      "acceptedCommands": ["27"],
+      "hint": "02:05 satırında iowait_avg% sütununa bak.",
+      "explanation": "Alarmı doğrudan gözlenen kaynak ölçüsüne bağlayacaksın."
+    },
+    {
+      "type": "config",
+      "file": "/etc/netdata/health.d/orders.conf",
+      "question": "system.cpu grafiğinde iowait için son iki dakikanın ortalamasını al. On saniyede bir değerlendir.",
+      "template": "alarm: orders_io_wait\n   on: {{}}\nlookup: average {{}} of iowait\n every: {{}}\n units: %",
+      "fields": [
+        { "label": "Grafik", "answers": ["system.cpu"], "hint": "CPU grafiğinin kimliğini yaz." },
+        { "label": "Pencere", "answers": ["-2m", "-120s"], "hint": "Geriye dönük iki dakika için -2m kullan." },
+        { "label": "Sıklık", "answers": ["10s"], "hint": "Saniye birimi s." }
+      ],
+      "hint": "lookup geçmişe bakar, every tekrar aralığıdır.",
+      "explanation": "Kısa sıçramalar iki dakikalık pencerede dengelenir.",
+      "verification": "Grafiği ve ölçüm penceresini bağladın."
+    },
+    {
+      "type": "fix",
+      "file": "/etc/netdata/health.d/orders.conf",
+      "question": "Uyarıyı %15, kritik durumu %25 üzerine ayarla. Ekibin mevcut sysadmin bildirim rotasını koru.",
+      "template": " warn: $this > {{}}\n crit: $this > {{}}\n   to: sysadmin",
+      "fields": [
+        { "label": "Uyarı", "initial": "25", "answers": ["15"], "hint": "Düşük eşik önce gelir." },
+        { "label": "Kritik", "initial": "15", "answers": ["25"], "hint": "Yüksek eşik ikinci sırada." }
+      ],
+      "hint": "Yüzde işareti ekleme.",
+      "explanation": "Ekip eşikleri normal trafik ve gecikme geçmişinden seçti.",
+      "verification": "Ters alarm eşiklerini düzelttin."
+    },
+    {
+      "question": "Ajanı yeniden başlatmadan health ayarlarını yükle. Başarıda OK yazdır.",
+      "acceptedCommands": ["sudo netdatacli reload-health && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "sudo netdatacli reload-health ve && echo OK kullan.",
+      "explanation": "Yenileme isteği başarılı. Alarmın yüklendiğini API üzerinden kontrol et.",
+      "verification": "Ölçüm kesintisi olmadan ayarı yükledin."
+    },
+    {
+      "question": "Test yükü iki dakika sürdü. curl -fsS ile http://127.0.0.1:19999/api/v1/alarms?all adresini sorgula. jq -er ile system.cpu.orders_io_wait durumunu göster.",
+      "acceptedCommands": ["curl -fsS 'http://127.0.0.1:19999/api/v1/alarms?all' | jq -er '.alarms[\"system.cpu.orders_io_wait\"].status'"],
+      "expectedOutput": "CRITICAL",
+      "hint": "API adresini tırnak içine al. jq -er '.alarms[\"system.cpu.orders_io_wait\"].status' kullan.",
+      "explanation": "Ortalama %27 iken alarm CRITICAL. Eksik kayıt null döner. jq -e bu durumu hata olarak bildirir.",
+      "verification": "Kritik durumun tetiklendiğini doğruladın."
+    },
+    {
+      "question": "Normal yükte iki dakika sonra recovery.json dosyasından aynı durumu jq -er ile oku. Ardından teslim günlüğü delivery.tsv içinde orders_io_wait kayıtlarını sabit metinle ara.",
+      "acceptedCommands": ["jq -er '.alarms[\"system.cpu.orders_io_wait\"].status' recovery.json && grep -F orders_io_wait delivery.tsv"],
+      "expectedOutput": "CLEAR\n02:07:12Z  store-01  orders_io_wait  CRITICAL  sysadmin  delivered\n02:10:14Z  store-01  orders_io_wait  CLEAR     sysadmin  delivered",
+      "hint": "Önceki jq filtresini recovery.json üzerinde kullan. && grep -F orders_io_wait delivery.tsv ekle.",
+      "explanation": "Alarm temizlendi. Nöbetçi sisteminden alınan teslim günlüğü hem kritik bildirimi hem düzelme mesajını doğruluyor.",
+      "verification": "Alarmın normale döndüğünü ve iki bildirimin teslimini doğruladın."
+    }
+  ],
+  "verification": "sudo journalctl -u netdata -n 30 --no-pager ile yükleme hatalarını denetle. Alarm geçmişinde CRITICAL → CLEAR geçişini ve nöbetçi teslimini doğrula. Hatalıysa önceki dosyayı geri yükleyip sudo netdatacli reload-health çalıştır.",
+  "quiz": {
+    "question": "API’de CRITICAL var, delivery.tsv içinde bu alarm yok. İlk kontrol hangisi?",
+    "choices": ["CPU boyutunu başka bir grafiğe taşımak", "Kritik eşiği düşürmek", "Bildirim rotası ve aktarım hataları"],
+    "correct": 2,
+    "explanation": "Durum hesaplanmış. Teslim kaydını zaman, düğüm, alarm ve hedef rota üzerinden incele."
+  }
+}

@@ -12,7 +12,7 @@ Bir uygulama geliştirirken (ister yeni proje ister mevcut servis) AI asistanın
 | **Runtime** | Docker Engine + Compose v2 (`docker compose`) | Eski `docker-compose` (v1) kullanılmaz. |
 | **Edge / Reverse Proxy** | Nginx (veya Traefik / NPM) | TLS termination burada yapılır; uygulama HTTP dinler. |
 | **Firewall** | UFW (Default Deny Incoming) | Dışarıya sadece `80/tcp`, `443/tcp` ve özel SSH portu (`2222` gibi) açıktır. |
-| **Erişim** | Root login kapalı, key-only SSH (`deployer`) | Admin panelleri (`81`, `9090`, vb.) sadece `127.0.0.1` üzerinden SSH tunnel ile erişilir. |
+| **Erişim** | Root login kapalı, key-only SSH (`ops`), CI için bağımsız, tek komutla sınırlı `deployer` | Admin panelleri (`81`, `9090`, vb.) sadece `127.0.0.1` üzerinden SSH tunnel ile erişilir. |
 
 ---
 

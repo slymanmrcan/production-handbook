@@ -1,0 +1,88 @@
+{
+  "id": "sonarqube-ce-timeout",
+  "title": "SonarQube zaman aşımını görev kimliğiyle teşhis et",
+  "description": "shop-web için f981db3 revizyonunun raporu gönderildi. SonarScanner CLI 60 saniye sonra zaman aşımına uğradı. Aynı projede başka analizler var. Doğru görevin durumunu bulmadan yayıma geçme.",
+  "category": "CI/CD",
+  "difficulty": "İleri",
+  "host": "ci-03",
+  "directory": "/srv/ci/shop/web",
+  "relatedGuide": ["how-to/sonarqube"],
+  "steps": [
+    {
+      "question": "CLI tarafından yazılan .scannerwork/report-task.txt dosyasından ceTaskId= ile başlayan satırı göster.",
+      "acceptedCommands": ["grep '^ceTaskId=' .scannerwork/report-task.txt"],
+      "expectedOutput": "ceTaskId=AX98Qk42wTHg7yYH0jK9",
+      "hint": "grep ile .scannerwork/report-task.txt içinde ceTaskId= satırını ara.",
+      "explanation": "Görev kimliği gönderilen raporu sunucudaki işlemle eşleştirir.",
+      "verification": "Compute Engine görevini buldun."
+    },
+    {
+      "question": "tasks.tsv dosyasından ilk sütunu rapordaki tam ceTaskId olan satırı awk ile seç.",
+      "acceptedCommands": ["awk '$1 == \"AX98Qk42wTHg7yYH0jK9\"' tasks.tsv", "awk -F '\\t' '$1 == \"AX98Qk42wTHg7yYH0jK9\"' tasks.tsv"],
+      "expectedOutput": "AX98Qk42wTHg7yYH0jK9\tproject=shop-web\trevision=f981db3\tstatus=PENDING\tage=61s",
+      "hint": "awk içinde $1 ile ilk sütunu, == ile eşitliği denetle. ID’yi çift tırnak içine al.",
+      "explanation": "Görev bekliyor. Tarayıcı zaman aşımı tek başına Quality Gate veya sunucu işleme hatası göstermez.",
+      "verification": "Bekleme hatasını kalite ihlalinden ayırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Görevin işlenmeyi beklediğini hangi durum değeri gösteriyor?",
+      "acceptedCommands": ["PENDING"],
+      "hint": "status alanını aynen gir.",
+      "explanation": "Bekleyen görev için kalite sonucu varsayma."
+    },
+    {
+      "type": "fix",
+      "file": "sonar-project.properties",
+      "question": "Ekip kuyruk sorununu giderdi. İlk görev tamamlandı, başarısız CI işi için aynı commit yeniden analiz edilecek. Sonucu bekle ve tarayıcı bütçesini 300 saniyeye çıkar.",
+      "template": "sonar.qualitygate.wait=true\nsonar.qualitygate.timeout={{}}",
+      "fields": [
+        { "label": "Bekleme süresi", "initial": "60", "answers": ["300"], "hint": "Saniye cinsinden sayı yaz." }
+      ],
+      "hint": "Beş dakika kaç saniye?",
+      "explanation": "Bu ayar yalnız tarayıcının bekleme sınırını değiştirir. Sunucu kapasitesini artırmaz.",
+      "verification": "Bekleme bütçesini düzenledin."
+    },
+    {
+      "type": "config",
+      "file": ".github/workflows/quality.yml",
+      "question": "GitHub Actions içinde deploy işini hem tests hem analysis başarısına bağla. Bu sırayı kullan.",
+      "template": "needs: [{{}}, {{}}]\nenvironment: production",
+      "fields": [
+        { "label": "Test işi", "answers": ["tests"], "hint": "Test işinin adı tests." },
+        { "label": "Analiz işi", "answers": ["analysis"], "hint": "Tarayıcıyı çalıştıran iş analysis." }
+      ],
+      "hint": "İki bağımlılık aynı needs listesinde olmalı.",
+      "explanation": "Varsayılan başarı koşulunu koru. Analiz hatasını yutan bir devam ayarı kullanma.",
+      "verification": "Dağıtım önkoşullarını tanımladın."
+    },
+    {
+      "question": "Tekrar çalıştırılan CLI’ın yeni ceTaskId satırını göster. Ardından retry.tsv içindeki CI sonucuyla eşleştir.",
+      "acceptedCommands": ["grep '^ceTaskId=' .scannerwork/report-task.txt && cat retry.tsv"],
+      "expectedOutput": "ceTaskId=AX98Qk53yr7n01zMMwN4\nproject=shop-web revision=f981db3 task=AX98Qk53yr7n01zMMwN4\nstatus=SUCCESS elapsed=89s gate=OK scanner_exit=0 tests=passed",
+      "hint": "İlk adımdaki grep komutunu && cat retry.tsv ile birleştir.",
+      "explanation": "Görev değişmiş, proje ve revizyon aynı. 89 saniyede işlenen yeni raporda kalite sonucu OK, tarayıcı çıkışı sıfır ve testler başarılı.",
+      "verification": "Tekrarı görev ve commit üzerinden doğruladın."
+    },
+    {
+      "type": "decision",
+      "question": "Daha sonra görev FAILED görünürse ilk işlem nedir?",
+      "choices": [
+        { "text": "Yayını durdurup ilgili arka plan görevinin hatasını incelerim." },
+        { "text": "Yalnız bekleme süresini artırırım.", "feedback": "Görev işleme hatasıyla sonlandı." },
+        { "text": "PENDING kaydını başarılı kabul ederim.", "feedback": "Henüz bir kalite sonucu yok." }
+      ],
+      "correct": 0,
+      "hint": "Kuyruk beklemesi ile işlem hatası farklıdır.",
+      "explanation": "Görev hatasını giderip aynı kaynak üzerinden yeniden analiz gerekir.",
+      "verification": "İşleme hatasında güvenli müdahaleyi seçtin."
+    }
+  ],
+  "verification": "grep '^ceTaskId=' .scannerwork/report-task.txt ile son görevi bul. SonarQube Background Tasks kaydını, Quality Gate ve CI çıkışını aynı commit için eşleştir.",
+  "quiz": {
+    "question": "Görev SUCCESS, kalite sonucu ERROR. Ne yaparsın?",
+    "choices": ["Sunucu işlemi bittiği için yayımlarım", "Başarısız kalite koşulunu düzeltirim", "Görev kimliğini eski kayıtla değiştiririm"],
+    "correct": 1,
+    "explanation": "Raporun işlenmesi kalite koşullarını geçtiği anlamına gelmez."
+  }
+}

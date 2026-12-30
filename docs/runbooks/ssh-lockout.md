@@ -88,6 +88,8 @@ sudo sshd -t && sudo systemctl reload ssh.service
 
 Port değiştiyse önce `ssh.socket` kullanımını [SSH Hardening](../security/ssh.md) rehberine göre kontrol edin. Yeni terminalden anahtarla giriş yaparak kurtarma işlemini doğrulayın.
 
+`bad ownership or modes` durumunda ops oturumunda `ls -ld ~ ~/.ssh ~/.ssh/authorized_keys` çalıştırın. Grup yazma izni varsa dosyadaki tüm anahtarları güvenilir envanterle karşılaştırın. Sahibi doğruladıktan sonra `chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys` uygulayın. Dosya izni değişikliğinde SSH servisini yeniden yüklemek gerekmez. İkinci oturumda anahtarlı girişi ve `sudo -k && sudo -v` sonucunu doğrulayın.
+
 ### C. Logları Kontrol Etmek
 
 Neden giremediğinizi görmek için:

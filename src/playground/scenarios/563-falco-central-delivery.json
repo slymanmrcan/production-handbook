@@ -1,0 +1,88 @@
+{
+  "id": "falco-central-delivery",
+  "title": "Falco alarmının merkezde kaybolduğu noktayı bul",
+  "description": "Yerelde alarm var, merkezi aramada yok. Loopback aktarıcısı /events yolundan JSON alıp TLS ile merkeze gönderiyor. Adayı izole kopyada dene. Ana dosya /etc/falco/config.d dizinini yüklüyor.",
+  "category": "Güvenlik",
+  "difficulty": "Orta",
+  "host": "search-01",
+  "directory": "/srv/review",
+  "relatedGuide": ["security/falco"],
+  "steps": [
+    {
+      "question": "Aktarım servisinin relay.log dosyasında son satırı göster.",
+      "acceptedCommands": ["tail -n 1 relay.log", "tail -1 relay.log"],
+      "expectedOutput": "09:12:02Z POST /event 404 upstream=not-called",
+      "hint": "tail ile relay.log sonundan tek satır al.",
+      "explanation": "İstek yerel aktarıcıya gelmiş ama hedef yol bulunamamış.",
+      "verification": "Teslim zincirindeki kesintiyi buldun."
+    },
+    {
+      "type": "answer",
+      "question": "Aktarıcının döndürdüğü HTTP kodunu yaz.",
+      "acceptedCommands": ["404"],
+      "hint": "Yolun sağındaki sayı.",
+      "explanation": "Merkezi depoya henüz istek gitmedi."
+    },
+    {
+      "type": "fix",
+      "file": "/etc/falco/config.d/relay.yaml",
+      "question": "Aktarıcı 127.0.0.1:2801 üzerinde çalışıyor. Mevcut HTTP çıktısındaki yol hatasını düzelt.",
+      "template": "http_output:\n  enabled: true\n  url: http://127.0.0.1:2801/{{}}",
+      "fields": [
+        { "label": "Hedef yol", "initial": "event", "answers": ["events"], "hint": "Çoğul events kullan." }
+      ],
+      "hint": "Başlangıçtaki / şablonda hazır.",
+      "explanation": "Loopback bağlantısı mevcut güvenli aktarıcıya gidiyor.",
+      "verification": "Teslim yolunu düzelttin."
+    },
+    {
+      "type": "config",
+      "file": "/etc/falco/config.d/relay.yaml",
+      "question": "Üst düzeyde JSON biçimini ve yerel stdout kopyasını etkinleştir.",
+      "template": "json_output: {{}}\nstdout_output:\n  enabled: {{}}",
+      "fields": [
+        { "label": "JSON", "answers": ["true"], "hint": "YAML boolean kullan." },
+        { "label": "Standart çıktı", "answers": ["true"], "hint": "Yerel kanıtı da koru." }
+      ],
+      "hint": "İki kanalda da yapılandırılmış çıktı tut.",
+      "explanation": "Teslim kesilirse yerel kayıtla karşılaştırma yapılabilir.",
+      "verification": "Yerel iz ve aktarım biçimini birlikte ayarladın."
+    },
+    {
+      "question": "İzole kopyada sudo falco ile başlangıç denetimi yap. Olay işlemeden başarılıysa OK yazdır.",
+      "acceptedCommands": ["sudo falco --dry-run && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "--dry-run ve && echo OK kullan.",
+      "explanation": "Aday yüklendi. Ekip 09:17 UTC’de search-01 üzerinde kontrollü bir Index Refresh olayı üretti. İki uçtaki kayıtları karşılaştır.",
+      "verification": "Çıktı ayarını yükleme öncesi sınadın."
+    },
+    {
+      "question": "local.json ve central.json içinden time, rule ve hostname alanlarını bu sırada TSV olarak yazdır. Kaynaklar aynı olayı gösteriyor mu kontrol et.",
+      "acceptedCommands": ["jq -r '[.time, .rule, .hostname] | @tsv' local.json central.json"],
+      "expectedOutput": "2026-09-18T09:17:01.130000000Z\tIndex Refresh\tsearch-01\n2026-09-18T09:17:01.130000000Z\tIndex Refresh\tsearch-01",
+      "hint": "jq -r ile [.time, .rule, .hostname] | @tsv kullan. Önce local.json sonra central.json ver.",
+      "explanation": "Üç alan da 09:17 denemesi için eşleşti. Bu kanıt yalnız bu olayı kapsar. Kuyrukta bekleyen önceki kayıtları ayrıca incele.",
+      "verification": "Yeni olayın merkezde sorgulanabildiğini doğruladın."
+    },
+    {
+      "type": "decision",
+      "question": "Sonraki olayda aktarıcı 202 verdi, merkezde kayıt yok. Ne yaparsın?",
+      "choices": [
+        { "text": "Teslimi tamamlandı sayarım.", "feedback": "202 işleme kabulünü gösterir." },
+        { "text": "Yerel kaydı kapatırım.", "feedback": "Karşılaştırma kanıtını kaybedersin." },
+        { "text": "Kuyruğu, teslim hatalarını ve merkezdeki zaman filtresini incelerim." }
+      ],
+      "correct": 2,
+      "hint": "Kabul ile saklama ayrı aşamalardır.",
+      "explanation": "Aktarıcıdan sonraki teslim ve indeksleme aşamaları izlenmeli.",
+      "verification": "Eksik teslimde takip edilecek aşamaları seçtin."
+    }
+  ],
+  "verification": "tail -n 5 relay.log ile kabulü kontrol et. Merkezde aynı UTC zamanı, kaynak ve kuralı sorgula. Gerekirse son çalışan çıkış ayarını geri yükle ve yerel kaydı koru.",
+  "quiz": {
+    "question": "Merkezi aramada aynı kurala ait eski bir kayıt var. Yeni denemeyi hangi bilgi ayırır?",
+    "choices": ["Olay zamanı, kural ve sunucu", "Aktarıcı servisinin başlangıç saati", "HTTP isteğinin gövde boyutu"],
+    "correct": 0,
+    "explanation": "Aynı kural birden fazla düğümde ve farklı zamanlarda tetiklenebilir."
+  }
+}

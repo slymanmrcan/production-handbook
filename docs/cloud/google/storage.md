@@ -118,6 +118,8 @@ gcloud compute disks create app-data-disk-restore \
 
 ## 8. Verify Matrix
 
+Snapshot kaydındaki `sourceDiskId` değerini kaynak disk kimliğiyle, kurtarma diskindeki `sourceSnapshotId` değerini snapshot kimliğiyle karşılaştırın. `READY` sonrası kopyayı yalnız izole kurtarma makinesinde inceleyin. Klon aynı dosya sistemi UUID değerini taşıyabilir. `lsblk -f` ve `findmnt -T /srv/restore -o SOURCE,OPTIONS` ile aygıtı ve salt okunur bağlamayı doğrulayın.
+
 | Kontrol | Komut | Beklenen Sonuç |
 | :------ | :---- | :------------- |
 | Disk listesi | `gcloud compute disks list` | Disk görünmeli |

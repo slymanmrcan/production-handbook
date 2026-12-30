@@ -147,6 +147,19 @@ Bu iki belge birlikte kullanılmalı:
 
 ## 10. Verify Matrix
 
+Web sunucusu TLS sonlandırıyorsa aynı SNI adıyla disk ve dış istemci sonuçlarını karşılaştırın. Eski sertifika da henüz geçerliyse HTTPS 200 tek başına yeterli olmaz.
+
+```bash
+# Sunucuda
+sudo openssl x509 -in /etc/letsencrypt/live/portal.example.com/fullchain.pem -noout -serial -enddate
+# Bağımsız istemcide
+openssl s_client -connect portal.example.com:443 -servername portal.example.com </dev/null 2>/dev/null |
+  openssl x509 -noout -serial -enddate
+curl -fsSI https://portal.example.com
+```
+
+Fark varsa doğru sanal sunucudaki `fullchain.pem` ve `privkey.pem` yollarını ve yenileme kancasını inceleyin. Yol düzeltmesi sonrası `sudo nginx -t && sudo systemctl reload nginx` ile etkinleştirip karşılaştırmayı tekrarlayın.
+
 | Kontrol | Komut | Beklenen Sonuç |
 | :------ | :---- | :------------- |
 | Certbot kurulu mu | `certbot --version` | Versiyon dönmeli |

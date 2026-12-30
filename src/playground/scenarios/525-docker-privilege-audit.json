@@ -1,7 +1,7 @@
 {
   "id": "docker-privilege-audit",
   "title": "Konteyner yetki kaçaklarını ve kaynak sınırlarını denetle",
-  "description": "Canlıya geçiş öncesi yapılan güvenlik denetiminde report-worker konteynerinin aşırı yetkiyle ve açık portla çalıştığı görüldü. Çalışan konteynerdeki kaçakları tespit et, Compose yapılandırmasını sertleştir ve yeniden oluşturulan konteyneri doğrula.",
+  "description": "Canlıya geçiş öncesi yapılan güvenlik denetiminde report-worker konteynerinin aşırı yetkiyle ve açık portla çalıştığı görüldü. Çalışan konteynerdeki kaçakları tespit et, Compose yapılandırmasını sertleştir ve yeniden oluşturulan konteyneri doğrula. İlk ve son inspect için sırasıyla BEFORE_FMT ve AFTER_FMT şablonları hazır.",
   "category": "Docker",
   "difficulty": "İleri",
   "directory": "/srv/worker",
@@ -9,9 +9,9 @@
   "steps": [
     {
       "question": "Test ortamındaki report-worker konteynerinin Privileged, NetworkMode, SecurityOpt ve PidsLimit alanlarını docker inspect ile tek satırda görüntüle.",
-      "acceptedCommands": ["docker inspect -f '{{.HostConfig.Privileged}} {{.HostConfig.NetworkMode}} {{json .HostConfig.SecurityOpt}} {{.HostConfig.PidsLimit}}' report-worker", "docker inspect --format '{{.HostConfig.Privileged}} {{.HostConfig.NetworkMode}} {{json .HostConfig.SecurityOpt}} {{.HostConfig.PidsLimit}}' report-worker"],
+      "acceptedCommands": ["docker inspect -f '{{.HostConfig.Privileged}} {{.HostConfig.NetworkMode}} {{json .HostConfig.SecurityOpt}} {{.HostConfig.PidsLimit}}' report-worker", "docker inspect --format '{{.HostConfig.Privileged}} {{.HostConfig.NetworkMode}} {{json .HostConfig.SecurityOpt}} {{.HostConfig.PidsLimit}}' report-worker", "docker inspect -f \"$BEFORE_FMT\" report-worker"],
       "expectedOutput": "true host [\"seccomp=unconfined\"] 0",
-      "hint": "Dört HostConfig alanını -f şablonunda boşlukla ayır. SecurityOpt için json biçimleyici kullan.",
+      "hint": "Hazır Go şablonunu -f seçeneğine çift tırnak içinde $BEFORE_FMT ile ver.",
       "explanation": "Konteyner ayrıcalıklı modda, host ağında, seccomp kapalı ve PID sınırı olmadan çalışıyor. Bu dört ayar birlikte kritik kaçış riski doğurur.",
       "verification": "Çalışan konteynerdeki dört kritik güvenlik kaçağını tespit ettin."
     },
@@ -31,8 +31,8 @@
     {
       "type": "fix",
       "file": "compose.yaml",
-      "question": "Ekip network_mode: host satırını kaldırdı. Servis artık Compose projesinin özel köprü ağında. Ayrıcalıklı modu kapat, tüm Linux yeteneklerini düşür, yeni ayrıcalık kazanımını engelle ve 9105 metrik portunu yalnızca loopback adresine bağla.",
-      "template": "services:\n  worker:\n    privileged: {{}}\n    cap_drop:\n      - {{}}\n    security_opt:\n      - {{}}\n    ports:\n      - \"{{}}:9105:9105\"",
+      "question": "Ekip host ağını kaldırdı. Mevcut worker servisi özel köprüde, imaj sağlık testi hazır. Ayrıcalığı kapat, tüm yetenekleri düşür, seccomp istisnasını kaldırıp yetki yükseltmeyi engelle. 9105 yalnız loopback üzerinden yayımlansın.",
+      "template": "services:\n  worker:\n    user: \"1001:1001\"\n    privileged: {{}}\n    cap_drop:\n      - {{}}\n    security_opt:\n      - {{}}\n    ports:\n      - \"{{}}:9105:9105\"",
       "fields": [
         { "label": "Ayrıcalıklı mod", "initial": "true", "answers": ["false"], "hint": "Host cihazlarına tam erişim veren privileged ayarını kapat." },
         { "label": "Düşürülecek yetenekler", "initial": "NET_RAW", "answers": ["ALL"], "hint": "Tek bir yetenek yerine önce tüm Linux yeteneklerini düşüren anahtar kelimeyi büyük harflerle yaz." },
@@ -46,37 +46,61 @@
     {
       "type": "config",
       "file": "compose.yaml",
-      "question": "Aynı servise 512M bellek sınırı ve 100 süreçlik (PID) üst sınır ekle.",
-      "template": "services:\n  worker:\n    deploy:\n      resources:\n        limits:\n          memory: {{}}\n    pids_limit: {{}}",
+      "question": "Aynı worker bloğunu sürdür. CPU sınırını 0.5 çekirdek, bellek sınırını 512M ve PID sınırını 100 yap. Log rotasyonunu koru.",
+      "template": "    deploy:\n      resources:\n        limits:\n          cpus: \"{{}}\"\n          memory: {{}}\n    pids_limit: {{}}\n    logging:\n      driver: json-file\n      options: { max-size: \"10m\", max-file: \"3\" }",
       "fields": [
+        { "label": "CPU", "answers": ["0.5", "0.50"], "hint": "Yarım çekirdek için 0.5 yaz." },
         { "label": "Bellek sınırı", "answers": ["512M", "512m", "\"512M\"", "\"512m\""], "hint": "512 megabayt bellek sınırını 512M biçiminde yaz." },
         { "label": "PID sınırı", "answers": ["100"], "hint": "Fork bomb koruması için izin verilen en fazla süreç sayısını 100 olarak yaz." }
       ],
-      "hint": "Bellek sınırı deploy.resources.limits altında, süreç sınırı ise pids_limit anahtarında tanımlanır.",
-      "explanation": "Bellek ve PID sınırları, konteyner içindeki hatalı veya ele geçirilmiş bir sürecin tüm host kaynaklarını tüketmesini engeller.",
-      "verification": "Bellek ve PID kaynak sınırlarını ekledin."
+      "hint": "CPU ve bellek deploy.resources.limits altında. pids_limit görev ve iş parçacıklarını da sayar.",
+      "explanation": "Kaynak ve günlük sınırlarını birlikte tanımladın. Etkin değerleri yeniden oluşturulan konteynerden oku.",
+      "verification": "Yarım çekirdek, 512 MiB bellek, 100 görev ve log rotasyonu tanımladın."
     },
     {
-      "question": "Ekip değişikliği uygulayıp konteyneri yeniden oluşturdu. Privileged, CapDrop, PidsLimit ve PortBindings alanlarını docker inspect ile doğrula.",
-      "acceptedCommands": ["docker inspect -f '{{.HostConfig.Privileged}} {{json .HostConfig.CapDrop}} {{.HostConfig.PidsLimit}} {{json .HostConfig.PortBindings}}' report-worker", "docker inspect --format '{{.HostConfig.Privileged}} {{json .HostConfig.CapDrop}} {{.HostConfig.PidsLimit}} {{json .HostConfig.PortBindings}}' report-worker"],
-      "expectedOutput": "false [\"ALL\"] 100 {\"9105/tcp\":[{\"HostIp\":\"127.0.0.1\",\"HostPort\":\"9105\"}]}",
-      "hint": "CapDrop ve PortBindings alanlarını json biçimleyiciyle, diğer iki alanı doğrudan yazdır.",
-      "explanation": "Konteyner artık ayrıcalıksız, tüm yetenekleri düşürülmüş, 100 PID ile sınırlı ve 9105 portu yalnızca loopback üzerinde bağlı.",
-      "verification": "Yeniden oluşturulan konteynerin sertleştirme alanlarını doğruladın."
+      "question": "Yeniden oluşturulan report-worker için Privileged, CapDrop, PidsLimit ve PortBindings değerlerini docker inspect ile al. Aynı konteynerin çalışma zamanı denetimi runtime.tsv dosyasını oku.",
+      "acceptedCommands": ["docker inspect -f '{{.HostConfig.Privileged}} {{json .HostConfig.CapDrop}} {{.HostConfig.PidsLimit}} {{json .HostConfig.PortBindings}}' report-worker && cat runtime.tsv", "docker inspect --format '{{.HostConfig.Privileged}} {{json .HostConfig.CapDrop}} {{.HostConfig.PidsLimit}} {{json .HostConfig.PortBindings}}' report-worker && cat runtime.tsv", "docker inspect -f \"$AFTER_FMT\" report-worker && cat runtime.tsv"],
+      "expectedOutput": "false [\"ALL\"] 100 {\"9105/tcp\":[{\"HostIp\":\"127.0.0.1\",\"HostPort\":\"9105\"}]}\nnetwork=worker_default  driver=bridge  uid=1001  apparmor=docker-default docker_socket=absent\npid1  NoNewPrivs=1  Seccomp=2  seccomp_override=none\nNanoCpus=500000000  Memory=536870912  health=healthy\ndriver=json-file  max-size=10m  max-file=3",
+      "hint": "İkinci şablonu -f ile $AFTER_FMT değişkeninden al. Ardından runtime.tsv dosyasını incele.",
+      "explanation": "PID 1 için NoNewPrivs=1 ve Seccomp=2 filtreleme olduğunu gösteriyor. Etkin varsayılan profili ayrıca denetle. CPU yarım çekirdek, bellek 512 MiB. Özel ağ, kullanıcı ve rotasyon değerleri eşleşti.",
+      "verification": "Port ve yetkilerin yanında çalışma zamanı kısıtlarını ve sağlık sonucunu doğruladın."
     },
     {
       "type": "answer",
       "question": "Son çıktıya göre 9105 portu host üzerinde yalnızca hangi IP adresine bağlı?",
       "acceptedCommands": ["127.0.0.1"],
       "hint": "PortBindings JSON nesnesindeki HostIp değerini yaz.",
-      "explanation": "127.0.0.1 bağlaması, portun dış ağ arayüzlerinden erişilmesini ve Docker NAT kurallarının UFW’yi atlamasını engeller."
+      "explanation": "IPv4 yayını loopback ile sınırlı. Docker sürümünü, diğer ağ üyelerinin erişimini ve dışarıdan 9105 engelini ayrıca denetle. Tek başına bu satır tüm ağ yollarını kanıtlamaz."
+    },
+    {
+      "type": "config",
+      "file": "limits.jq",
+      "question": "Ham inspect çıktısındaki ortam değerlerini göstermeden yalnız çalışma zamanı limitlerini seç. Sıra CPU, bellek, PID olmalı.",
+      "template": ".[0].HostConfig | [.{{}}, .{{}}, .{{}}] | @tsv",
+      "fields": [
+        { "label": "CPU", "answers": ["NanoCpus"], "hint": "Çekirdek sayısının milyarda biri." },
+        { "label": "Bellek", "answers": ["Memory"], "hint": "Bayt cinsinden sınır." },
+        { "label": "Süreç", "answers": ["PidsLimit"], "hint": "PID üst sınırı." }
+      ],
+      "hint": "Docker inspect bir dizi döndürür. Anahtarların harf büyüklüğüne dikkat et.",
+      "explanation": "Sınırlarla ilgisi olmayan alanları terminale çıkarmadan karşılaştırabilirsin.",
+      "verification": "Docker çalışma zamanı sınırlarını seçen filtreyi yazdın."
+    },
+    {
+      "question": "report-worker çıktısını tamamladığın limits.jq ile tırnaksız satıra dönüştür.",
+      "acceptedCommands": ["docker inspect report-worker | jq -r -f limits.jq"],
+      "expectedOutput": "500000000\t536870912\t100",
+      "hint": "jq içinde -r ardından -f ile dosyayı belirt.",
+      "explanation": "Değerler 0,5 CPU, 512 MiB ve 100 PID ile uyuşuyor.",
+      "verification": "Compose sınırlarını doğrudan etkin konteynerden doğruladın."
     }
   ],
-  "verification": "docker inspect -f '{{.HostConfig.Privileged}} {{.HostConfig.NetworkMode}} {{json .HostConfig.SecurityOpt}} {{.AppArmorProfile}}' report-worker ile false, özel köprü ağı, no-new-privileges:true ve docker-default değerlerini doğrula. ss -lntp 'sport = :9105' yalnızca 127.0.0.1 göstermeli.",
+  "verification": "docker exec report-worker grep -E '^(Uid|NoNewPrivs|Seccomp):' /proc/1/status ile PID 1’i sına. docker inspect -f '{{json .HostConfig.SecurityOpt}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{json .HostConfig.LogConfig}}' report-worker içinde seccomp=unconfined bulunmamalı. Uyuşmazlıkta yayını durdur.",
   "quiz": {
     "question": "Bir konteynerde read_only: true ve bellek sınırı ayarlı ama /var/run/docker.sock bağlı. Bu yapılandırmanın riski nedir?",
     "choices": ["Sadece aynı Compose projesindeki günlükleri okuyabilir", "Docker API üzerinden hostta ayrıcalıklı yeni bir konteyner başlatabilir", "Yalnızca mevcut konteynerin bellek sınırını düşürebilir"],
     "correct": 1,
     "explanation": "Docker soketine erişen bir süreç host kök dosya sistemini bağlayan yeni bir ayrıcalıklı konteyner açarak diğer tüm kısıtlamaları aşabilir."
-  }
+  },
+  "previousStepCount": 6
 }

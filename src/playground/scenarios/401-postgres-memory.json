@@ -44,6 +44,19 @@
       "hint": "psql -Atc ile iki sütunu seç. WHERE datname='reports' filtresini kullan.",
       "explanation": "Sayaçlarda 48 dosya ve 256 MiB görünüyor. Bunlar birikimli değerler. Ayar veya eşzamanlılık değişiminden önce aynı iş yükünde bir başlangıç ölçümü al.",
       "verification": "Bellek planını geçici dosya sayaçlarıyla birlikte değerlendirdin."
+    },
+    {
+      "type": "decision",
+      "question": "4 GiB sınır içinde yalnız sıralamalar bütçeyi tüketebiliyor. Geçici dosya sayacı da artmış. İlk pilotu nasıl yaparsın?",
+      "choices": [
+        { "text": "Tüm oturumlar için work_mem değerini iki katına çıkarıp izlemek", "feedback": "Her işlem birden fazla bellek bölgesi kullanabilir. Tepe tüketimi büyür." },
+        { "text": "Anlık bellek düşükken 32 raporu birlikte başlatıp sınırı kaldırmak", "feedback": "Boştaki örnek eşzamanlı kullanım riskini ölçmez." },
+        { "text": "İşçi sayısını azaltıp bellek ve taşmayı ölçmek" }
+      ],
+      "correct": 2,
+      "hint": "Ortak bellek ve işlemlere de yer kalmalı.",
+      "explanation": "Aynı rapor setiyle gecikme, tepe bellek ve temp_bytes farkını kıyasla. Sayaçlar sıfırlandıysa yeniden başlangıç değeri al.",
+      "verification": "Konteyner sınırı içinde ölçülebilir pilot planladın."
     }
   ],
   "verification": "Staging üzerinde işçi sayısını düşürüp docker stats --no-stream production_db ile tepe kullanıma yakın örnekler topla. Aynı rapor aralığında temp_bytes artışını ve süreyi karşılaştır.",
@@ -52,5 +65,6 @@
     "choices": ["Geçici dosya I/O artışını", "Paylaşılan tampon boyutunu", "İstemci oturum üst sınırını"],
     "correct": 0,
     "explanation": "Belleğe sığmayan sıralamalar diske taşabilir. Bellek kazanımını sorgu gecikmesiyle birlikte ölç."
-  }
+  },
+  "previousStepCount": 5
 }

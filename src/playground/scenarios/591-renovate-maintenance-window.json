@@ -1,0 +1,89 @@
+{
+  "id": "renovate-maintenance-window",
+  "title": "Renovate güncellemelerini bakım saatine taşı",
+  "description": "Bot saatte bir çalışıyor. Normal güncelleme dalları İstanbul saatine göre pazartesi 01.00–04.00 arasında oluşturulup güncellenmeli. Güvenlik uyarıları ayrı süreçte.",
+  "category": "CI/CD",
+  "difficulty": "Orta",
+  "host": "ci-04",
+  "directory": "/srv/ci/billing",
+  "relatedGuide": ["how-to/renovate"],
+  "steps": [
+    {
+      "question": "İlk denemenin zamanlama kaydını schedule.log dosyasından oku.",
+      "acceptedCommands": ["cat schedule.log"],
+      "expectedOutput": "local=Mon 02:15 +03:00  policy_time=Sun 23:15 UTC\nbot=running  timezone=UTC  schedule=\"* 1-3 * * 1\"  in_window=false",
+      "hint": "cat ile schedule.log dosyasını aç.",
+      "explanation": "İstanbul’da pazartesi 02:15 iken UTC’de hâlâ pazar 23:15. Mevcut politika bu çalışmayı pencere dışında görüyor.",
+      "verification": "Runner zamanı ile politika saatini ayırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Mevcut ayarda politika hangi saat dilimini kullanıyor?",
+      "acceptedCommands": ["UTC"],
+      "hint": "timezone değerine bak.",
+      "explanation": "İstanbul için IANA bölge adını açıkça belirt."
+    },
+    {
+      "type": "fix",
+      "file": "renovate.json",
+      "question": "Önerilen taslaktaki geniş aralığı ve saat dilimini düzelt. İstanbul için beş alanlı cron ile pazartesi yalnız 01, 02 ve 03 saatlerini kapsa.",
+      "template": "{\n  \"timezone\": \"{{}}\",\n  \"schedule\": [\"{{}}\"],\n  \"automerge\": false\n}",
+      "fields": [
+        { "label": "Saat dilimi", "initial": "UTC", "answers": ["Europe/Istanbul"], "hint": "Europe/Istanbul kullan." },
+        { "label": "Cron", "initial": "* 0-4 * * 1", "answers": ["* 1-3 * * 1", "* 1,2,3 * * 1"], "hint": "Dakika *, saat 1-3, son alan 1." }
+      ],
+      "hint": "Renovate dakika kısıtı desteklemez. Saat 04 pencere dışında.",
+      "explanation": "Aralık 01:00 dahil, 04:00 hariç. Saat dilimi ve cron dal açılabilecek zamanları belirler. Runner’ı ayrıca zamanlamak gerekir.",
+      "verification": "İstanbul saatinde bakım penceresini belirledin."
+    },
+    {
+      "type": "config",
+      "file": "renovate.json",
+      "question": "Mevcut normal dalların da pencere dışında yenilenmesini önle. Aynı dosyada eksik alanı tamamla.",
+      "template": "{\n  \"timezone\": \"Europe/Istanbul\",\n  \"schedule\": [\"* 1-3 * * 1\"],\n  \"updateNotScheduled\": {{}},\n  \"automerge\": false\n}",
+      "fields": [
+        { "label": "Pencere dışı güncelleme", "answers": ["false"], "hint": "Mevcut dal güncellemesini de sınırla." }
+      ],
+      "hint": "updateNotScheduled değerini kapat.",
+      "explanation": "Önceden açılmış dalların sıradan güncellemeleri de bakım saatini bekler.",
+      "verification": "Mevcut dalları aynı takvime bağladın."
+    },
+    {
+      "question": "renovate.json dosyasını kurulu renovate-config-validator ile strict ve no-global modlarında denetle. Başarıda OK yazdır.",
+      "acceptedCommands": ["renovate-config-validator --strict --no-global renovate.json && echo OK", "renovate-config-validator --no-global --strict renovate.json && echo OK"],
+      "expectedOutput": "INFO: Validating renovate.json\nOK",
+      "hint": "--strict --no-global ardından renovate.json && echo OK yaz.",
+      "explanation": "Dosya biçimi kabul edildi. Politikanın gerçek etkisini bot kaydından kontrol et.",
+      "verification": "Repo yapılandırmasını doğruladın."
+    },
+    {
+      "question": "Pazartesi pencere sınırları için politika testinin windows.tsv çıktısını oku.",
+      "acceptedCommands": ["cat windows.tsv"],
+      "expectedOutput": "local    new_branch   refresh\n00:59    wait         wait\n01:00    allowed      allowed\n03:59    allowed      allowed\n04:00    wait         wait",
+      "table": true,
+      "hint": "cat ile windows.tsv dosyasını aç.",
+      "explanation": "00:59 ve 04:00 pencerenin dışında. Bu tablo izinleri gösteriyor. Gerçekte dal açılması için bot izinli aralıkta çalışmalı.",
+      "verification": "Başlangıç ve bitiş sınırlarını sınadın."
+    },
+    {
+      "type": "decision",
+      "question": "Ertesi pazartesi 01.00–04.00 arasında runner tetiklenmemiş. Beklenen normal PR açılmadı. Önce neyi düzeltirsin?",
+      "choices": [
+        { "text": "Otomatik birleştirmeyi açarım.", "feedback": "Dal oluşturmayan işi tetiklemez." },
+        { "text": "Takvimi kaldırırım.", "feedback": "Onaylı saat kısıtı kaybolur." },
+        { "text": "Runner tetikleyicisini pencereyle örtüştürürüm." }
+      ],
+      "correct": 2,
+      "hint": "Takvim çalışma izni verir. Tetikleme ayrı bir iş.",
+      "explanation": "Runner en az bir kez izin aralığında çalışmalı.",
+      "verification": "Eksik PR için tetikleyiciyi teşhis ettin."
+    }
+  ],
+  "verification": "jq '.timezone, .schedule, .updateNotScheduled' renovate.json ile takvimi oku. Botun pazartesi yerel saatli kayıtlarıyla karşılaştır.",
+  "quiz": {
+    "question": "Pencere başında botun çalışmasını ne sağlar?",
+    "choices": ["Runner zamanlayıcısı", "Yalnız schedule alanı", "PR eşzamanlılık sınırı"],
+    "correct": 0,
+    "explanation": "Repo takvimi runner zamanlayıcısından bağımsızdır."
+  }
+}

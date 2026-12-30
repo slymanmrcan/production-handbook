@@ -37,6 +37,8 @@ AI modelleri varsayılan olarak "çalışan en kısa örneği" üretmeye eğilim
 
 ## Çalışma Prensibi (3 Kural)
 
+Compose incelemesinde `docker compose config -q` sonrasında `docker compose config --format json | jq '.services.edge.networks | keys'` ile gerçek üyelikleri kontrol edin. `internal: true` aynı ağdaki servisleri birbirinden ayırmaz. Edge yalnız ön ağda kalmalı. Model geçerli olsa bile sözleşme ihlalinde uygulamayı durdurun.
+
 1. **Bağlamı Baştan Ver:** AI'a kod veya konfigürasyon yazdırmadan önce projenin deploy edileceği sunucu kontratını ([infra-context.md](infra-context.md)) proje kurallarına ekle.
 2. **Güvenme, Doğrula:** AI'ın ürettiği her infra çıktısı (`sshd_config`, `nginx.conf`, `docker-compose.yml`, `Dockerfile`, `.sh`) mutlaka sentaks ve güvenlik kontrolünden ([ai-audit-gates.md](ai-audit-gates.md)) geçer.
 3. **Sırrı Paylaşma, Yapıyı Paylaş:** Prompt veya context içine gerçek şifre, private key, token veya müşteri verisi konmaz; sadece şema, config yapısı ve anonimleştirilmiş log verilir.

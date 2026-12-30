@@ -1,0 +1,84 @@
+{
+  "id": "netdata-ssh-tunnel",
+  "title": "Netdata paneline güvenli tünel aç",
+  "description": "web-03 üzerindeki panel yalnız 127.0.0.1:19999 dinliyor. Linux iş istasyonunda 19999 başka bir uygulamaya ait. Yerel 29999 portunu kullan. SSH sunucu anahtarı önceden doğrulanmış.",
+  "category": "İzleme",
+  "difficulty": "Başlangıç",
+  "host": "ops-laptop",
+  "directory": "~",
+  "relatedGuide": ["how-to/netdata"],
+  "steps": [
+    {
+      "question": "İş istasyonunda 19999 portunu dinleyen TCP soketini ss ile başlıksız ve sayısal göster.",
+      "acceptedCommands": ["ss -H -lnt 'sport = :19999'"],
+      "expectedOutput": "LISTEN 0 128 127.0.0.1:19999 0.0.0.0:*",
+      "hint": "ss -H -lnt ardından sport = :19999 filtresini tırnak içine al.",
+      "explanation": "Çakışma yerel makinede. Sunucunun panel portu aynı kalabilir.",
+      "verification": "Çakışan portu belirledin."
+    },
+    {
+      "type": "config",
+      "file": "~/.ssh/config",
+      "question": "Mevcut netdata-web profiline hedefi ve iletme başarısızsa çıkış ayarını ekle.",
+      "template": "Host netdata-web\n    HostName {{}}\n    User ops\n    ExitOnForwardFailure {{}}",
+      "fields": [
+        { "label": "SSH sunucusu", "answers": ["web-03"], "hint": "Panelin kurulu olduğu host." },
+        { "label": "Hata davranışı", "answers": ["yes"], "hint": "OpenSSH için yes yaz." }
+      ],
+      "hint": "Port ayrılamıyorsa oturum açık kalmasın.",
+      "explanation": "Bu seçenek dinleme hatasını yakalar. Hedef HTTP yanıtını ayrıca kontrol et.",
+      "verification": "Tünel başlangıcını güvenli hale getirdin."
+    },
+    {
+      "type": "fix",
+      "file": "~/.ssh/config",
+      "question": "Aynı profilde yerel portu ve SSH sunucusundan erişilecek panel portunu düzelt.",
+      "template": "    LocalForward 127.0.0.1:{{}} 127.0.0.1:{{}}",
+      "fields": [
+        { "label": "İş istasyonu portu", "initial": "19999", "answers": ["29999"], "hint": "Boş yerel portu gir." },
+        { "label": "Hedef port", "initial": "29999", "answers": ["19999"], "hint": "Netdata sunucu portunu gir." }
+      ],
+      "hint": "İlk adres istemciye, ikinci adres sunucuya aittir.",
+      "explanation": "Tünelin iki ucu da yalnız loopback kullanır.",
+      "verification": "İstemci ve sunucu portlarını ayırdın."
+    },
+    {
+      "question": "Uzak komut çalıştırmadan netdata-web profiliyle tüneli ön planda aç.",
+      "acceptedCommands": ["ssh -N netdata-web"],
+      "expectedOutput": "[Simülasyon] SSH oturumu açık. İkinci yerel terminale geçildi.",
+      "hint": "ssh -N ardından profil adını kullan.",
+      "explanation": "Ön planda çalışan SSH normalde sessizdir. Kontrolü ikinci terminalde yap.",
+      "verification": "SSH iletmesini başlattın."
+    },
+    {
+      "question": "İkinci terminalde curl -fsS ile http://127.0.0.1:29999/ adresine GET gönder. Gövdeyi atıp yalnız HTTP kodunu yazdır.",
+      "acceptedCommands": ["curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:29999/", "curl -fsS -w '%{http_code}' -o /dev/null http://127.0.0.1:29999/"],
+      "expectedOutput": "200",
+      "hint": "-o /dev/null -w '%{http_code}' ardından http://127.0.0.1:29999/ kullan.",
+      "explanation": "HTTP isteği tünel üzerinden yanıt aldı. Panelde düğüm adını da denetle.",
+      "verification": "Panelin HTTP yanıtını doğruladın."
+    },
+    {
+      "type": "answer",
+      "question": "Başarılı isteğin HTTP durum kodu nedir?",
+      "acceptedCommands": ["200"],
+      "hint": "Üç basamaklı kodu gir.",
+      "explanation": "İnceleme bitince ilk terminalde Ctrl+C ile yalnız tüneli kapat."
+    },
+    {
+      "question": "Ctrl+C ile tüneli kapattın. ss ile yerel 29999 dinleyicilerini sockets değişkenine al. Yalnız sorgu başarılı ve sonuç boşsa CLOSED yazdır.",
+      "acceptedCommands": ["sockets=$(ss -H -lnt 'sport = :29999') && test -z \"$sockets\" && echo CLOSED", "sockets=$(ss -H -lnt 'sport = :29999') && [ -z \"$sockets\" ] && echo CLOSED"],
+      "expectedOutput": "CLOSED",
+      "hint": "sockets=$(ss -H -lnt 'sport = :29999') atamasından sonra && test -z \"$sockets\" && echo CLOSED ekle.",
+      "explanation": "Atama ss komutunun çıkış kodunu korur. Sorgu hata verirse boş çıktı kapalı port sanılmaz. 19999 üzerindeki diğer uygulama etkilenmedi.",
+      "verification": "Geçici erişimi kaldırdın."
+    }
+  ],
+  "verification": "ssh -G netdata-web | grep -E '^(hostname|localforward|exitonforwardfailure) ' ile profili doğrula. Tüneli kapatınca sockets=$(ss -H -lnt 'sport = :29999') && test -z \"$sockets\" başarılı olmalı.",
+  "quiz": {
+    "question": "Tünel açılıyor ancak panel yanıt vermiyor. İlk kontrol hangisi?",
+    "choices": ["Genel DNS kaydı", "Sunucudaki yerel panel soketi", "Yeni bir dış firewall izni"],
+    "correct": 1,
+    "explanation": "SSH iletmesi açılsa da uzak hizmet çalışmıyor olabilir."
+  }
+}

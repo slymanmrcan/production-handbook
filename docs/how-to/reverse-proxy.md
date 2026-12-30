@@ -124,6 +124,8 @@ systemctl status app --no-pager
 tail -n 50 /var/log/nginx/error.log
 ```
 
+Günlükte `127.0.0.1:3000` görülüyor ancak `sudo ss -lntp | grep portal` çıktısı `127.0.0.1:3001` gösteriyorsa dağıtımın onaylı portunu kontrol edin. Hedef gerçekten 3001 ise `curl -fsSI http://127.0.0.1:3001/healthz` ile yerel yanıtı sınayın. `proxy_pass` hedefini düzelttikten sonra `sudo nginx -t && sudo systemctl reload nginx` çalıştırın. `curl -fsSI https://portal.example.com/healthz` ile 200 ve hata günlüğünde yeni 502 olmadığını doğrulayın.
+
 ### 504 Gateway Timeout
 
 Upstream yavaş ya da timeout düşük olabilir.
@@ -160,6 +162,8 @@ location / {
 Bu yöntem, aynı host üzerinde çalışan servislerde temiz bir model olabilir.
 
 ## 10. Doğrulama
+
+Yalnız `/upload` için istisna onaylandıysa mevcut `location = /upload` içine `client_max_body_size 10m;` ekleyin. Proxy ve erişim kontrollerini koruyun. [Nginx sınırı](https://nginx.org/en/docs/http/ngx_http_core_module.html#client_max_body_size) tüm istek gövdesini kapsar. `sudo nginx -t && sudo systemctl reload nginx` sonrasında izole kabul ortamında ham gövdeyle 10.485.759, 10.485.760 ve 10.485.761 baytı sınayın. İlk ikisi kabul edilmeli, sonuncusu 413 dönmeli. Sunucu genelinde 5 MiB sınırı olan farklı bir yolda 6 MiB hâlâ reddedilmeli.
 
 ```bash
 sudo nginx -t

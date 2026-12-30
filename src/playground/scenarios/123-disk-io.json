@@ -55,6 +55,19 @@
       "hint": "İlk sorgudaki hedefi arşivin tam yoluyla değiştir.",
       "explanation": "Raporlar ve staging aynı bölümde. İşin tamamlanmasından sonra ya da onaylı zamanlama değişikliğiyle aynı ölçümleri karşılaştır.",
       "verification": "İki iş yükünün ortak diski kullandığını doğruladın."
+    },
+    {
+      "type": "decision",
+      "question": "archive işlemi ile rapor gecikmesi aynı dakikaya denk geliyor. Gece yedeğinin teslim saati sabit. Hangi deneme neden ilişkisini sınar?",
+      "choices": [
+        { "text": "Arşiv I/O sınırını tek pilotta denemek" },
+        { "text": "Yük azaldığında ölçüp farkı tamamen arşiv hızına bağlamak", "feedback": "Rapor yükü değiştiğinde iki etkiyi ayıramazsın." },
+        { "text": "Disk ve CPU kapasitesini birlikte artırıp tek bir örnek toplamak", "feedback": "İki değişkeni birden değiştirmek nedeni ayırmayı zorlaştırır." }
+      ],
+      "correct": 0,
+      "hint": "Yedek teslim süresini de ölçülebilir bir sınır olarak tut.",
+      "explanation": "Aynı zaman aralığında await, rapor p95 ve yedek bitiş saatini karşılaştır. Yedek hedefi kaçarsa sınırı geri alıp farklı zamanlama dene.",
+      "verification": "Yedek hedefini koruyan karşılaştırmalı ölçüm planladın."
     }
   ],
   "verification": "Benzer rapor yükünde sar -d -p 1 5 ve yetkili oturumda sudo pidstat -d 1 5 ile tekrar ölç. await değerinin 5 ms altına indiğini, raporların hızlandığını ve yedekleme hedefinin hâlâ sağlandığını kontrol et.",
@@ -63,5 +76,6 @@
     "choices": ["Hataları zaman damgalarıyla depolama ekibine iletmek", "Gecikmeyi azaltmak için dosya önbelleğini temizlemek", "Rapor servisinin CPU ve bellek sınırlarını artırmak"],
     "correct": 0,
     "explanation": "Süren gecikmeyle birlikte aygıt hataları varsa depolama katmanını ayrıca incelemek gerekir."
-  }
+  },
+  "previousStepCount": 6
 }

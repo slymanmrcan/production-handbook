@@ -319,6 +319,34 @@ docker_security_check.sh
 
 ## Verification Matrix
 
+Aynı alanları birden fazla örnekten toplarken şablonları bir Bash oturumunda tanımlayın. İlk örneği değişiklik öncesinde, ikinciyi yeniden oluşturma sonrasında alın.
+
+```bash
+BEFORE_FMT='{{.HostConfig.Privileged}} {{.HostConfig.NetworkMode}} {{json .HostConfig.SecurityOpt}} {{.HostConfig.PidsLimit}}'
+AFTER_FMT='{{.HostConfig.Privileged}} {{json .HostConfig.CapDrop}} {{.HostConfig.PidsLimit}} {{json .HostConfig.PortBindings}}'
+```
+
+`docker inspect -f "$BEFORE_FMT" report-worker` ile başlangıç durumunu kaydedin. Değişiklikten sonra `docker inspect -f "$AFTER_FMT" report-worker` ile yetkileri ve portları karşılaştırın.
+
+`docker inspect` çıktısında ortam değişkenleri bulunabilir. Yalnız etkin sınırları göstermek için bu filtreyi `limits.jq` olarak kaydedin.
+
+```text
+.[0].HostConfig | [.NanoCpus, .Memory, .PidsLimit] | @tsv
+```
+
+`docker inspect report-worker | jq -r -f limits.jq` çıktısında 0,5 CPU, 512 MiB ve 100 PID için sırasıyla `500000000`, `536870912` ve `100` bekleyin. Varsayılanlar ve Compose tanımlarıyla uyuşmazsa çalışan konteynerin oluşturulma zamanını ve geçersiz kılan ayarları inceleyin.
+
+Playground’daki worker için `compose.yaml` içinde önce yetki ve port, ardından aynı servis altında kaynak ve günlük alanlarını tamamlayın. `docker compose config -q` ile tüm modeli sınayın. Yeniden oluşturulan konteynerde aşağıdaki değerleri aynı anda kontrol edin.
+
+```bash
+docker inspect -f '{{.Config.User}} {{.HostConfig.NetworkMode}} {{.HostConfig.Privileged}} {{json .HostConfig.CapDrop}} {{json .HostConfig.SecurityOpt}}' report-worker
+docker inspect -f '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.PidsLimit}} {{json .HostConfig.LogConfig}}' report-worker
+docker exec report-worker grep -E '^(Uid|NoNewPrivs|Seccomp):' /proc/1/status
+docker port report-worker 9105
+```
+
+Örnekte UID 1001, özel köprü, privileged kapalı, CapDrop ALL ve NoNewPrivs 1 beklenir. Seccomp 2 filtre modudur. [Varsayılan profili](https://docs.docker.com/engine/security/seccomp/) ve daemon ayarını ayrıca kontrol edin. `seccomp=unconfined` olmamalı. NanoCpus 500000000, bellek 536870912 bayt, PID sınırı 100 ve log sınırları 10m × 3 olmalı. Yalnız `127.0.0.1:9105` kabul edin. Uyuşmazlıkta yayını bekletin.
+
 | Kontrol | Komut | Beklenen Sonuç |
 | :------ | :---- | :------------- |
 | Non-root gerçekten uygulanmış mı | `docker inspect <container> --format '{{.Config.User}}'` | Boş veya `root` olmamalı |

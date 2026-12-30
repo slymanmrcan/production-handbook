@@ -54,6 +54,19 @@
       "hint": "grep ile WAIT geçen her satırı seç. WAIT_END de sonuca dahil olmalı.",
       "explanation": "Yetki onayı sekiz dakika sürmüş. Sonraki tatbikatta erişim sorumlusunu önceden hazır et, onay adımını koru.",
       "verification": "Gecikmenin iyileştirilebilir bir bölümünü zaman çizelgesinde gösterdin."
+    },
+    {
+      "type": "decision",
+      "question": "Veri kaybı 12 dakika. Sipariş akışı 34 dakikada geri geldi. Bir sonraki provada öncelik ne olmalı?",
+      "choices": [
+        { "text": "RPO ölçümünü düşürmek için yalnız yedek alma sıklığını artırmak", "feedback": "12 dakika zaten 15 dakikalık hedefi karşılıyor." },
+        { "text": "RTO ihlalini kaydetmek ve yetkili secret erişimini önceden prova etmek" },
+        { "text": "Restore bittiği anı hizmet dönüşü olarak kaydedip süreyi 23 dakika almak", "feedback": "Hizmet hedefinde ölçüt ilk başarılı sipariştir." }
+      ],
+      "correct": 1,
+      "hint": "Sekiz dakikalık beklemenin hangi hedefe etkisi var?",
+      "explanation": "Erişim kontrolünü kaldırmadan onay zincirini hızlandır. Yeni provada güvenli erişim ve uçtan uca sipariş 30 dakika içinde tamamlanmalı.",
+      "verification": "RTO ihlalini onay beklemesiyle ilişkilendirdin."
     }
   ],
   "verification": "Bir sonraki provada grep -E 'OUTAGE|ORDER_OK' timeline.log ile hizmete dönüşün 30 dakikayı aşmadığını doğrula. dr_markers sorgusuyla veri kaybı penceresini tekrar ölç ve iki sonucu kaydet.",
@@ -62,5 +75,6 @@
     "choices": ["Veri kaybı penceresini küçültmeyi", "Yetki onayını hızlandırmayı", "Yükleme süresini sıfırlamayı"],
     "correct": 0,
     "explanation": "Başarılı ve geri yüklenebilir kopyalar sıklaştıkça daha yakın bir veri noktasına dönmek mümkün olur."
-  }
+  },
+  "previousStepCount": 6
 }

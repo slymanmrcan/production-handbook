@@ -89,6 +89,8 @@ Service ve timer listesini bilinen kurulumla karşılaştırın. Şüpheli unit 
 
 ## 5. Doğrulama
 
+SSH ve sudo oturumlarını aynı host, UTC aralığı, kullanıcı ve süreç ilişkisiyle eşleştirin. PID tek başına yeterli değildir. Merkezi kopyayı salt okunur tutun. Beklenmeyen yönetici oturumu doğrulanırsa izolasyonu sürdürün ve olay sahibine zaman çizelgesiyle teslim edin. Tek anahtar değişikliği sistemin güvenilirliğini geri kazandırmaz.
+
 Yeni veya kurtarılan host'u trafiğe almadan önce:
 
 ```bash

@@ -80,6 +80,10 @@ Bakilacak tipik hata sinyalleri:
 - port conflict
 - DB / upstream baglantisi yok
 
+### 203/EXEC ve Permission denied
+
+`systemctl show app -p User -p Group -p ExecStart` ile çalıştıran hesap ve yolu, `namei -l /opt/app/start.sh` ile yol boyunca izinleri denetleyin. Birim `User=app` ve `Group=app` kullanıyorsa `root:app` sahipliğindeki 0640 betiğini bu hesap doğrudan çalıştıramaz. Dosya kaynağını doğrulayıp paketleme sırasında 0750 uygulayın. Üst dizinler, yorumlayıcı ve `noexec` seçeneğini de kontrol edin. Pilot başlatmadan sonra `systemctl is-active app`, yeni journal kayıtları ve hazır olma yanıtını birlikte kontrol edin.
+
 ## 4. Yeniden Baslatma Karari
 
 Sadece tek seferlik crash veya gecici network sorunu varsa restart denenebilir.
@@ -114,6 +118,8 @@ Escalate et:
 - servis ayaga kalkiyor ama health check gecmiyorsa
 
 ## 6. Dogrulama
+
+Kuyruk işçisinde `curl -fsS http://127.0.0.1:4200/livez` geçerken `/readyz` 503 dönebilir. Bağlantıyı ve kimlik yetkilerini inceleyin. Düğümü trafik dışında tutun. Hazır olma kontrolü ardışık örneklerde düzelip tekil deneme işi tamamlandığında trafiği kademeli açın.
 
 Servis ayağa kalkti saymak icin:
 

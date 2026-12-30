@@ -78,7 +78,7 @@ test('Turkish prose accepts capitalization, decomposed letters and extra spaces'
 test('short flags normalize independently in pipelines and simple docker exec calls', () => {
   for (const [id, number, input] of [
     ['ssh-publickey', 1, 'sudo ss -pt -nl|grep "sshd"'],
-    ['aide-auditd', 3, "sudo ausearch -k ssh_config -ts today -i | grep -Eo ' (auid|uid)=[^ ]+'"],
+    ['aide-auditd', 3, "sudo ausearch -k ssh_config -ts today -f /etc/ssh/sshd_config.d/50-policy.conf -i|grep -E 'type=(SYSCALL|PATH)'"],
     ['nginx-site-enable', 4, "curl -Is http://status.example.com/healthz|grep -E -i '^HTTP|^Location:'"],
     ['nginx-traffic-limit', 1, "awk '{print $7}' access.log | sort | uniq -c | sort -n -r"],
     ['docker-health-probe', 3, 'docker exec billing curl -sSf http://127.0.0.1:8080/health'],
@@ -140,9 +140,9 @@ test('every configuration exercise is solvable and rejects empty or unchanged fi
 
 test('configuration matching preserves syntax and identifies the incorrect field', () => {
   const network = step('compose-private-backend', 1);
-  assert.deepEqual(checkFields(network, ['backend', '"true"']), [true, false]);
-  assert.deepEqual(checkFields(network, ['Backend', 'true']), [false, true]);
-  assert.deepEqual(checkFields(network, ['frontend', 'false']), [false, false]);
+  assert.deepEqual(checkFields(network, ['"true"', 'backend']), [false, true]);
+  assert.deepEqual(checkFields(network, ['true', 'Backend']), [true, false]);
+  assert.deepEqual(checkFields(network, ['false', 'frontend']), [false, false]);
   const proxy = step('nginx-upstream-config', 2);
   assert.match(solution(proxy), /Host \$host;/);
   assert.deepEqual(checkFields(proxy, ['http://127.0.0.1:3000', '$HOST']), [true, false]);
@@ -159,6 +159,85 @@ test('structured steps restore one known solution without storing field values o
   for (const invalid of [1, 'backend', ['backend', 'true']]) {
     const record = { ...progress, answers: [0, 0, invalid] };
     assert.deepEqual(readProgress(item, JSON.stringify(record)), { index: 0, answers: [] });
+  }
+});
+
+test('v1 progress from 46fb067 still resolves the last saved alternative of each revised lesson', () => {
+  // One finished record per changed lesson. Every smaller index must also remain valid.
+  const records = {
+    'disk-full': [2, 1, 3, 11, 1],
+    'service-down': [4, 2, 13, 3, 7],
+    'compose-health': [5, 0, 4, 0, 0],
+    'ssh-publickey': [6, 0, 11, 4, 5],
+    'ufw-https': [0, 1, 5, 0, 3],
+    'nginx-502': [0, 5, 1, 5, 4],
+    'tls-expiry': [2, 0, 3, 4, 5],
+    'cpu-ram': [1, 7, 0, 5, 2],
+    'bootstrap-handover': [2, 2, 1, 2, 2],
+    'ssh-totp': [1, 1, 1, 1, 0],
+    'aide-auditd': [1, 1, 1, 1, 1],
+    'wazuh-agent-delivery': [1, 2, 1, 1, 0],
+    'docker-image-pull': [1, 1, 1, 2, 1],
+    'trivy-release-gate': [1, 2, 1, 1, 2, 1],
+    'npm-admin-network': [1, 2, 1, 1, 1],
+    'actions-deploy-review': [2, 1, 1, 2, 1],
+    'deployer-boundary': [2, 1, 1, 1, 1, 1],
+    'postgres-start': [3, 3, 2, 1, 6],
+    'restic-offsite': [1, 1, 1, 2, 3],
+    'logrotate-reopen': [1, 1, 1, 1, 2],
+    'postgres-locks': [1, 1, 1, 0, 3],
+    'ssh-key-forced-command': [1, 0, 2, 1, 1, 1],
+    'compose-private-backend': [0, 0, 0, 1, 1, 0],
+    'dockerfile-build-secrets': [1, 0, 0, 0, 1, 4],
+    'compose-file-secrets': [0, 0, 0, 2, 1, 0],
+    'compose-health-race': [0, 0, 0, 1, 1, 0],
+    'docker-daemon-json': [0, 0, 0, 1, 1, 0],
+    'docker-privilege-audit': [1, 0, 0, 0, 1, 0],
+    'docker-disk-cleanup': [1, 0, 0, 0, 3, 0],
+    'falco-warning-output': [2, 0, 1, 2, 0, 0],
+    'sonarqube-quality-gate': [1, 0, 2, 0, 0],
+    'renovate-dependency-review': [0, 0, 1, 1, 0, 0],
+  };
+  for (const [id, answers] of Object.entries(records)) {
+    const lesson = lessons.find((item) => item.id === id);
+    const counts = lesson.steps.map((s) => s.acceptedCommands?.length ?? 1);
+    assert.equal(lesson.previousStepCount ?? counts.length, answers.length, id);
+    const record = { index: answers.length, answers, choice: 2 };
+    const item = { counts, previousStepCount: lesson.previousStepCount };
+    assert.deepEqual(readProgress(item, JSON.stringify(record)), record, id);
+    assert.equal(lessonStatus(item, JSON.stringify(record)).status, 'completed', id);
+  }
+});
+
+test('Compose edits retain a single services mapping and its related configuration', () => {
+  for (const [id, expected] of [
+    ['compose-private-backend', ['postgres', 'proxy', 'api']],
+    ['compose-file-secrets', ['db']],
+    ['compose-health-race', ['db', 'api']],
+    ['docker-privilege-audit', ['worker']],
+  ]) {
+    const { steps } = lessons.find((lesson) => lesson.id === id);
+    const yaml = steps.filter((s) => s.file === 'compose.yaml').map(solution).join('\n');
+    assert.equal(yaml.match(/^services:$/gm)?.length, 1, id);
+    const services = yaml.split('services:\n')[1].split(/\n\S/)[0];
+    assert.deepEqual([...services.matchAll(/^  (\w+):$/gm)].map((m) => m[1]), expected, id);
+  }
+});
+
+test('operations labs require verification before accepting release or recovery', () => {
+  const gate = step('trivy-release-gate', 5).expectedOutput.split('\n').slice(2).join('\n').split('empty_targets')[0].trim();
+  assert.ok(readFileSync(new URL('../docs/security/trivy.md', import.meta.url), 'utf8').includes(gate));
+  assert.match(gate, /\.ArtifactName == \$ref/);
+  assert.match(gate, /\.Type == "node-pkg"/);
+  assert.equal(solution(step('bootstrap-handover', 5)), 'BEKLET');
+  for (const [id, number, evidence] of [
+    ['restic-offsite', 5, /pipefail.*restic check.*tee/],
+    ['docker-daemon-json', 4, /length == 1.*&& sudo dockerd --validate/],
+    ['falco-warning-output', 3, /falco_rules\.local\.yaml && sudo falco .*--dry-run/],
+    ['sonarqube-quality-gate', 3, /git rev-parse HEAD.*ceTaskId/],
+    ['renovate-dependency-review', 4, /git diff .*package\.json package-lock\.json && cat checks\.tsv/],
+  ]) {
+    for (const command of step(id, number).acceptedCommands) assert.match(command, evidence, id);
   }
 });
 
@@ -189,7 +268,7 @@ test('incident lessons preserve filtered output, column order and header names',
 
 test('v1 restores a solved step, a pending step and a completed quiz', () => {
   const disk = lessons.find((lesson) => lesson.id === 'disk-full');
-  const item = { counts: disk.steps.map((task) => task.acceptedCommands.length) };
+  const item = { counts: disk.steps.map((task) => task.acceptedCommands?.length ?? 1), previousStepCount: disk.previousStepCount };
   const solved = readProgress(item, '{"index":2,"answers":[2,1,3]}');
   assert.deepEqual(solved.answers.map((n, i) => disk.steps[i].acceptedCommands[n]), ['df -hT', '/var/', 'df -hi /var']);
   assert.equal(solved.index, 2);
@@ -206,6 +285,58 @@ test('corrupt or out-of-range v1 progress is discarded', () => {
   for (const raw of [null, '{', 'null', '{}', '{"index":-1,"answers":[]}', '{"index":2,"answers":[0]}',
     '{"index":0,"answers":[2]}', '{"index":0,"answers":["1"]}', '{"index":1,"answers":[0,0]}']) {
     assert.deepEqual(readProgress({ counts: [2] }, raw), { index: 0, answers: [] });
+  }
+});
+
+test('extended lessons distinguish old graduates from new learners at the same step', () => {
+  const extended = lessons.filter((lesson) => lesson.previousStepCount);
+  assert.ok(extended.length);
+  for (const { id, steps, previousStepCount: cutoff, quiz } of extended) {
+    const counts = steps.map((s) => s.acceptedCommands?.length ?? 1);
+    const item = { counts, previousStepCount: cutoff };
+    const answers = counts.slice(0, cutoff).map((n) => n - 1);
+    assert.ok(cutoff < counts.length, id);
+    for (const index of [cutoff - 1, cutoff]) {
+      const old = JSON.stringify({ index, answers });
+      assert.deepEqual(lessonStatus(item, old), { item, solved: cutoff, total: cutoff, status: 'completed' }, id);
+      const current = JSON.stringify({ index, answers, stepCount: counts.length });
+      assert.deepEqual(lessonStatus(item, current), { item, solved: cutoff, total: counts.length, status: 'started' }, id);
+    }
+    const partial = JSON.stringify({ index: cutoff - 1, answers: answers.slice(0, -1) });
+    assert.equal(lessonStatus(item, partial).status, 'started', id);
+    const resumed = { index: cutoff, answers, choice: quiz.correct, stepCount: counts.length };
+    assert.deepEqual(readProgress(item, JSON.stringify(resumed)), resumed, id);
+    for (const step of steps.slice(cutoff)) {
+      resumed.answers.push(0);
+      resumed.index++;
+      assert.deepEqual(readProgress(item, JSON.stringify(resumed)), resumed, id);
+    }
+    assert.equal(lessonStatus(item, JSON.stringify(resumed)).status, 'completed', id);
+  }
+});
+
+test('command hints leave the complete solution to the reveal button', () => {
+  for (const { id, steps } of lessons) {
+    for (const [i, s] of steps.entries()) {
+      if (s.type === 'answer' || !s.acceptedCommands) continue;
+      assert.ok(!s.acceptedCommands.some((command) => s.hint.includes(command)), id + ' step ' + (i + 1));
+    }
+  }
+});
+
+test('operational choices keep the critical verification steps in the lesson', () => {
+  for (const [id, evidence] of [
+    ['nginx-502', 'sudo nginx -t && sudo systemctl reload nginx && curl -fsSI'],
+    ['nginx-upload-limit', 'sudo nginx -t && sudo systemctl reload nginx && cat boundary.tsv'],
+    ['apparmor-denial', 'sudo apparmor_parser -Q /etc/apparmor.d/opt.portal.bin.portal && sudo apparmor_parser -r'],
+    ['postgres-locks', 'SELECT pid, pg_blocking_pids(pid)'],
+    ['grafana-datasource', 'up{job="node-exporter"}'],
+    ['loki-smoke', '{job="systemd-journal",host="web-01"} |= "prova-052"'],
+    ['docker-privilege-audit', '.[0].HostConfig | [.NanoCpus, .Memory, .PidsLimit]'],
+  ]) {
+    const lesson = lessons.find((l) => l.id === id);
+    const additions = lesson.steps.slice(lesson.previousStepCount);
+    assert.ok(additions.some((s) => solution(s).includes(evidence)), id);
   }
 });
 
@@ -253,7 +384,7 @@ test('Docker exercises retain log limits, isolate password paths and preview mai
     assert.ok(command.endsWith("grep '^POSTGRES_PASSWORD_FILE='"));
     assert.equal(commandOutput(file, command), 'POSTGRES_PASSWORD_FILE=/run/secrets/db_password');
   }
-  assert.equal(solution(step('docker-disk-cleanup', 4)), 'ALLOW_VOLUME_PRUNE=0\nDRY_RUN=1');
+  assert.equal(solution(step('docker-disk-cleanup', 4)), 'sudo ALLOW_VOLUME_PRUNE=0 DRY_RUN=1 /usr/local/bin/maintenance.sh');
 });
 
 test('tool workshops link back to their guides and teach the documented configuration', () => {
@@ -277,4 +408,71 @@ test('monitoring and CI exercises reject public access, content diffs and bypass
   const policy = JSON.parse(solution(step('renovate-dependency-review', 2)));
   assert.equal(policy.automerge, false);
   assert.deepEqual(policy.packageRules[0].matchUpdateTypes, ['minor', 'patch']);
+});
+
+test('multi-step lab configurations assemble into the examples in their guides', () => {
+  for (const [id, file] of [
+    ['trivy-registry-target', 'scan.yaml'],
+    ['crowdsec-ssh-journal', '/etc/crowdsec/acquis.d/ssh.yaml'],
+    ['crowdsec-alert-profile', '/etc/crowdsec/profiles.yaml'],
+    ['falco-custom-rule', '/etc/falco/falco_rules.local.yaml'],
+    ['falco-central-delivery', '/etc/falco/config.d/relay.yaml'],
+    ['netdata-ssh-tunnel', '~/.ssh/config'],
+    ['netdata-iowait-alarm', '/etc/netdata/health.d/orders.conf'],
+    ['sonarqube-dotnet-coverage', 'ci/analysis.sh'],
+  ]) {
+    const lesson = lessons.find((item) => item.id === id);
+    const parts = lesson.steps.filter((task) => task.file === file);
+    assert.ok(parts.length >= 2, id);
+    const guide = new URL('../docs/' + lesson.relatedGuide[0] + '.md', import.meta.url);
+    assert.ok(readFileSync(guide, 'utf8').includes(parts.map((task) => solution(task)).join('\n')), id);
+  }
+});
+
+test('release and incident labs keep the approval, TLS and rollback boundaries', () => {
+  assert.deepEqual(checkFields(step('trivy-ci-fail-closed', 3), ['true', '0']), [false, false]);
+  assert.match(solution(step('trivy-ci-fail-closed', 4)), /any\(\.\[\]; \.Type == "node-pkg"\)/);
+  assert.equal(solution(step('trivy-ci-fail-closed', 5)), 'needs: scan\nenvironment: production');
+  assert.equal(matchAnswer(step('netdata-ssh-tunnel', 7), `test -z "$(ss -H -lnt 'sport = :29999')" && echo CLOSED`), undefined);
+  assert.deepEqual(step('crowdsec-false-ban', 6).acceptedCommands, ['sudo cscli decisions delete --id 918']);
+  for (const mode of ['none', 'certificate']) {
+    assert.deepEqual(checkFields(step('wazuh-agent-tls', 5), [mode]), [false]);
+  }
+  assert.match(solution(step('wazuh-fim-permissions', 4)), /report_changes="no"/);
+});
+
+test('Renovate policy edits retain the earlier restrictions and the patch group', () => {
+  for (const [id, number] of [
+    ['renovate-manager-discovery', 3],
+    ['renovate-maintenance-window', 4],
+    ['renovate-nuget-policy', 4],
+  ]) {
+    const before = JSON.parse(solution(step(id, number - 1)));
+    const after = JSON.parse(solution(step(id, number)));
+    assert.equal(after.automerge, false, id);
+    assert.partialDeepStrictEqual(after, before, id);
+  }
+  const policy = JSON.parse(solution(step('renovate-nuget-policy', 4)));
+  assert.equal(policy.separateMinorPatch, true);
+  assert.equal(policy.dependencyDashboard, true);
+  const [patch, major] = policy.packageRules;
+  assert.deepEqual(patch.matchUpdateTypes, ['patch']);
+  assert.equal(patch.groupName, 'billing-fixes');
+  assert.deepEqual(major.matchUpdateTypes, ['major']);
+  assert.equal(major.dependencyDashboardApproval, true);
+});
+
+test('the required PR check evaluates every job and verifies the full revision', () => {
+  const id = 'renovate-pr-evidence';
+  const gate = solution(step(id, 6));
+  assert.ok(gate.includes('needs: [build, test, trivy]'));
+  assert.ok(gate.includes('if: always()'));
+  for (const job of ['build', 'test', 'trivy']) {
+    assert.ok(gate.includes('test "${{ needs.' + job + '.result }}" = success'), job);
+  }
+  assert.match(step(id, 1).expectedOutput, /^[a-f0-9]{40}$/);
+  for (const command of step(id, 7).acceptedCommands) {
+    assert.ok(command.includes('.revision == $sha and .pr_gate == "success"'));
+    assert.doesNotMatch(command, /--short/);
+  }
 });

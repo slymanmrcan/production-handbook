@@ -39,10 +39,10 @@
       "verification": "Loki servisinin hazır olduğunu doğruladın."
     },
     {
-      "question": "Loki /loki/api/v1/query_range yolunda {job=\"systemd-journal\"} |= \"prova-052\" sorgusunu gönder. jq -r ile ilk akışın host etiketini ve ilk mesajını yazdır.",
-      "acceptedCommands": ["curl -fsSG http://127.0.0.1:3100/loki/api/v1/query_range --data-urlencode 'query={job=\"systemd-journal\"} |= \"prova-052\"' | jq -r '.data.result[0] | .stream.host, .values[0][1]'", "curl -GfsS http://127.0.0.1:3100/loki/api/v1/query_range --data-urlencode 'query={job=\"systemd-journal\"} |= \"prova-052\"' | jq -r '.data.result[0] | .stream.host, .values[0][1]'"],
+      "question": "Loki /loki/api/v1/query_range yolunda {job=\"systemd-journal\"} |= \"prova-052\" sorgusunu gönder. jq -r ile ilk akışın host etiketini ve ilk mesajını yazdır. Yerel smoke.curl aynı aralık sorgusunu, event.jq alan seçimini içeriyor.",
+      "acceptedCommands": ["curl -fsSG http://127.0.0.1:3100/loki/api/v1/query_range --data-urlencode 'query={job=\"systemd-journal\"} |= \"prova-052\"' | jq -r '.data.result[0] | .stream.host, .values[0][1]'", "curl -GfsS http://127.0.0.1:3100/loki/api/v1/query_range --data-urlencode 'query={job=\"systemd-journal\"} |= \"prova-052\"' | jq -r '.data.result[0] | .stream.host, .values[0][1]'", "curl -fsS --config smoke.curl | jq -r -f event.jq"],
       "expectedOutput": "web-01\nprova-052",
-      "hint": "curl -fsSG ve --data-urlencode 'query=…' kullan. Yanıtı jq -r '.data.result[0] | .stream.host, .values[0][1]' ile süz.",
+      "hint": "Kısa yol için curl -fsS ile --config dosyasını kullan. Çıktıyı jq -r komutuna aktar ve -f ile filtreyi oku.",
       "explanation": "Loki aynı metni beklenen host etiketiyle döndürdü. Bu deneme yalnız journal kaynağını kapsar.",
       "verification": "Mesajı ve host etiketini Loki sorgusuyla eşleştirdin."
     },
@@ -52,6 +52,40 @@
       "acceptedCommands": ["web-01", "host=web-01"],
       "hint": "Son çıktının ilk satırına bak.",
       "explanation": "web-01 değerinin doğru gelmesi çok sunuculu bir incelemede olayları kaynağa göre ayırmanı sağlar."
+    },
+    {
+      "type": "decision",
+      "question": "Aynı prova metni iki hosttan geldi. Dashboard yalnız bir akışın ilk kaydını gösteriyor. Teslimi nasıl doğrularsın?",
+      "choices": [
+        { "text": "İlk eşleşmeyi seçip iki host için de teslim başarılı sayarım", "feedback": "Bir akışın ilk kaydı diğer sunucunun teslimini kanıtlamaz." },
+        { "text": "Loki hazır yanıtına bakıp günlük içeriği kontrolünü atlarım", "feedback": "Hazır olma durumu logun doğru etiketle ulaştığını göstermez." },
+        { "text": "Kaynak etiketi, benzersiz işaret ve kısa UTC aralığını birlikte kullanırım" }
+      ],
+      "correct": 2,
+      "hint": "Journal kaydının hangi sunucu ve zamanda üretildiğine bak.",
+      "explanation": "Aynı işaretin başka kaynaktaki eşleşmelerini ayır. Eksikse önce yerel journal, sonra Alloy okuma yetkisi ve iletim hatalarını incele.",
+      "verification": "Teslimi doğru kaynak ve zaman aralığıyla sınadın."
+    },
+    {
+      "type": "config",
+      "file": "Grafana Explore · LogQL",
+      "question": "Doğrulanmış UTC aralığında yalnız web-01 üzerindeki systemd-journal akışında prova mesajını ara.",
+      "template": "{job=\"systemd-journal\",host=\"{{}}\"} {{}} \"prova-052\"",
+      "fields": [
+        { "label": "Kaynak", "answers": ["web-01"], "hint": "Journal olayının geldiği makine." },
+        { "label": "Metin filtresi", "answers": ["|="], "hint": "Düz metin içeren satırları seçen operatör." }
+      ],
+      "hint": "Host bir akış etiketi, işaret ise satır içeriği.",
+      "explanation": "Kaynak ve zaman sınırı başka makinedeki aynı metni dışarıda tutar.",
+      "verification": "LogQL sorgusunu kaynak ve içerikle daralttın."
+    },
+    {
+      "question": "Explore sonucu filtered.json olarak kaydedildi. İlk akışla sınırlamadan tüm sonuçların host etiketlerini çıkar ve tekilleştir.",
+      "acceptedCommands": ["jq -r '.data.result[].stream.host' filtered.json | sort -u"],
+      "expectedOutput": "web-01",
+      "hint": "result dizisinin tüm elemanlarını [] ile dolaş. Sonra sort ile tekrarları çıkar.",
+      "explanation": "Bu aralıkta tek kaynak web-01. Tekilleştirme olay sayısını vermez. İşaretin zamanını journal ile ayrıca eşleştir.",
+      "verification": "Filtrelenmiş sonuçta başka host kalmadığını sınadın."
     }
   ],
   "verification": "Grafana Explore'da {job=\"systemd-journal\",host=\"web-01\"} |= \"prova-052\" sorgusunu çalıştır. Eksik kayıtta sudo journalctl -u alloy -n 50 --no-pager ile okuma ve gönderim hatalarını kontrol et.",
@@ -60,5 +94,6 @@
     "choices": ["Mesajın yerel journal'a ulaşması", "Loki'nin host etiketini döndürmesi", "Nginx dosya günlüklerinin de toplandığı"],
     "correct": 2,
     "explanation": "Dosya takibi ayrı kaynak, izin ve eşleşme kuralları kullanır. Nginx için bağımsız bir test kaydı izle."
-  }
+  },
+  "previousStepCount": 6
 }

@@ -10,26 +10,26 @@
     {
       "type": "config",
       "file": "compose.yaml",
-      "question": "db servisi için pg_isready komutunu 5 deneme hakkıyla tanımlayan sağlık kontrolünü tamamla.",
-      "template": "services:\n  db:\n    image: postgres:16.4-alpine\n    healthcheck:\n      test: [\"CMD-SHELL\", \"{{}} -U ledger -d ledger_db\"]\n      interval: 10s\n      timeout: 5s\n      retries: {{}}",
+      "question": "Mevcut compose.yaml içindeki db ve api tanımlarını güncelle. Diğer ayarları koru. Önce db için TCP üzerinden çalışan, beş denemeli sağlık kontrolünü tamamla.",
+      "template": "services:\n  db:\n    image: postgres:16.16-alpine\n    healthcheck:\n      test: [\"CMD-SHELL\", \"{{}} -h 127.0.0.1 -U ledger -d ledger_db\"]\n      interval: 10s\n      timeout: 5s\n      retries: {{}}",
       "fields": [
         { "label": "PostgreSQL hazır komutu", "answers": ["pg_isready"], "hint": "PostgreSQL imajında bağlantıya hazır olma durumunu sınayan CLI aracının adını yaz." },
         { "label": "Deneme sayısı", "answers": ["5"], "hint": "Sağlıksız sayılmadan önce 5 başarısız denemeye izin ver." }
       ],
       "hint": "İlk alan PostgreSQL hazır olma aracı, ikinci alan sayısal tekrar değeridir.",
-      "explanation": "pg_isready yalnızca konteynerin açıldığını değil, PostgreSQL’in bağlantı kabul etmeye hazır olduğunu sınar.",
+      "explanation": "pg_isready TCP bağlantısı kabul edilmesini sınar. Uygulama parolası, yetkiler ve şema için uygulamanın kendi bağlantısı gerekir.",
       "verification": "PostgreSQL servisine pg_isready tabanlı sağlık kontrolü ekledin."
     },
     {
       "type": "fix",
       "file": "compose.yaml",
-      "question": "api servisi db henüz bağlantı kabul etmeden başlatılıyor. Bağımlılık koşulunu sağlık kontrolü geçene kadar bekleyecek biçimde düzelt.",
-      "template": "services:\n  api:\n    depends_on:\n      db:\n        condition: {{}}",
+      "question": "Aynı services altında api başlatılmadan önce db sağlık kontrolünün geçmesini bekle. Yanlış bağımlılık koşulunu düzelt.",
+      "template": "  api:\n    depends_on:\n      db:\n        condition: {{}}",
       "fields": [
         { "label": "Bağımlılık koşulu", "initial": "service_started", "answers": ["service_healthy"], "hint": "Konteynerin sadece başlamasını değil sağlıklı olmasını bekleyen Compose koşulunu yaz." }
       ],
       "hint": "service_started yerine sağlık kontrolü sonucunu bekleyen koşulu seç.",
-      "explanation": "condition: service_healthy ayarı, db servisi healthy durumuna geçmeden api konteynerinin başlatılmasını bekletir.",
+      "explanation": "service_healthy ilk açılışta bekletir. Çalışma sırasında bağlantı kesilirse uygulama sınırlı sayıda, artan aralıklarla tekrar denemelidir.",
       "verification": "Başlatma yarışını service_healthy koşuluyla giderdin."
     },
     {
@@ -54,20 +54,20 @@
       "verification": "Compose dosyasının sözdizimini doğruladın."
     },
     {
-      "question": "Ekip değişikliği test ortamında başlattı. Yığındaki servislerin durumlarını docker compose ps ile listele.",
-      "acceptedCommands": ["docker compose ps", "sudo docker compose ps"],
-      "expectedOutput": "NAME          IMAGE                 STATUS\nledger-api-1  ledger-api:1.9.0      Up 24 seconds (healthy)\nledger-db-1   postgres:16.4-alpine  Up 38 seconds (healthy)",
+      "question": "Staging yığını yeniden açıldı. Compose servislerini listele ve kayıtlı Docker olaylarıyla uygulama kontrolünü içeren readiness.tsv dosyasını oku.",
+      "acceptedCommands": ["docker compose ps && cat readiness.tsv", "sudo docker compose ps && cat readiness.tsv"],
+      "expectedOutput": "NAME          IMAGE                  STATUS\nledger-api-1  ledger-api:1.9.0       Up 24 seconds (healthy)\nledger-db-1   postgres:16.16-alpine  Up 38 seconds (healthy)\n10:00:13Z ledger-db-1  health_status: healthy\n10:00:14Z ledger-api-1 start\n10:00:19Z ledger-api-1 role=ledger_app db=ledger_db SELECT_1=ok schema=expected /readyz=200",
       "table": true,
-      "hint": "Compose v2 alt komutuyla çalışan yığın servislerini listele.",
-      "explanation": "İki konteyner de şu anda healthy. Up süresi konteynerin ne kadar zamandır çalıştığını gösterir. Sağlık kontrolünün ilk kez ne zaman geçtiğini bu tablodan öğrenemezsin.",
-      "verification": "İki servisin de şu anda sağlıklı olduğunu doğruladın."
+      "hint": "Önce proje servislerinin durumunu ps ile al. Ardından cat ile zaman çizelgesini göster.",
+      "explanation": "Up süresi ilk sağlık kontrolünü göstermez. Zaman sırasını olaylar, uygulama erişimini ise gerçek rolle yapılan sorgu ve şema kontrolü doğrular.",
+      "verification": "Başlatma sırasını ve uygulamanın veritabanı erişimini doğruladın."
     },
     {
       "type": "answer",
-      "question": "Tabloya göre hangi konteyner daha uzun süredir çalışıyor? Tam adını yaz.",
+      "question": "API başlamadan önce hangi konteynerin healthy olayı kaydedilmiş? Tam adını yaz.",
       "acceptedCommands": ["ledger-db-1"],
-      "hint": "STATUS sütununda daha uzun süredir ayakta görünen konteynerin NAME sütunundaki adını yaz.",
-      "explanation": "ledger-db-1 38 saniyedir, ledger-api-1 ise 24 saniyedir çalışıyor. Başlatma sırasını doğrulamak için docker compose events akışında db için health_status: healthy olayını api için start olayıyla karşılaştır."
+      "hint": "10:00:14Z öncesindeki health_status olayını bul.",
+      "explanation": "ledger-db-1 sağlıklı olduktan bir saniye sonra API başladı. İlk başarılı uygulama kontrolü beş saniye sonra geldi."
     }
   ],
   "verification": "docker compose up -d --wait ile yığının sağlıklı biçimde açıldığını, docker volume ls ile pgdata hacminin korunduğunu ve curl -fsS http://127.0.0.1:4100/readyz ile API hazır durumunu doğrula.",

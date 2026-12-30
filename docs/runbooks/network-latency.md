@@ -100,6 +100,16 @@ Eger özel bir route kötüleştiyse geçici olarak çalışır rotaya dönün v
 
 ## 6. Dogrulama
 
+Aynı hedefte iki yolu karşılaştırırken TCP bağlantısı, TLS, ilk bayt ve toplam süreyi aynı sırada kaydedin. DNS için `dig`, yol ölçümü için `mtr` kurulu olmalı.
+
+```bash
+TIMINGS='%{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}\n'
+curl -sS -o /dev/null -w "$TIMINGS" https://orders.example.com/reports
+curl -sS -o /dev/null -w "$TIMINGS" https://orders.example.com/healthz
+```
+
+Süreler saniyedir ve başlangıçtan itibaren ölçülür. TCP ve TLS benzerken yalnız raporda ilk bayt gecikiyorsa uygulama ve bağımlılık sürelerini inceleyin.
+
 | Kontrol | Komut | Beklenen Sonuç |
 | :------ | :---- | :------------- |
 | RTT sabit mi | `ping -c 20 1.1.1.1` | Ortalama gecikme normale dönmeli |

@@ -3,18 +3,21 @@ import type { CatalogItem, Scenario } from './scenarios';
 export type Step = Scenario['steps'][number];
 export type TerminalStep = Extract<Step, { acceptedCommands: string[] }>;
 export type ConfigStep = Extract<Step, { type: 'config' | 'fix' }>;
-export type Progress = { index: number; answers: number[]; choice?: number };
+export type Progress = { index: number; answers: number[]; choice?: number; stepCount?: number };
 
-export function readProgress({ counts }: CatalogItem, raw: string | null): Progress {
+export function readProgress({ counts, previousStepCount }: CatalogItem, raw: string | null): Progress {
   if (raw) {
     try {
-      const { index, answers, choice } = JSON.parse(raw);
+      const { index, answers, choice, stepCount } = JSON.parse(raw);
       // An extra answer means the learner solved the step but hasn't advanced yet.
       if (Number.isInteger(index) && index >= 0 && index <= counts.length &&
           Array.isArray(answers) && (answers.length === index || answers.length === index + 1) &&
           answers.every((n, i) => Number.isInteger(n) && n >= 0 && n < counts[i])) {
-        const validChoice = index === counts.length && Number.isInteger(choice) && choice >= 0 && choice < 3;
-        return { index, answers, choice: validChoice ? choice : undefined };
+        // Keep the earlier quiz selection when a graduate opts into the added steps.
+        const validChoice = index >= (previousStepCount ?? counts.length) &&
+          Number.isInteger(choice) && choice >= 0 && choice < 3;
+        return { index, answers, choice: validChoice ? choice : undefined,
+          ...(stepCount === counts.length && { stepCount }) };
       }
     } catch {
       // An invalid or incomplete record must not prevent opening the playground.
@@ -23,9 +26,16 @@ export function readProgress({ counts }: CatalogItem, raw: string | null): Progr
   return { index: 0, answers: [] };
 }
 
+export function progressTotal(item: CatalogItem, progress: Progress) {
+  // v1 also saved the final answer before the learner clicked through to the summary.
+  return !progress.stepCount && progress.answers.length === item.previousStepCount
+    ? item.previousStepCount : item.counts.length;
+}
+
 export function lessonStatus(item: CatalogItem, raw: string | null) {
-  const solved = readProgress(item, raw).answers.length;
-  const total = item.counts.length;
+  const progress = readProgress(item, raw);
+  const solved = progress.answers.length;
+  const total = progressTotal(item, progress);
   // The final answer counts even if the learner hasn't opened the summary.
   const status = solved === total ? 'completed' : solved ? 'started' : 'new';
   return { item, solved, total, status };

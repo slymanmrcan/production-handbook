@@ -144,6 +144,8 @@ Asgari gereksinim:
 
 ## 8. Verify Matrix
 
+Örneğin kesinti 10.00, son veri 09.48 ve ilk başarılı sipariş 10.34 UTC ise veri kaybı 12, hizmete dönüş 34 dakikadır. 15 ve 30 dakikalık hedeflerden yalnız ilki sağlanır. `grep -E 'OUTAGE|RESTORE_DONE|ORDER_OK|WAIT' timeline.log` ile yükleme sonrası süreyi ayırın. Yetkili erişim onayını sonraki provada önceden hazırlayın.
+
 | Kontrol | Komut | Beklenen Sonuc |
 | :------ | :---- | :------------- |
 | Backup varligi | `ls -lh /var/backups/db` | Son backup gorunmeli. |

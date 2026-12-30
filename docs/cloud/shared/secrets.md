@@ -148,6 +148,8 @@ Cloud console veya secret manager içinde şu kontroller gerekir:
 
 ## 9. Verify Matrix
 
+Planlı geçişte zamanlanmış bir işin manuel denemesi başarılı olsa da otomatik çalışmanın kullandığı sürümü kontrol edin. Tüm tüketiciler doğrulandıktan sonra eski sürümü onayla [devre dışı bırakın](https://docs.cloud.google.com/secret-manager/docs/disable-secret-version). `gcloud secrets versions describe 7 --secret=billing-db --format='value(state)'` ile `DISABLED` bekleyin. Değeri okumadan kaynak veritabanındaki eski erişimin de kapandığını sınayın.
+
 | Kontrol | Komut / İşlem | Beklenen Sonuç |
 | :------ | :------------ | :------------- |
 | Repo'da secret taraması | `rg -n "password\|secret\|token\|apikey\|private_key\|BEGIN .* PRIVATE KEY" . --glob '!site/**'` | Beklenmeyen secret görünmemeli |

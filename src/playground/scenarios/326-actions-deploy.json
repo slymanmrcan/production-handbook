@@ -16,12 +16,12 @@
       "verification": "Dış Action başvurusunun sabitleme biçimini inceledin."
     },
     {
-      "question": "Gitleaks ve Trivy komut satırlarını tek grep çağrısıyla bul.",
-      "acceptedCommands": ["grep -E 'gitleaks|trivy' deploy.yml", "grep -E 'trivy|gitleaks' deploy.yml"],
-      "expectedOutput": "        run: gitleaks git --redact\n        run: trivy image --exit-code 1 --severity HIGH,CRITICAL \"$IMAGE\"",
-      "hint": "grep -E ile küçük harfli araç adlarını | kullanarak birleştir.",
-      "explanation": "Trivy seçilen önem düzeylerinde bulgu görünce hata kodu üretiyor. Deploy işinin bu tarama işini beklediğini de doğrula.",
-      "verification": "Secret taramasını ve imaj için başarısızlık koşulunu okudun."
+      "question": "deploy.yml içindeki fetch-depth, gitleaks ve trivy satırlarını birlikte bul. Ardından CI kapsam kanıtı history.tsv dosyasını oku.",
+      "acceptedCommands": ["grep -E 'fetch-depth|gitleaks|trivy' deploy.yml && cat history.tsv", "grep -E 'gitleaks|trivy|fetch-depth' deploy.yml && cat history.tsv"],
+      "expectedOutput": "          fetch-depth: 0\n        run: gitleaks git --redact --log-opts=\"--all\"\n        run: trivy image --exit-code 1 --severity HIGH,CRITICAL \"$IMAGE\"\nshallow=false  refs=all_fetched  gitleaks_exit=0  trivy_exit=0",
+      "hint": "grep -E içinde anahtarları | ile ayır. Sonra cat ile geçmiş tarama kanıtını göster.",
+      "explanation": "Checkout varsayılan olarak tek commit getirebilir. fetch-depth: 0 ve sığ olmayan çalışma kopyası, tüm getirilen referansların taranmasına imkân verir. Yeni koşuda iki taramanın sonucu da başarılı.",
+      "verification": "İşin geçmiş kapsamını ve tarama sonuçlarını denetledin."
     },
     {
       "question": "Yayın bağımlılığını ve hedef ortamı görmek için needs: ve environment: satırlarını getir.",
@@ -45,13 +45,27 @@
       "acceptedCommands": ["false", "cancel-in-progress: false"],
       "hint": "Mevcut mantıksal değeri tersine çevir.",
       "explanation": "Aynı grup korunur ve devam eden koşunun tamamlanmasına izin verilir. Bu ayar bütün bekleyen koşuların sırayla çalışacağını garanti etmez."
+    },
+    {
+      "type": "decision",
+      "question": "İlk sürüm sağlık kontrolünde beklerken ikinci bir tag geldi. Aynı production ortamı için nasıl sıralarsın?",
+      "choices": [
+        { "text": "Her tag için farklı concurrency grubu tanımlayıp iki işi paralel çalıştırırım", "feedback": "Ayrı gruplar aynı hedefte yarışır." },
+        { "text": "İlk işi hemen iptal edip ortamın otomatik olarak geri döndüğünü varsayarım", "feedback": "İptal edilmiş bir iş tamamlanmış değişiklikleri geri almayabilir." },
+        { "text": "Çalışan yayını korur, aynı gruptaki yeni adayı bekletirim" }
+      ],
+      "correct": 2,
+      "hint": "Serileştirme anahtarı dağıtım hedefini temsil etmeli.",
+      "explanation": "Aynı grupta cancel-in-progress false olmalı. Yalnız son bekleyen iş korunabileceğinden her tag’in sırayla yayınlanacağı varsayımına dayanma.",
+      "verification": "Kısmi yayını kesmeden ikinci adayı beklettin."
     }
   ],
-  "verification": "Düzeltmeden sonra grep -A 2 '^concurrency:' deploy.yml ile politikayı kontrol et. İzole ortamda başarısız taramanın deploy işini engellediğini doğrula.",
+  "verification": "git rev-parse --is-shallow-repository sonucu false olmalı. grep -A 2 '^concurrency:' deploy.yml ile iptal ayarını denetle. İzole denemede sığ kopya veya başarısız tarama dağıtımı durdurmalı.",
   "quiz": {
     "question": "Tam commit SHA kullanmak hangi riski azaltır?",
     "choices": ["Çalışan konteynerin bellek sınırının dolması", "Action etiketinin sonradan başka bir sürüme taşınması", "GitHub Actions iş akışının eşzamanlı iki kez çalışması"],
     "correct": 1,
     "explanation": "SHA belirli bir commit’i seçer. Kaynağın güvenilirliği ve güncelleme takibi ayrı kontrollerdir."
-  }
+  },
+  "previousStepCount": 5
 }

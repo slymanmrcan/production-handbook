@@ -30,19 +30,19 @@
       "verification": "Analiz adımını sunucunun sonucunu bekleyecek şekilde ayarladın."
     },
     {
-      "question": "CI işi çalıştı. job.log dosyasının son iki satırındaki Quality Gate özetini ve tarayıcı çıkış kodunu oku.",
-      "acceptedCommands": ["tail -n 2 job.log", "tail -2 job.log", "tail -n2 job.log"],
-      "expectedOutput": "project=orders-web commit=74a8fc2 quality_gate=FAILED\nscanner_exit=1",
-      "hint": "tail ile son iki satırı seç.",
-      "explanation": "Tarayıcı başarısız çıkmış. Bu kayıtta sunucu da Quality Gate sonucunu FAILED olarak bildirmiş.",
-      "verification": "CI sonucunu projeye ve commit’e bağladın."
+      "question": "Temiz CI dizininde HEAD’in tam kimliğini ve .scannerwork/report-task.txt dosyasındaki ceTaskId satırını göster. job.log dosyasının son iki satırındaki CI özetiyle eşleştir.",
+      "acceptedCommands": ["git rev-parse HEAD && grep '^ceTaskId=' .scannerwork/report-task.txt && tail -n 2 job.log", "git rev-parse HEAD && grep '^ceTaskId=' .scannerwork/report-task.txt && tail -2 job.log", "git rev-parse HEAD && grep '^ceTaskId=' .scannerwork/report-task.txt && tail -n2 job.log"],
+      "expectedOutput": "74a8fc25a030ea65a1ed9e353f9dc65e9873f07a\nceTaskId=AZ8-orders-410\nproject=orders-web commit=74a8fc25a030ea65a1ed9e353f9dc65e9873f07a ceTaskId=AZ8-orders-410 ceStatus=SUCCESS\nquality_gate=ERROR new_lines_to_cover=42 new_coverage=66.7% required=80% scanner_exit=1",
+      "hint": "Önce tam HEAD değerini al, grep ile satır başındaki ceTaskId alanını bul ve tail ile son iki satırı seç.",
+      "explanation": "Sunucu bu analizi işledi. Aynı görevin Quality Gate sonucu yeni kod kapsamı nedeniyle başarısız. Tarayıcı çıkışı tek başına bu ayrımı yapamaz.",
+      "verification": "HEAD, analiz görevi ve başarısız koşulu eşleştirdin."
     },
     {
       "type": "answer",
-      "question": "Bu başarısız analiz hangi commit’e ait? Kısa kimliği yaz.",
-      "acceptedCommands": ["74a8fc2"],
-      "hint": "commit= ifadesinin sağındaki yedi karakteri al.",
-      "explanation": "Bu sürümün başarısız koşullarını SonarQube üzerinden incele. Önceki commit’in başarılı sonucu yeterli olmaz."
+      "question": "CI özetindeki commit ile eşleşen tam HEAD kimliğini yaz.",
+      "acceptedCommands": ["74a8fc25a030ea65a1ed9e353f9dc65e9873f07a"],
+      "hint": "İlk satırdaki 40 karakteri eksiksiz al.",
+      "explanation": "Kısa kimlikler karışabilir. Aynı proje, tam commit ve görev kaydını birlikte kullan."
     },
     {
       "type": "decision",
@@ -54,11 +54,11 @@
       ],
       "correct": 2,
       "hint": "Dağıtımın bağlı olduğu iki kontrolü de değerlendir.",
-      "explanation": "Kalite koşulu düzeltilince yeni commit’in test ve analiz sonuçlarını birlikte doğrula.",
+      "explanation": "Yeni kodun kapsam dışında kalan dalları için anlamlı testler ekle. Yeni SHA için LCOV aktarımını, testleri ve Quality Gate sonucunu yeniden doğrula.",
       "verification": "Başarısız analizle yayına geçilmesini önledin."
     }
   ],
-  "verification": "grep '^sonar.qualitygate' sonar-project.properties ile bekleme ayarlarını kontrol et. git rev-parse --short HEAD çıktısını CI ve SonarQube’daki sürümle eşleştir.",
+  "verification": "git rev-parse HEAD ve bu çalışmanın ceTaskId değerini CI özetiyle karşılaştır. Sunucu görevi başarıyla bittiğinde yalnız aynı analizin Quality Gate sonucu OK ise ilerle.",
   "quiz": {
     "question": "Sunucu sonuç vermeden bekleme süresi doldu. Ne yaparsın?",
     "choices": ["Süre aşımını başarılı sayarım", "Analiz görevini kontrol edip yayını bekletirim", "Önceki raporun tarihini yenilerim"],

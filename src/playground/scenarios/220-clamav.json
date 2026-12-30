@@ -27,7 +27,7 @@
       "acceptedCommands": ["clamscan -r -i --no-summary /srv/av-test", "clamscan --recursive --infected --no-summary /srv/av-test", "clamscan -ri --no-summary /srv/av-test"],
       "expectedOutput": "/srv/av-test/eicar.com: Eicar-Test-Signature FOUND",
       "hint": "-r alt dizinleri tarar, -i eşleşmeleri seçer. --no-summary ekle.",
-      "explanation": "Beklenen test dosyası yakalandı. Tarayıcı burada dosyayı silmedi veya taşımadı.",
+      "explanation": "Beklenen test dosyası yakalandı. Tarayıcı burada dosyayı silmedi veya taşımadı. İmza etiketi güncel veritabanına göre farklı olabilir. Onaylı test dosyasının yolu, FOUND ve çıkış kodunu birlikte kontrol et.",
       "verification": "Kontrollü dizinde bir test imzası yakaladın."
     },
     {

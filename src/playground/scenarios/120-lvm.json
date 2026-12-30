@@ -48,6 +48,19 @@
       "acceptedCommands": ["16", "16 GiB", "16GiB"],
       "hint": "VFree içinden grubun alt sınırını çıkar.",
       "explanation": "24 − 8 = 16 GiB. 20 GiB talebi için en az 4 GiB ek kapasite gerekiyor. Talebi bu haliyle uygulama."
+    },
+    {
+      "type": "decision",
+      "question": "Talep 20 GiB, vg_data içinde 24 GiB boş alan var. 8 GiB rezerv zorunlu. Onay kaydına ne yazarsın?",
+      "choices": [
+        { "text": "20 GiB talebini bekletip 16 GiB için yeniden onay isterim" },
+        { "text": "vg_root boşluğunu da hesaba katarak talebin tamamını uygularım", "feedback": "Ayrı VG içindeki boşluk bu LV’ye doğrudan ayrılamaz." },
+        { "text": "20 GiB ayırıp kalan 4 GiB için sonraki dönemde kapasite isterim", "feedback": "Değişiklik anında rezerv kuralı ihlal edilir." }
+      ],
+      "correct": 0,
+      "hint": "Yalnız ilgili VG içindeki serbest alanı kullan.",
+      "explanation": "16 GiB üst sınırdır. Talep değiştiği için yeni onay ve doğrulanmış yedek gerekir. İşlemden sonra VG rezervini ve dosya sistemini ayrı ölç.",
+      "verification": "Rezervi ihlal eden büyütmeyi durdurdun."
     }
   ],
   "verification": "Kapasite ve yedek doğrulandıktan sonra onaylı büyütme işlemini planla. İşlem sonunda sudo vgs vg_data, sudo lvs vg_data ve df -hT /srv/app ile rezervi, LV boyutunu ve dosya sistemini ayrı ayrı kontrol et.",
@@ -56,5 +69,6 @@
     "choices": ["Dosya sisteminin de genişletilip genişletilmediğini", "Volume group içindeki toplam PE boyutunun değiştiğini", "Fiziksel diskin bölüm tablosunun güncellendiğini"],
     "correct": 0,
     "explanation": "Mantıksal hacim ve üzerindeki dosya sistemi farklı katmanlardır. Doğru bağlama noktasını ve dosya sistemi boyutunu kontrol et."
-  }
+  },
+  "previousStepCount": 5
 }

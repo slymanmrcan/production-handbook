@@ -34,31 +34,45 @@
       "acceptedCommands": ["stat -c '%U %G %a' /usr/local/sbin/deploy-app.sh", "stat --format='%U %G %a' /usr/local/sbin/deploy-app.sh"],
       "expectedOutput": "root root 750",
       "hint": "Önceki stat komutunun sonundaki yolu değiştir.",
-      "explanation": "Betik root hesabına ait ve standart izinlerle deployer tarafından değiştirilemiyor. Üst dizinleri de korumalı tut.",
+      "explanation": "root:root 750 betiğini deployer doğrudan çalıştıramaz. Üst dizinler, Compose dosyaları ve dağıtım girdileri de yalnız yetkili yönetici tarafından değiştirilebilmeli. Ekip docker üyeliğini kaldırıp eski oturumları kapattı.",
       "verification": "Yetkili betiğin sahipliğini ve izinlerini doğruladın."
     },
     {
-      "question": "visudo ile /etc/sudoers.d/deployer dosyasının sözdizimini kontrol et.",
-      "acceptedCommands": ["sudo visudo -cf /etc/sudoers.d/deployer", "sudo visudo -c -f /etc/sudoers.d/deployer"],
-      "expectedOutput": "/etc/sudoers.d/deployer: parsed OK",
-      "hint": "sudo visudo komutunda -c ve -f seçeneklerini kullan.",
-      "explanation": "Dosya ayrıştırılabiliyor. İzin verilen komutları ve diğer kuralları okumadan yetki kapsamına karar verme.",
-      "verification": "Sudoers parçasını düzenlemeden kontrol ettin."
+      "question": "sudo visudo -c ile tüm politikayı sına. Ardından deployer hesabının güncel gruplarını id -nG ile getir.",
+      "acceptedCommands": ["sudo visudo -c && id -nG deployer", "sudo visudo --check && id -nG deployer"],
+      "expectedOutput": "/etc/sudoers: parsed OK\n/etc/sudoers.d/deployer: parsed OK\ndeployer",
+      "hint": "visudo için denetim kipini kullan. Ardından id komutunda sayılar yerine grup adlarını iste.",
+      "explanation": "Bu makinede ana dosya ve deployer kuralı ayrıştırıldı. Yeni oturumda docker ve sudo grupları yok. Diğer yetkilendirmeleri de denetle.",
+      "verification": "Grup değişikliğini ve sudoers sözdizimini doğruladın."
     },
     {
-      "question": "Bu dosyada deployer ile başlayan kuralı tam olarak göster.",
-      "acceptedCommands": ["sudo grep '^deployer ' /etc/sudoers.d/deployer", "sudo grep '^deployer' /etc/sudoers.d/deployer"],
-      "expectedOutput": "deployer ALL=(root) NOPASSWD: /usr/local/sbin/deploy-app.sh",
-      "hint": "sudo grep kalıbını ^deployer ile başlat.",
-      "explanation": "Bu kural tek betiğe işaret ediyor. Betik bağımsız değişkenleri doğrulamalı, diğer sudoers tanımları ve Docker grubu da incelenmeli.",
-      "verification": "Sudo kuralını, betik izinlerini ve ek yetkileri birlikte değerlendirdin."
+      "question": "sudo -l -U ile deployer hesabının etkin kurallarını listele. Sonra yetkisiz işlem yapmayan izole testin policy.tsv sonuçlarını oku.",
+      "acceptedCommands": ["sudo -l -U deployer && cat policy.tsv", "sudo -U deployer -l && cat policy.tsv"],
+      "expectedOutput": "Matching Defaults entries for deployer on web-01:\n    env_keep+=SSH_ORIGINAL_COMMAND\nUser deployer may run the following commands on web-01:\n    (root) NOPASSWD: /usr/local/sbin/deploy-app.sh \"\"\nvalid_tag=accepted  unknown_tag=rejected  extra_argument=denied",
+      "hint": "sudo -l -U deployer sonrasına && cat policy.tsv ekle.",
+      "explanation": "Sondaki \"\" konumsal argümanları yasaklar. Etiket SSH_ORIGINAL_COMMAND üzerinden gelir. Betik izin verilen biçimi doğrular. Deneme gerçek dağıtım yapmadı.",
+      "verification": "Yeni oturumun yalnızca argümansız dağıtım betiğini çalıştırabileceğini denetledin."
+    },
+    {
+      "type": "decision",
+      "question": "Yeni grup listesi temiz. Denetimde eski runner oturumunun hâlâ Docker erişimi taşıdığı görüldü. Yeni yayın için kararın nedir?",
+      "choices": [
+        { "text": "Yeni yayını eski oturumlar kapanana kadar bekletirim" },
+        { "text": "id çıktısında docker görünmediği için tüm oturumları güvenli sayarım", "feedback": "Oturum açıldığında alınan ek gruplar mevcut süreçlerde kalabilir." },
+        { "text": "Betik root sahipliğinde olduğu için eski oturumu bir sonraki bakıma bırakırım", "feedback": "Docker erişimi zorunlu komutun sağladığı sınırlamayı etkisiz bırakabilir." }
+      ],
+      "correct": 0,
+      "hint": "Hesap veritabanı ile önceden açılmış sürecin yetkileri farklı olabilir.",
+      "explanation": "Eski bağlantıları yetkili ekip sonlandırmalı. Yeni oturumda geçerli etiket, geçersiz etiket ve ek argüman testlerini yinele.",
+      "verification": "Eski oturum yetkilerini yayın öncesinde ele aldın."
     }
   ],
-  "verification": "Onaylı düzeltmeden ve mevcut oturumların yenilenmesinden sonra id -nG deployer, sudo -l -U deployer ve sudo sshd -t ile hesap sınırlarını ve SSH ayarlarını doğrula. Zorunlu komut kısıtını ayrıca denetle.",
+  "verification": "id -nG deployer ve sudo -l -U deployer ile ek yetki olmadığını doğrula. sudo sshd -t sonrasında yetkili anahtarın restrict ve zorunlu komut seçeneklerini incele. İzinli ve reddedilen istekleri yalnız izole deneme betiğiyle sına.",
   "quiz": {
     "question": "visudo -cf tek başına neden yeterli değil?",
     "choices": ["Yalnızca deployer hesabının SSH anahtar izinlerini denetler", "Hatalı satır varsa hesabın ek gruplarını otomatik siler", "Sözdizimini kontrol eder, hesabın bütün yetkilerini göstermez"],
     "correct": 2,
     "explanation": "Hesap farklı gruplar ve başka sudoers kuralları üzerinden de yetki alabilir."
-  }
+  },
+  "previousStepCount": 6
 }

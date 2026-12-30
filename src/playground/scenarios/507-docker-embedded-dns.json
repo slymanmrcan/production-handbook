@@ -9,10 +9,7 @@
   "steps": [
     {
       "question": "orders-api konteynerinin içindeki /etc/resolv.conf dosyasını oku.",
-      "acceptedCommands": [
-        "docker exec orders-api cat /etc/resolv.conf",
-        "sudo docker exec orders-api cat /etc/resolv.conf"
-      ],
+      "acceptedCommands": ["docker exec orders-api cat /etc/resolv.conf", "sudo docker exec orders-api cat /etc/resolv.conf"],
       "expectedOutput": "nameserver 127.0.0.11\noptions ndots:0",
       "hint": "Çalışan konteynerde bir dosyayı okumak için docker exec orders-api cat ... kullan.",
       "explanation": "127.0.0.11 adresi Docker’ın kullanıcı tanımlı köprü ağlarında etkinleştirdiği gömülü DNS sunucusudur. Konteyner varsayılan bridge yerine özel bir ağda çalışıyor.",
@@ -20,12 +17,7 @@
     },
     {
       "question": "orders-api konteynerinin bağlı olduğu Docker ağlarının adlarını listele.",
-      "acceptedCommands": [
-        "docker inspect -f '{{json .NetworkSettings.Networks}}' orders-api | jq -r 'keys[]'",
-        "docker inspect --format '{{json .NetworkSettings.Networks}}' orders-api | jq -r 'keys[]'",
-        "sudo docker inspect -f '{{json .NetworkSettings.Networks}}' orders-api | jq -r 'keys[]'",
-        "sudo docker inspect --format '{{json .NetworkSettings.Networks}}' orders-api | jq -r 'keys[]'"
-      ],
+      "acceptedCommands": ["docker inspect -f '{{json .NetworkSettings.Networks}}' orders-api | jq -r 'keys[]'", "docker inspect --format '{{json .NetworkSettings.Networks}}' orders-api | jq -r 'keys[]'", "sudo docker inspect -f '{{json .NetworkSettings.Networks}}' orders-api | jq -r 'keys[]'", "sudo docker inspect --format '{{json .NetworkSettings.Networks}}' orders-api | jq -r 'keys[]'"],
       "expectedOutput": "edge_public",
       "hint": "docker inspect ile NetworkSettings.Networks alanını JSON olarak alıp jq -r 'keys[]' ile ağ adlarını çıkar.",
       "explanation": "orders-api yalnızca edge_public ağına bağlı görünüyor. Veritabanının hangi ağda olduğunu karşılaştırmalısın.",
@@ -33,12 +25,7 @@
     },
     {
       "question": "Aynı yöntemle orders-db konteynerinin bağlı olduğu Docker ağlarını listele.",
-      "acceptedCommands": [
-        "docker inspect -f '{{json .NetworkSettings.Networks}}' orders-db | jq -r 'keys[]'",
-        "docker inspect --format '{{json .NetworkSettings.Networks}}' orders-db | jq -r 'keys[]'",
-        "sudo docker inspect -f '{{json .NetworkSettings.Networks}}' orders-db | jq -r 'keys[]'",
-        "sudo docker inspect --format '{{json .NetworkSettings.Networks}}' orders-db | jq -r 'keys[]'"
-      ],
+      "acceptedCommands": ["docker inspect -f '{{json .NetworkSettings.Networks}}' orders-db | jq -r 'keys[]'", "docker inspect --format '{{json .NetworkSettings.Networks}}' orders-db | jq -r 'keys[]'", "sudo docker inspect -f '{{json .NetworkSettings.Networks}}' orders-db | jq -r 'keys[]'", "sudo docker inspect --format '{{json .NetworkSettings.Networks}}' orders-db | jq -r 'keys[]'"],
       "expectedOutput": "app_backend",
       "hint": "Önceki komutta hedef konteyner adını orders-db yap.",
       "explanation": "orders-db yalnızca app_backend ağında. İki konteyner ortak bir kullanıcı tanımlı ağı paylaşmadığı için gömülü DNS orders-db adını çözümleyemez.",
@@ -53,10 +40,7 @@
     },
     {
       "question": "Gömülü DNS’in ortak ağdaki adları çözdüğünü doğrulamak için orders-api içinden edge-proxy adını getent ile çözümle.",
-      "acceptedCommands": [
-        "docker exec orders-api getent hosts edge-proxy",
-        "sudo docker exec orders-api getent hosts edge-proxy"
-      ],
+      "acceptedCommands": ["docker exec orders-api getent hosts edge-proxy", "sudo docker exec orders-api getent hosts edge-proxy"],
       "expectedOutput": "172.22.0.2      edge-proxy",
       "hint": "docker exec ile API konteynerinde getent aracının hosts veritabanını sorgula.",
       "explanation": "Aynı ağdaki edge-proxy adı çözüldü. orders-api ile orders-db arasında ise ortak ağ yok.",
@@ -68,17 +52,42 @@
       "acceptedCommands": ["app_backend"],
       "hint": "orders-db konteynerinin üyesi olduğu ağ adını yaz.",
       "explanation": "Compose dosyasında orders-api servisine app_backend ağını eklemek, veritabanını dışarı açmadan iki konteyner arasında ad çözümlemesini ve erişimi sağlar."
+    },
+    {
+      "type": "config",
+      "file": "compose.yaml",
+      "question": "Mevcut ağ anahtarları Docker ağlarıyla aynı adı taşıyor. orders-api için edge_public üyeliğini koru ve eksik ağı ekle. orders-db yalnız özel ağda kalmalı.",
+      "template": "services:\n  orders-api:\n    networks: [edge_public, {{}}]\n  orders-db:\n    networks: [app_backend]",
+      "fields": [
+        { "label": "Ek ağ", "answers": ["app_backend"], "hint": "DB’nin bağlı olduğu mevcut ağ." }
+      ],
+      "hint": "Veritabanı servisine yeni ağ veya port ekleme.",
+      "explanation": "Ağ isimleri Compose anahtarlarıdır. Bu projede açıkça name ile tanımlanmışlar.",
+      "verification": "İki servise ortak özel ağ sağladın."
+    },
+    {
+      "question": "Tanımı sessizce doğrula. Onaylı bakımda yalnız orders-api servisini bağımlılıklara dokunmadan güncelle ve sağlık denetimini bekle.",
+      "acceptedCommands": ["docker compose config -q && docker compose up -d --no-deps --wait orders-api"],
+      "expectedOutput": "[+] Running 1/1\n ✔ Container orders-api  Healthy",
+      "hint": "up komutunda -d, --no-deps ve --wait kullan.",
+      "explanation": "Ağ üyeliği tanıma işlendi. Geçici olarak ağ bağlamak sonraki dağıtım için kalıcı olmaz.",
+      "verification": "API’yi kalıcı ağ tanımıyla yeniden oluşturdun."
+    },
+    {
+      "question": "API içinden DB adını çöz. Ardından API’nin veritabanı sorgusunu ve DB port denetimini checks.tsv kaydından incele.",
+      "acceptedCommands": ["docker exec orders-api getent hosts orders-db && cat checks.tsv"],
+      "expectedOutput": "172.23.0.4  orders-db\norders-api -> orders-db:5432 SELECT_1=1\norders-db HostConfig.PortBindings={} edge_public=false",
+      "hint": "İlk denemedeki getent hosts sorgusunu bu kez DB adına uygula.",
+      "explanation": "Ad çözümlemesi, kısıtlı SQL sorgusu ve port izolasyonu doğrulandı. Sabit IP yazmaya gerek kalmadı.",
+      "verification": "DB bağlantısının özel ağla sınırlı olduğunu doğruladın."
     }
   ],
   "verification": "Compose dosyasında orders-api servisine özel app_backend ağını ekle. docker compose config -q ile yapılandırmayı denetle. Onaylı değişiklikten sonra docker exec orders-api getent hosts orders-db ile iç IP adresini doğrula. docker inspect -f '{{json .HostConfig.PortBindings}}' orders-db çıktısında yayımlanmış port olmadığını kontrol et.",
   "quiz": {
     "question": "Docker Engine’in yerleşik bridge ağına bağlı iki konteyner neden birbirini otomatik olarak adıyla bulamaz?",
-    "choices": [
-      "Varsayılan bridge ağı 127.0.0.11 gömülü DNS hizmetini sunmaz",
-      "Varsayılan bridge ağı yalnızca UDP 53 portundaki dış trafiği engeller",
-      "Docker Compose v2 varsayılan bridge ağında konteyner IP’si atamaz"
-    ],
+    "choices": ["Varsayılan bridge ağı 127.0.0.11 gömülü DNS hizmetini sunmaz", "Varsayılan bridge ağı yalnızca UDP 53 portundaki dış trafiği engeller", "Docker Compose v2 varsayılan bridge ağında konteyner IP’si atamaz"],
     "correct": 0,
     "explanation": "Yerleşik bridge ağında otomatik ad çözümleme yoktur. Compose’un proje için oluşturduğu varsayılan ağ ise kullanıcı tanımlı bir ağdır ve servis adlarını çözer."
-  }
+  },
+  "previousStepCount": 6
 }

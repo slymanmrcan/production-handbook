@@ -1,7 +1,7 @@
 {
   "id": "aws-ebs-retention",
   "title": "EC2 değişiminde EBS veri diskinin korunmasını denetleme",
-  "description": "Eski VM devreden çıkacak. /dev/sdf olarak eşlenen veri diski korunmalı ve doğrulanmış bir kurtarma noktası bulunmalı. AWS CLI profili ve bölgesi doğrulandı. INSTANCE_ID, VOL ve SNAP değişkenleri değişiklik kaydından yüklendi.",
+  "description": "Eski VM devreden çıkacak. /dev/sdf olarak eşlenen veri diski korunmalı ve doğrulanmış bir kurtarma noktası bulunmalı. AWS CLI profili ve bölgesi doğrulandı. INSTANCE_ID, VOL ve SNAP değişkenleri değişiklik kaydından yüklendi. Oturumda disk eşlemesi için MAPPING_QUERY filtresi hazır.",
   "category": "Bulut",
   "difficulty": "İleri",
   "relatedGuide": ["cloud/aws/storage", "cloud/aws/ec2", "how-to/disaster-recovery-drill"],
@@ -16,10 +16,10 @@
     },
     {
       "question": "describe-instances çıktısından BlockDeviceMappings listesini DeviceName, Ebs.VolumeId ve Ebs.DeleteOnTermination sütunlarına indir.",
-      "acceptedCommands": ["aws ec2 describe-instances --instance-ids \"$INSTANCE_ID\" --query 'Reservations[0].Instances[0].BlockDeviceMappings[].[DeviceName,Ebs.VolumeId,Ebs.DeleteOnTermination]' --output text", "aws ec2 describe-instances --instance-ids \"$INSTANCE_ID\" --output text --query 'Reservations[0].Instances[0].BlockDeviceMappings[].[DeviceName,Ebs.VolumeId,Ebs.DeleteOnTermination]'"],
+      "acceptedCommands": ["aws ec2 describe-instances --instance-ids \"$INSTANCE_ID\" --query 'Reservations[0].Instances[0].BlockDeviceMappings[].[DeviceName,Ebs.VolumeId,Ebs.DeleteOnTermination]' --output text", "aws ec2 describe-instances --instance-ids \"$INSTANCE_ID\" --output text --query 'Reservations[0].Instances[0].BlockDeviceMappings[].[DeviceName,Ebs.VolumeId,Ebs.DeleteOnTermination]'", "aws ec2 describe-instances --instance-ids \"$INSTANCE_ID\" --query \"$MAPPING_QUERY\" --output text"],
       "table": true,
       "expectedOutput": "/dev/sda1\tvol-0abcdef0123456789\tTrue\n/dev/sdf\tvol-0123456789abcdef0\tTrue",
-      "hint": "--instance-ids \"$INSTANCE_ID\" --query 'Reservations[0].Instances[0].BlockDeviceMappings[].[DeviceName,Ebs.VolumeId,Ebs.DeleteOnTermination]' --output text kullan.",
+      "hint": "--query için \"$MAPPING_QUERY\" kullanabilir veya DeviceName ve iki Ebs alanını açıkça seçebilirsin. Sonucu --output text ile al.",
       "explanation": "İkinci satırdaki kimlik veri diskiyle eşleşiyor. Her iki diskte de VM sonlandırıldığında silme etkin.",
       "verification": "Veri diskine ait silme politikasını kimlik üzerinden doğruladın."
     },
@@ -45,6 +45,40 @@
       "hint": "grep -F ile çift tırnak içindeki $SNAP değerini kullan.",
       "explanation": "Geri yükleme testi bekliyor. Otomatik silme politikası ve kurtarma testi birlikte çözülene kadar değişiklik durmalı.",
       "verification": "Tamamlanmış bir snapshot ile test edilmiş kurtarma noktasını ayırdın."
+    },
+    {
+      "type": "decision",
+      "question": "Snapshot completed ancak geri yükleme PENDING. Veri diskinde silme bayrağı hâlâ True. VM sonlandırılabilir mi?",
+      "choices": [
+        { "text": "Evet. Snapshot tamamlandığı için bekleyen kurtarma işini yeterli sayarım", "feedback": "Snapshot durumunun tamamlanması uygulama kurtarmasını doğrulamaz." },
+        { "text": "Hayır. Doğru veri diskinde koruma ve başarılı kurtarma kanıtı beklerim" },
+        { "text": "Kök diskin bayrağını değiştirip VM sonlandırmasını onaylarım", "feedback": "Korunması istenen VolumeId /dev/sdf ile eşleşiyor." }
+      ],
+      "correct": 1,
+      "hint": "Kaynak anlık görüntüsü ile gerçek kurtarma denemesini ayır.",
+      "explanation": "Onaylı değişiklikten sonra eşleme tekrar okunmalı. Veri diski için false ve aynı snapshot’tan başarılı izole okuma gerekir.",
+      "verification": "Veri kaybı riski varken VM sonlandırmasını durdurdun."
+    },
+    {
+      "type": "config",
+      "file": "AWS CLI · JMESPath",
+      "question": "Değişiklik sonrası karşılaştırma için sorguyu tamamla. Her aygıtın hacim kimliği ve sonlandırmada silinme bayrağı gerekiyor.",
+      "template": "Reservations[0].Instances[0].BlockDeviceMappings[].[\n  DeviceName, Ebs.{{}}, Ebs.{{}}\n]",
+      "fields": [
+        { "label": "Hacim", "answers": ["VolumeId"], "hint": "vol- ile başlayan kimlik." },
+        { "label": "Silme", "answers": ["DeleteOnTermination"], "hint": "Instance sonlandırma davranışı." }
+      ],
+      "hint": "Alan adlarının büyük harflerine dikkat et.",
+      "explanation": "Birden fazla disk varsa yalnız aygıt adını kullanmak yanlış hacmi seçtirebilir.",
+      "verification": "EBS bağlantı ve silme alanlarını seçtin."
+    },
+    {
+      "question": "Onaylı düzeltme yapıldı. Tamamlanmış sorgu MAPPING_QUERY içinde. INSTANCE_ID ile eşlemeyi yeniden oku ve restore.tsv kaydını kontrol et.",
+      "acceptedCommands": ["aws ec2 describe-instances --instance-ids \"$INSTANCE_ID\" --query \"$MAPPING_QUERY\" --output text && cat restore.tsv"],
+      "expectedOutput": "/dev/sda1\tvol-0abcdef0123456789\tTrue\n/dev/sdf\tvol-0123456789abcdef0\tFalse\nsnap-0123456789abcdef0\tisolated-restore\tPASS\tread=OK",
+      "hint": "describe-instances ile --query ve --output text kullan. Ardından dosyayı oku.",
+      "explanation": "Doğru VolumeId için koruma etkin. Aynı snapshot izole provadan geçti. VM kapatma yetkisi ayrıca doğrulanmalı.",
+      "verification": "Silme korumasını ve kurtarma denemesini doğruladın."
     }
   ],
   "verification": "aws ec2 describe-instances --instance-ids \"$INSTANCE_ID\" --query 'Reservations[0].Instances[0].BlockDeviceMappings' ile veri diskinde DeleteOnTermination=false ara. grep -F \"$SNAP\" restore.tsv ile izole testin başarı kaydını doğrula.",
@@ -53,5 +87,6 @@
     "choices": ["İzole geri yüklemede uygulama verisini doğrulamak", "Snapshot etiketini güncelleyip eski VM’yi kapatmak", "Aynı bölgedeki EBS diskin aygıt adını değiştirmek"],
     "correct": 0,
     "explanation": "Snapshot durumu kopyalama işlemi hakkında bilgi verir. Uygulama tutarlılığı için gerçek bir kurtarma testi gerekir."
-  }
+  },
+  "previousStepCount": 5
 }

@@ -2,39 +2,30 @@
   "id": "postgres-locks",
   "host": "db-01",
   "title": "PostgreSQL kilitlenme ve engelleyici oturum teşhisi",
-  "description": "db-01 üzerinde ödeme istekleri zaman aşımına uğruyor ancak CPU ve disk kullanımı düşük. PostgreSQL 16’da psql ile bağlandığın izleme rolü pg_read_all_stats yetkisine sahip. Bekleyen sorguları, engelleyici PID’i ve açık işlem süresini incele.",
+  "description": "db-01 üzerinde ödeme istekleri zaman aşımına uğruyor ancak CPU ve disk kullanımı düşük. PostgreSQL 16’da psql ile bağlandığın izleme rolü pg_read_all_stats yetkisine sahip. Bekleyen sorguları, engelleyici PID’i ve açık işlem süresini incele. İncelenmiş waiters.sql ve owner.sql dosyaları aynı salt okunur sorguları içeriyor.",
   "category": "Veritabanı",
   "difficulty": "İleri",
   "relatedGuide": ["recipes/postgres", "runbooks/db-down", "troubleshooting/performance"],
   "steps": [
     {
       "question": "Başka bir oturum tarafından engellenen sorguların PID, bekleme türü, bekleme olayı ve engelleyici PID listesini sorgula.",
-      "acceptedCommands": [
-        "psql -Atc \"SELECT pid, wait_event_type, wait_event, pg_blocking_pids(pid) FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0;\"",
-        "sudo -u postgres psql -Atc \"SELECT pid, wait_event_type, wait_event, pg_blocking_pids(pid) FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0;\""
-      ],
+      "acceptedCommands": ["psql -Atc \"SELECT pid, wait_event_type, wait_event, pg_blocking_pids(pid) FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0;\"", "psql -XAtc \"SELECT pid, wait_event_type, wait_event, pg_blocking_pids(pid) FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0;\"", "psql -XAt -f waiters.sql"],
       "expectedOutput": "4218|Lock|relation|{4102}\n4225|Lock|relation|{4102}",
-      "hint": "pg_stat_activity tablosunda cardinality(pg_blocking_pids(pid)) > 0 koşuluyla pid, wait_event_type, wait_event ve pg_blocking_pids(pid) alanlarını seç.",
+      "hint": "psql içinde -XAt seçenekleri ve -f ile waiters.sql dosyasını çalıştırabilirsin.",
       "explanation": "İki uygulama oturumu relation kilidi bekliyor ve ikisinin de önünde aynı oturum (4102) duruyor.",
       "verification": "Bekleyen sorguların ortak engelleyici PID’ini tespit ettin."
     },
     {
       "question": "PID 4102 oturumunun kullanıcısını, uygulama adını, durumunu ve son sorgusunu getir.",
-      "acceptedCommands": [
-        "psql -Atc \"SELECT pid, usename, application_name, state, query FROM pg_stat_activity WHERE pid = 4102;\"",
-        "sudo -u postgres psql -Atc \"SELECT pid, usename, application_name, state, query FROM pg_stat_activity WHERE pid = 4102;\""
-      ],
+      "acceptedCommands": ["psql -Atc \"SELECT pid, usename, application_name, state, query FROM pg_stat_activity WHERE pid = 4102;\"", "psql -XAtc \"SELECT pid, usename, application_name, state, query FROM pg_stat_activity WHERE pid = 4102;\"", "psql -XAt -f owner.sql"],
       "expectedOutput": "4102|migrate|psql|idle in transaction|ALTER TABLE orders ADD COLUMN note text;",
-      "hint": "pg_stat_activity içinden pid = 4102 için pid, usename, application_name, state ve query sütunlarını seç.",
+      "hint": "psql içinde -XAt seçenekleri ve -f ile owner.sql dosyasını çalıştırabilirsin.",
       "explanation": "Migration oturumu ALTER TABLE çalıştırdıktan sonra işlemi açık bırakmış. Bu komutun aldığı AccessExclusiveLock, işlem bitene kadar orders tablosuna erişmek isteyen sorguları bekletebilir.",
       "verification": "Engelleyici oturumun açık kalmış bir migration işlemi olduğunu buldun."
     },
     {
       "question": "PID 4102 oturumunun mevcut transaction’ı ne kadar süredir açık tuttuğunu hesapla.",
-      "acceptedCommands": [
-        "psql -Atc \"SELECT pid, now() - xact_start FROM pg_stat_activity WHERE pid = 4102;\"",
-        "sudo -u postgres psql -Atc \"SELECT pid, now() - xact_start FROM pg_stat_activity WHERE pid = 4102;\""
-      ],
+      "acceptedCommands": ["psql -Atc \"SELECT pid, now() - xact_start FROM pg_stat_activity WHERE pid = 4102;\"", "psql -XAtc \"SELECT pid, now() - xact_start FROM pg_stat_activity WHERE pid = 4102;\""],
       "expectedOutput": "4102|00:18:42.318501",
       "hint": "pg_stat_activity içindeki xact_start değerini now() değerinden çıkar.",
       "explanation": "İşlem 18 dakika 42 saniyedir açık. Oturumun ne kadar süredir boşta kaldığını ayrıca ölçmek için son durum değişikliği zamanı olan state_change gerekir.",
@@ -48,28 +39,62 @@
       "explanation": "4102 iki oturumu da engelliyor. Migration sorumlusuyla işlemin durumunu doğrula. İşlem sahibi değişikliği kendi oturumunda güvenle tamamlamalı veya geri almalı."
     },
     {
-      "question": "Yeni psql bağlantısında geçerli idle_in_transaction_session_timeout değerini kontrol et.",
-      "acceptedCommands": [
-        "psql -Atc \"SHOW idle_in_transaction_session_timeout;\"",
-        "psql -Atc 'SHOW idle_in_transaction_session_timeout;'",
-        "sudo -u postgres psql -Atc \"SHOW idle_in_transaction_session_timeout;\"",
-        "sudo -u postgres psql -Atc 'SHOW idle_in_transaction_session_timeout;'"
+      "question": "Müdahale öncesi örneği al. check.sql içinde 4218 ve 4225 için pid ve pg_blocking_pids(pid) sorgusu hazır. Sorguyu çalıştır ve payments.tsv kaydını oku.",
+      "acceptedCommands": ["psql -XAtc \"SELECT pid, pg_blocking_pids(pid) FROM pg_stat_activity WHERE pid IN (4218,4225) ORDER BY pid;\" && cat payments.tsv", "psql -Atc \"SELECT pid, pg_blocking_pids(pid) FROM pg_stat_activity WHERE pid IN (4218,4225) ORDER BY pid;\" && cat payments.tsv", "psql -XAtc 'SELECT pid, pg_blocking_pids(pid) FROM pg_stat_activity WHERE pid IN (4218,4225) ORDER BY pid;' && cat payments.tsv", "psql -Atc 'SELECT pid, pg_blocking_pids(pid) FROM pg_stat_activity WHERE pid IN (4218,4225) ORDER BY pid;' && cat payments.tsv", "psql -XAt -f check.sql && cat payments.tsv"],
+      "expectedOutput": "4218|{4102}\n4225|{4102}\nbefore  p95_ms=4300  timeout=12",
+      "hint": "psql -XAt ile -f seçeneğini kullan. Ardından cat ile gecikme kaydını oku.",
+      "explanation": "İki bekleyen oturumun engelleyicisi hâlâ 4102. Ödeme p95 değeri 4,3 saniye ve 12 zaman aşımı var. Bu ölçümü sakla.",
+      "verification": "Kilitler ve müşteri etkisi için başlangıç ölçümünü aldın."
+    },
+    {
+      "type": "config",
+      "file": "check.sql",
+      "question": "Karşılaştırma sorgusunu tamamla. Engeller kalkarsa bile bağlı oturumlar sonuçta görünmeli.",
+      "template": "SELECT pid, {{}}(pid)\nFROM {{}}\nWHERE pid IN (4218, 4225)\nORDER BY pid;",
+      "fields": [
+        { "label": "Engelleyiciler", "answers": ["pg_blocking_pids"], "hint": "PID için engelleyici listesini veren fonksiyon." },
+        { "label": "Görünüm", "answers": ["pg_stat_activity"], "hint": "Oturum başına bir satır döndüren istatistik görünümü." }
       ],
-      "expectedOutput": "0",
-      "hint": "psql -Atc ile tek bir SHOW idle_in_transaction_session_timeout; ifadesi çalıştır.",
-      "explanation": "0 bu bağlantıda zaman aşımının kapalı olduğunu gösterir. SHOW yalnızca kendi oturumunun ayarını verir. Rol, veritabanı veya oturum ayarları nedeniyle PID 4102 için değer farklı olabilir.",
-      "verification": "Yeni psql oturumunun zaman aşımı ayarını okudun."
+      "hint": "Yalnız kilit bekleyenleri süzersen boş listeyi kaybedersin.",
+      "explanation": "Engelleyicisi kalmayan bir oturum için boş dizi beklenir. Tamamen eksik bir satır oturumun kapanmış olabileceğini gösterir.",
+      "verification": "Müdahale sonrası da aynı oturumları gösterecek SQL sorgusunu yazdın."
+    },
+    {
+      "type": "decision",
+      "question": "Migration sahibi değişikliğin onaylanmadığını, transaction içinde yalnız bu DDL olduğunu ve geri alınabileceğini teyit etti. Ne önerirsin?",
+      "choices": [
+        { "text": "İşlem sahibinden aynı oturumda geri almasını isterim" },
+        { "text": "İzleme oturumunda ROLLBACK ile diğer işlemin kilitlerini kaldırırım", "feedback": "ROLLBACK yalnız çalıştığı oturumun açık işlemini etkiler." },
+        { "text": "Değişiklik kaydı olmadan migration işleminin commit edilmesini isterim", "feedback": "Onaysız şema değişikliği uyumluluk ve veri bütünlüğü riski taşır." }
+      ],
+      "correct": 0,
+      "hint": "İşlemi hangi oturum başlattı ve sahibi neye onay verdi?",
+      "explanation": "Sahibi kendi oturumunda geri aldı. Açık işlemin sona erdiğini ve uygulama etkisinin azaldığını ayrı sınamak gerekir.",
+      "verification": "İşlem bütünlüğünü ve izleme yetkisinin sınırını korudun."
+    },
+    {
+      "question": "İşlem sahibinin geri dönüşünden sonra check.sql sorgusunu psql -XAt ile yeniden çalıştır.",
+      "acceptedCommands": ["psql -XAt -f check.sql"],
+      "expectedOutput": "4218|{}\n4225|{}",
+      "hint": "Tamamladığın dosyayı -f ile ver.",
+      "explanation": "İki PID de hâlâ bağlı ve engelleyici dizileri boş. Ödeme metrikleri ayrıca kontrol edilmeli.",
+      "verification": "Aynı iki oturumda kilitlerin kalktığını doğruladın."
+    },
+    {
+      "question": "Ödeme p95 hedefi 250 ms altında, zaman aşımı hedefi sıfır. payments.tsv dosyasının son iki satırını karşılaştır.",
+      "acceptedCommands": ["tail -n 2 payments.tsv", "tail -2 payments.tsv"],
+      "expectedOutput": "before  p95_ms=4300  timeout=12\nafter   p95_ms=185   timeout=0",
+      "hint": "tail ile son iki ölçümü seç.",
+      "explanation": "Gecikme 185 ms ve zaman aşımı sıfır. Sonraki eşit yük aralığını izle, sonucu belirsiz ödemeleri yeniden göndermeden önce uzlaştır.",
+      "verification": "Ödeme gecikmesinin ve hata sayısının hedefe döndüğünü gördün."
     }
   ],
   "verification": "İşlem sahibi açık işlemi sonlandırdıktan sonra psql -Atc \"SELECT pid, pg_blocking_pids(pid) FROM pg_stat_activity WHERE pid IN (4218,4225);\" ile hâlâ bağlı olan oturumlarda engelleyici listesinin boş ({}) olduğunu kontrol et. Ödeme gecikmesinin normale döndüğünü doğrula.",
   "quiz": {
     "question": "idle in transaction durumundaki bir oturum aktif CPU tüketmediği halde neden trafiği durdurabilir?",
-    "choices": [
-      "Commit veya rollback yapılana kadar aldığı tablo kilitlerini tutmaya devam eder",
-      "Her saniye yeni WAL segmenti üreterek diskin tamamını birkaç dakikada doldurur",
-      "PostgreSQL’in paylaşılan tampon belleğini diğer tüm oturumlara tamamen kapatır"
-    ],
+    "choices": ["Commit veya rollback yapılana kadar aldığı tablo kilitlerini tutmaya devam eder", "Her saniye yeni WAL segmenti üreterek diskin tamamını birkaç dakikada doldurur", "PostgreSQL’in paylaşılan tampon belleğini diğer tüm oturumlara tamamen kapatır"],
     "correct": 0,
     "explanation": "PostgreSQL kilitleri işlem bitene kadar tutar. Özellikle ALTER TABLE gibi DDL işlemlerinin aldığı AccessExclusiveLock, oturum boşta kalsa bile diğer sorguları bekletir."
-  }
+  },
+  "previousStepCount": 5
 }

@@ -45,6 +45,27 @@
       "hint": "ls -l için name alanındaki dosya yolunu kullan.",
       "explanation": "Dosyanın kendi izinleri okumaya açık olsa da profil engel koymuş. Yalnızca gereken yolun okuma iznini incelemeye gönder.",
       "verification": "Klasik dosya izinleriyle profil kısıtını ayırdın."
+    },
+    {
+      "type": "fix",
+      "file": "/etc/apparmor.d/local/opt.portal.bin.portal",
+      "question": "Ana profilde bu yerel ek dosyası dahil ediliyor. Onay yalnız main.css okunmasını kapsıyor. Fazla geniş kuralı daralt.",
+      "template": "{{}} {{}},",
+      "fields": [
+        { "label": "Dosya", "initial": "/srv/theme/**", "answers": ["/srv/theme/main.css"], "hint": "Ret kaydındaki kesin hedefi kullan." },
+        { "label": "Erişim", "initial": "rw", "answers": ["r"], "hint": "Yalnız okuma." }
+      ],
+      "hint": "Dizin jokerini ve yazma hakkını kaldır.",
+      "explanation": "Yerel ek profildeki diğer izinlerle birleşir. Mevcut daha geniş kuralların bulunmadığını ayrıca denetle.",
+      "verification": "Profil değişikliğini tek dosya ve okuma izniyle sınırladın."
+    },
+    {
+      "question": "Ana profili yüklemeden ayrıştır. Test geçerse aynı profili değiştir ve tekrar isteğinin probe.tsv sonucunu oku.",
+      "acceptedCommands": ["sudo apparmor_parser -Q /etc/apparmor.d/opt.portal.bin.portal && sudo apparmor_parser -r /etc/apparmor.d/opt.portal.bin.portal && cat probe.tsv"],
+      "expectedOutput": "profile=/opt/portal/bin/portal mode=enforce\nGET /theme/main.css 200 new_denials=0\nunapproved_write=denied",
+      "hint": "Önce -Q ile çekirdeğe yüklemeyi atla. Sonra -r ile profili yenile.",
+      "explanation": "Kontrollü okuma geçti. Ayrı yazma denemesi hâlâ reddedildi. Sorun çıkarsa önceki eki geri yükleyip ana profili tekrar doğrula.",
+      "verification": "Koruma modunu ve izin sınırını yeniden sınadın."
     }
   ],
   "verification": "Onaylı profil güncellemesinden sonra aynı isteği tekrarla. sudo journalctl -k --since '2 minutes ago' | grep DENIED ile yeni ret olup olmadığına bak ve profilin enforce kaldığını doğrula.",
@@ -53,5 +74,6 @@
     "choices": ["Hatanın tekrarını önlemek için servisin AppArmor profilini silmek", "Erişim sorununu gidermek için tüm /srv/theme dizinini yazılabilir yapmak", "İhtiyaç doğrulanırsa tek dosyaya profil içinde okuma izni tanımlamak"],
     "correct": 2,
     "explanation": "İzin değişikliği uygulamanın gerçekten ihtiyaç duyduğu kaynak ve işlemle sınırlanır."
-  }
+  },
+  "previousStepCount": 5
 }

@@ -38,12 +38,25 @@
       "verification": "Hassas satır verisini yazdırmadan hata kodunu aldın."
     },
     {
-      "question": "performance_schema.replication_applier_status_by_worker tablosunda hata numarası sıfırdan farklı çalışanların kimliğini ve hata numarasını getir.",
-      "acceptedCommands": ["mysql -NBe 'SELECT WORKER_ID, LAST_ERROR_NUMBER FROM performance_schema.replication_applier_status_by_worker WHERE LAST_ERROR_NUMBER <> 0;'", "mysql -NBe 'SELECT WORKER_ID, LAST_ERROR_NUMBER FROM performance_schema.replication_applier_status_by_worker WHERE LAST_ERROR_NUMBER != 0;'"],
+      "question": "performance_schema.replication_applier_status_by_worker tablosunda hata numarası sıfırdan farklı çalışanların kimliğini ve hata numarasını getir. worker-errors.sql aynı salt okunur sorguyu içeriyor.",
+      "acceptedCommands": ["mysql -NBe 'SELECT WORKER_ID, LAST_ERROR_NUMBER FROM performance_schema.replication_applier_status_by_worker WHERE LAST_ERROR_NUMBER <> 0;'", "mysql -NBe 'SELECT WORKER_ID, LAST_ERROR_NUMBER FROM performance_schema.replication_applier_status_by_worker WHERE LAST_ERROR_NUMBER != 0;'", "mysql -NB < worker-errors.sql"],
       "expectedOutput": "3\t1062",
-      "hint": "mysql -NBe ile WORKER_ID, LAST_ERROR_NUMBER seç. Koşul WHERE LAST_ERROR_NUMBER <> 0.",
+      "hint": "mysql -NB ile standart girdiyi sorgu dosyasından alabilirsin. Koşul LAST_ERROR_NUMBER <> 0 olmalı.",
       "explanation": "Üçüncü çalışan da 1062 bildirmiş. Düğüm, kanal ve çalışan bilgisini kurtarma ekibine ilet.",
       "verification": "Genel hatayı uygulayıcı çalışanının kaydıyla doğruladın."
+    },
+    {
+      "type": "decision",
+      "question": "Replica_IO_Running=Yes ancak worker 3, 1062 nedeniyle durmuş. Bu düğümden fiyat okunabilir mi?",
+      "choices": [
+        { "text": "Alıcı çalıştığı için fiyat okumalarını bu düğüme geri veririm", "feedback": "Aktarım sürse bile SQL uygulaması durmuş." },
+        { "text": "İşlemi atlayıp gecikme sayacı sıfıra inince düğümü açarım", "feedback": "Atlanan işlem satır farklılığını kalıcı hale getirebilir." },
+        { "text": "Trafikten çıkarıp çakışan kaydı kaynakla karşılaştırırım" }
+      ],
+      "correct": 2,
+      "hint": "1062 mükerrer anahtar hatasıdır. Uygulama neden durmuş olabilir?",
+      "explanation": "Tanı kayıtlarını koru. Yetkili onarım veya tutarlı kopyadan kurulum sonrasında iki iş parçacığı ve örnek fiyatlar eşleşmeli.",
+      "verification": "Satır tutarlılığını zaman göstergesinden ayrı değerlendirdin."
     }
   ],
   "verification": "Düzeltmeden sonra mysql -e 'SHOW REPLICA STATUS\\G' çıktısında iki iş parçacığı da Yes olmalı. Son işlemin iki düğümde aynı sonucu verdiğini doğrula.",
@@ -52,5 +65,6 @@
     "choices": ["Relay log alanı", "Slow query logu", "Buffer pool boyutu"],
     "correct": 0,
     "explanation": "Alıcı yeni olayları yazarken uygulayıcı ilerleyemediği için relay log birikebilir."
-  }
+  },
+  "previousStepCount": 5
 }

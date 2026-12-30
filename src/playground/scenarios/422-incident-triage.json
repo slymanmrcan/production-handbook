@@ -46,6 +46,19 @@
       "hint": "grep web-01 ile süz ve son satırı tail ile seç.",
       "explanation": "Sürüm ilk gözlenen hatadan 30 saniye önce etkinleşmiş. Bağlantıyı araştırırken diğer düğümün sağlığını ve kapasitesini teyit et. Kanıtları koruyarak web-01'i kontrollü biçimde trafikten alma önerisini ilet.",
       "verification": "Değişikliği zaman çizelgesine ekledin ve etkiyi sınırlama adımını belirledin."
+    },
+    {
+      "type": "decision",
+      "question": "İki düğüm birlikte 1800 istek/dk alıyor. Sağlıklı düğümün sınırı 2200. Olay sorumlusuna hangi müdahaleyi önerirsin?",
+      "choices": [
+        { "text": "İki düğümü eşzamanlı yeniden başlatıp yeni alarmı beklemek", "feedback": "Çalışan kapasite de geçici olarak kaybolur." },
+        { "text": "web-02 üzerine aynı aday sürümü kurup iki düğümü karşılaştırmak", "feedback": "Kullanıcı etkisi olmayan tek düğümü de risk altına sokarsın." },
+        { "text": "web-01 trafiğini kademeli azaltıp web-02 kapasitesini izlemek" }
+      ],
+      "correct": 2,
+      "hint": "Toplam yükü tek düğüm sınırıyla karşılaştır ve dalgalanma payını düşün.",
+      "explanation": "Ölçülen yükte 400 istek/dk pay var. Kuyruk veya 503 artarsa aktarımı durdur. Sorunlu sürümün zaman çizelgesini ve günlüklerini koru.",
+      "verification": "Etkiyi azaltırken kalan kapasiteyi hesaba kattın."
     }
   ],
   "verification": "Onaylı müdahale sonrasında tail -n 10 traffic.log ve tail -n 10 probes.log ile kullanıcı hatalarının düştüğünü ve kalan düğümde yük sınırının aşılmadığını izle. Müdahale saatini ve sonucu olay kaydına ekle.",
@@ -54,5 +67,6 @@
     "choices": ["Son yayının başka kanıt olmadan kesin kök neden olduğunu", "Önceki sürüme geri dönüşün tamamen risksiz olacağını", "Zaman yakınlığını ve araştırılması gereken bir ilişkiyi"],
     "correct": 2,
     "explanation": "Tek başına zaman sırası nedensellik kurmaz. Hata kayıtlarını, sürüm farklarını ve müdahale sonrasındaki ölçümleri karşılaştır."
-  }
+  },
+  "previousStepCount": 5
 }

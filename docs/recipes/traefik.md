@@ -91,6 +91,8 @@ services:
 
 ## Verification
 
+Laboratuvar ortamında `traefik.jq` dosyasına `to_entries[] | select(.key | startswith("traefik.")) | .key + "=" + .value` filtresini kaydedin. Yalnız hassas değer taşımadığı doğrulanmış etiketlerle `docker inspect -f '{{json .Config.Labels}}' stock-api | jq -r -f traefik.jq` çalıştırın. Üretimde sadece gerekli yönlendirme ve servis portu anahtarlarını seçin.
+
 ```bash
 docker compose config
 docker compose up -d

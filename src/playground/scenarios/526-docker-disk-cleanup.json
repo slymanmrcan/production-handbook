@@ -38,31 +38,31 @@
     },
     {
       "type": "fix",
-      "file": "maintenance.sh için ortam değişkenleri",
-      "question": "El kitabındaki maintenance.sh betiği genel imaj temizliği de yapıyor. Hacim temizliğini kapat (0) ve hiçbir silme işlemi yapmadan planı görmek için deneme modunu aç (1).",
-      "template": "ALLOW_VOLUME_PRUNE={{}}\nDRY_RUN={{}}",
+      "file": "Bakım denemesi · Bash",
+      "question": "Gözden geçirilmiş bakım betiğine aynı sudo çağrısında hacim temizliğini kapatan 0 ve deneme kipini açan 1 değerlerini geçir.",
+      "template": "sudo ALLOW_VOLUME_PRUNE={{}} DRY_RUN={{}} /usr/local/bin/maintenance.sh",
       "fields": [
         { "label": "Hacim temizleme izni", "initial": "1", "answers": ["0"], "hint": "Otomatik bakımda hacim silmeyi kapalı tutmak için 0 değerini yaz." },
         { "label": "Deneme modu", "initial": "0", "answers": ["1"], "hint": "Betik, DRY_RUN değeri 1 olduğunda temizlik komutlarını yalnızca yazdırır." }
       ],
       "hint": "ALLOW_VOLUME_PRUNE hacim temizliğini, DRY_RUN komutların sadece yazdırılmasını kontrol eder.",
-      "explanation": "ALLOW_VOLUME_PRUNE=0 yalnızca docker volume prune adımını atlar. DRY_RUN=1 ile docker system prune -af dahil tüm temizlik komutlarını çalıştırmadan görürsün. Geri dönüş imajını korumak için bu planı uygulama.",
+      "explanation": "Değerler aynı çağrıda betiğe iletilir. Ayrı kabuk atamaları yeni sürece aktarılmayabilir. sudo politikası bu atamalara izin vermiyorsa dur. Deneme çıktısı doğrulanmadan temizlik yapma.",
       "verification": "Bakım betiğini silme yapmadan inceleyecek şekilde ayarladın."
     },
     {
-      "question": "Ekip yalnızca derleme önbelleğini temizledi. Yerel hacim adlarını docker volume ls ile yalnız ad olarak listele ve korunduklarını doğrula.",
-      "acceptedCommands": ["docker volume ls -q", "docker volume ls --quiet", "sudo docker volume ls -q", "sudo docker volume ls --quiet"],
-      "expectedOutput": "ledger_pgdata\npgdata_backup\nredis_data",
-      "hint": "docker volume ls komutuna yalnızca hacim adlarını basan kısa seçeneği (-q) ekle.",
-      "explanation": "Üç yerel hacmin tamamı yerinde duruyor. Derleme önbelleği temizliği kalıcı hacimlere dokunmadı.",
-      "verification": "Temizlik sonrasında tüm yerel hacimlerin korunduğunu doğruladın."
+      "question": "Denemenin plan.log kaydını ve ekibin yalnız önbellek temizliğine ait disk.tsv ölçümlerini oku. Sonra orders:2.4.1 kimliğini docker image inspect ile ve hacimleri docker volume ls -q ile denetle.",
+      "acceptedCommands": ["cat plan.log disk.tsv && docker image inspect -f '{{.Id}}' orders:2.4.1 && docker volume ls -q", "cat plan.log disk.tsv && docker image inspect -f '{{.Id}}' orders:2.4.1 && docker volume ls --quiet", "cat plan.log disk.tsv && docker image inspect -f '{{.Id}}' orders:2.4.1 && sudo docker volume ls -q", "cat plan.log disk.tsv && docker image inspect -f '{{.Id}}' orders:2.4.1 && sudo docker volume ls --quiet"],
+      "expectedOutput": "[maintenance.sh] [dry-run] docker system prune -af\n[maintenance.sh] docker volume prune skipped; set ALLOW_VOLUME_PRUNE=1 to enable\nbefore  disk=88%  rollback=sha256:5b1754c48a89babcc16ed76bd92cf340136334aef827c61c4f6ee3375cf294a1\nafter   disk=76%  action=builder-cache-only\nsha256:5b1754c48a89babcc16ed76bd92cf340136334aef827c61c4f6ee3375cf294a1\nledger_pgdata\npgdata_backup\nredis_data",
+      "hint": "İki kayıt dosyasını cat ile sırayla oku. İmaj için .Id alanını seç. Son olarak yalnız hacim adlarını listele.",
+      "explanation": "Kısaltılmış planda genel prune geri dönüş imajını da hedeflerdi. Bu plan reddedildi. Ekip yalnız önbelleği temizledi. İmaj kimliği aynı ve doluluk 12 puan düştü. Hacim adları içerik bütünlüğü için yeterli kanıt sağlamaz.",
+      "verification": "Deneme planını gerçek işlemle karşılaştırıp disk ve imajı kontrol ettin."
     },
     {
       "type": "answer",
       "question": "Son çıktıya göre temizlik sonrasında korunduğu doğrulanan yedek hacmin tam adı nedir?",
       "acceptedCommands": ["pgdata_backup"],
       "hint": "Listelenen üç hacim adından yedek verisini taşıyanı birebir yaz.",
-      "explanation": "pgdata_backup hacmi korunmuş durumda. Kullanılmayan bir hacim ancak sahibinin ve yedek gereksiniminin doğrulanmasından sonra kaldırılmalıdır."
+      "explanation": "pgdata_backup listede kalmış. Silme kararından önce sahibini, kullanım durumunu ve izole geri yükleme sonucunu doğrula."
     }
   ],
   "verification": "Temizlik öncesi ve sonrası docker system df -v çıktısını karşılaştır. docker image ls ile geri dönüş imajının, docker volume ls ile veri hacimlerinin korunduğunu ve df -h ile disk doluluğunun düştüğünü doğrula.",

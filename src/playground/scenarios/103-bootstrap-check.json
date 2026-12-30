@@ -1,52 +1,53 @@
 {
   "id": "bootstrap-handover",
   "title": "Bootstrap sonrası erişimi teslim alma",
-  "description": "web-01 kurulumunda NEW_USER=ops seçildi. Sağlayıcı konsolundasın. Kurulum günlüğündeki bir uyarının yeni SSH oturumunu engelleyip engellemeyeceğini araştır.",
+  "description": "NEW_USER=ops ile ilk kurulumda anahtar aktarımı durdu. Sağlayıcı konsolunda yetkili yöneticiyle çalışıyorsun. Teslim için ops hesabıyla ikinci bir SSH oturumu ve bu oturumda parolalı sudo gerekiyor.",
   "category": "Linux",
   "difficulty": "Orta",
   "relatedGuide": ["scripts/library/bootstrap", "checklists/server-first-setup", "how-to/user-management", "getting-started/roadmap"],
   "steps": [
     {
-      "question": "grep ile /var/log/server-setup.log içinde 'uyari:' metnini içeren satırları getir.",
-      "acceptedCommands": ["sudo grep 'uyari:' /var/log/server-setup.log", "sudo grep -F 'uyari:' /var/log/server-setup.log", "sudo grep uyari: /var/log/server-setup.log"],
-      "expectedOutput": "[bootstrap] uyari: /root/.ssh/authorized_keys bulunamadi; anahtar girisi elle eklenmeli",
-      "hint": "sudo grep ile önce deseni sonra günlük yolunu yaz.",
-      "explanation": "Betik başlangıç anahtarlarını kopyalayamamış. Hedef hesabın dosyasını içeriğe bakmadan incele.",
-      "verification": "Kurulum günlüğünde anahtar aktarımı uyarısını yakaladın."
+      "question": "sudo grep ile /var/log/server-setup.log içinde 'yonetici anahtari' geçen satırları getir.",
+      "acceptedCommands": ["sudo grep 'yonetici anahtari' /var/log/server-setup.log", "sudo grep -F 'yonetici anahtari' /var/log/server-setup.log", "sudo grep \"yonetici anahtari\" /var/log/server-setup.log"],
+      "expectedOutput": "[bootstrap] ERROR: yonetici anahtari eksik: /home/ops/.ssh/authorized_keys",
+      "hint": "sudo grep 'yonetici anahtari' ardından tam günlük yolunu yaz.",
+      "explanation": "SSH geçişi öncesinde güvenlik kontrolü kurulumu durdurmuş. Açık konsoldan hedef kullanıcıyı incele.",
+      "verification": "Kurulumun nerede durduğunu buldun."
     },
     {
-      "question": "stat ile ~/.ssh/authorized_keys için sahip, sayısal izin ve bayt boyutunu bu sırada yazdır.",
-      "acceptedCommands": ["stat -c '%U %a %s' ~/.ssh/authorized_keys", "stat -c \"%U %a %s\" ~/.ssh/authorized_keys", "stat -c '%U %a %s' /home/ops/.ssh/authorized_keys"],
+      "question": "ops hesabının authorized_keys dosyasını sudo stat ile denetle. Sahip, sayısal izin ve bayt boyutunu bu sırayla göster.",
+      "acceptedCommands": ["sudo stat -c '%U %a %s' /home/ops/.ssh/authorized_keys", "sudo stat --format='%U %a %s' /home/ops/.ssh/authorized_keys", "sudo stat -c \"%U %a %s\" /home/ops/.ssh/authorized_keys"],
       "expectedOutput": "ops 600 0",
-      "hint": "stat -c biçiminde %U sahip, %a izin, %s boyuttur.",
-      "explanation": "Sahip ve izin doğru görünüyor. Son alan dosyanın boş olduğunu gösteriyor.",
-      "verification": "Anahtar dosyasının boyutunu ve izinlerini içerik açmadan ölçtün."
+      "hint": "sudo stat -c '%U %a %s' ve /home/ops/.ssh/authorized_keys yolunu kullan.",
+      "explanation": "Dosya boş. Kurulum SSH ayarlarını değiştirmeden durdu. Yönetici doğrulanmış açık anahtarı ekledi. Mevcut SSH hizmeti zaten anahtarlı erişimi destekliyor.",
+      "verification": "Konsol kullanıcısının ev diziniyle hedef hesabı ayırdın."
     },
     {
-      "question": "SSH yapılandırmasını test et. Başarılıysa echo OK yazdır.",
-      "acceptedCommands": ["sudo sshd -t && echo OK", "sudo /usr/sbin/sshd -t && echo OK"],
-      "expectedOutput": "OK",
-      "hint": "sshd küçük -t ile yapılandırmayı denetler. Başarılı komutları && ile bağla.",
-      "explanation": "Sözdizimi denetimi kullanıcıya ait bir anahtarın kayıtlı olup olmadığını sınamaz.",
-      "verification": "sshd yapılandırmasını servise müdahale etmeden sınadın."
+      "question": "Konsoldan sudo sshd -t ile sözdizimini sına. Ardından sudo -l -U ops ile hesaba tanınan yetkiyi oku.",
+      "acceptedCommands": ["sudo sshd -t && sudo -l -U ops", "sudo /usr/sbin/sshd -t && sudo -l -U ops"],
+      "expectedOutput": "User ops may run the following commands on web-01:\n    (ALL : ALL) ALL",
+      "hint": "İki komut arasına && koy. -U ops ile hedef kullanıcıyı belirt.",
+      "explanation": "Politikada parola istisnası yok. Kuralın listelenmesi kullanıcı kimliğinin doğrulanabildiğini göstermez.",
+      "verification": "Yönetici oturumundan hedef hesabın gerçek sudo kuralını inceledin."
     },
     {
-      "question": "sshd -T çıktısında yalnızca passwordauthentication satırını göster.",
-      "acceptedCommands": ["sudo sshd -T | grep '^passwordauthentication '", "sudo sshd -T | grep passwordauthentication", "sudo sshd -T | grep '^passwordauthentication'"],
-      "expectedOutput": "passwordauthentication no",
-      "hint": "Büyük -T ile etkin ayarları al ve grep ile anahtar adına göre süz.",
-      "explanation": "Parola girişi kapalı. Bu makinede başka anahtar kaynağı veya sertifika tabanlı giriş tanımlanmamış.",
-      "verification": "Parola girişinin kapalı olduğunu belirledin."
+      "question": "Yönetici onaylı açık anahtarı konsoldan ekledi. sudo passwd -S ile ops hesabının parola durumunu göster. İkinci terminalin maskelenmiş handover.tsv sonuçlarını oku.",
+      "acceptedCommands": ["sudo passwd -S ops && cat handover.tsv", "sudo passwd --status ops && cat handover.tsv", "sudo passwd -S ops && cat ./handover.tsv"],
+      "expectedOutput": "ops L 2026-05-12 0 99999 7 -1\nops  publickey=success  sudo_validation=failed",
+      "hint": "sudo passwd -S ops sonrasına && cat handover.tsv ekle.",
+      "explanation": "L yerel parolanın kilitli olduğunu gösterir. Açık anahtar kabul edildi ama yeni oturum sudo doğrulamasını geçemedi.",
+      "verification": "SSH erişimi ile yetki yükseltmeyi ayrı sınadın."
     },
     {
       "type": "answer",
-      "question": "Konsolu kapatmadan önce ops hesabına onaylı açık anahtarı hangi dosyada tanımlamalısın? Yolu yaz.",
-      "acceptedCommands": ["/home/ops/.ssh/authorized_keys", "~/.ssh/authorized_keys", ".ssh/authorized_keys"],
-      "hint": "Boyutunu ölçtüğün dosyayı düşün. Root hesabına ait yolu kullanma.",
-      "explanation": "Boş dosya bir anahtarı yetkilendiremez. Kimliği doğrulanmış açık anahtarı ekleyip ikinci oturumda erişimi sınayana kadar konsolu koru."
+      "question": "Teslim kaydına ONAYLA veya BEKLET yaz. Yönetim konsolunu kapatabilecek durumda mısın?",
+      "acceptedCommands": ["BEKLET", "beklet", "Beklet"],
+      "hint": "Teslim için iki kontrolün de geçmesi gerekiyor.",
+      "explanation": "Konsol açık kalmalı. Yetkili yönetici güvenli yerel konsolda ops için parola tanımlamalı. SSH parola girişini kapalı tut. Yeni anahtarlı oturumda sudo -k ve sudo -v başarılı olunca kuruluma devam et.",
+      "ignoreCase": true
     }
   ],
-  "verification": "Düzeltmeden sonra test -s ~/.ssh/authorized_keys && echo OK ile dosyanın dolu olduğunu kontrol et. Konsolu açık tutup ikinci oturumda anahtarlı girişi ve sudo -v sonucunu doğrula.",
+  "verification": "Kurulumun ardından konsolu koru. Yeni anahtarlı bağlantıda whoami ile ops hesabını, sudo -k && sudo -v && sudo -l ile yeniden doğrulamayı ve izinleri sına. İkisi de geçmeden eski erişimi kapatma.",
   "quiz": {
     "question": "Hesabın sudo grubunda olması neyi kanıtlar?",
     "choices": ["Yalnızca grup üyeliğini", "Anahtarın doğru yüklendiğini", "SSH portunun erişilebilir olduğunu"],

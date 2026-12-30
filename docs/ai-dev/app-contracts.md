@@ -48,6 +48,8 @@ Referans reçete: [PostgreSQL Tuning](../recipes/postgres.md) · [MySQL/MariaDB]
 - Port kesinlikle public açılmaz; sadece `internal: true` backend ağında `expose` edilir.
 - Veri dizini mutlaka named volume veya kontrollü host mount ile kalıcı yapılır.
 - Şifreler `POSTGRES_PASSWORD_FILE: /run/secrets/db_pass` gibi dosya tabanlı secret ile verilir.
+- Dosya tabanlı Compose secret için çalışan servis UID/GID eşlemesini doğrulayın. `test -r` ile erişimi servis hesabından sınayın. Uygulama rolü veritabanı kurulum rolünden ayrı olmalı.
+- CI hesabı insan yönetici hesabından ayrılır. Docker soketine doğrudan erişemez. Yalnız root sahipliğindeki onaylı deploy komutunu ek argüman olmadan çalıştırabilir.
 - Backup script'i ([backup.md](../scripts/library/backup.md)) ve restore testi ([restore.md](../scripts/library/restore.md)) ile uyumlu dump alınabilir olmalı.
 
 ### 🔴 Redis

@@ -65,6 +65,8 @@ Bakilacak sinyaller:
 systemctl restart <service>
 ```
 
+Rapor işçisinin eşzamanlılığını azaltırken eşit istek hızında ölçün. `ps aux --sort=-%cpu | head -n 4` süreç ömrü boyunca ortalamayı verir. `vmstat 1 3` çıktısında son iki aralığın `r`, `id` ve `wa` değerlerini p95 ve kuyruk yaşıyla karşılaştırın. API hızlanırken kuyruk hedefi aşılırsa pilotu sonlandırın ve raporları yoğun saatlerin dışına alın.
+
 ## 6. Escalation Criteria
 
 - CPU, traffic azalmasina ve job durdurulmasina ragmen dusmuyorsa.

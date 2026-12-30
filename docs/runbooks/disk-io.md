@@ -71,6 +71,8 @@ Bu durumda storage platformu, cloud provider veya hardware team'e escalation yap
 
 ## 7. Verification
 
+Aynı disk üzerindeki rapor ve arşiv işlerini karşılaştırırken tek değişkeni pilotta değiştirin. Örneğin yedek I/O hızını sınırlayın. `sar -d -p 1 5` ile await, `sudo pidstat -d 1 5` ile süreç I/O değerlerini karşılaştırın. Rapor p95 düzelirken yedek teslim süresi aşılırsa pilotu geri alın ve zamanlamayı gözden geçirin.
+
 ```bash
 iostat -xz 1 5
 vmstat 1 5

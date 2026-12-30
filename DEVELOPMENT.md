@@ -71,6 +71,12 @@ Dokümanlarda, reçetelerde ve şablonlarda tutarlılık için aşağıdaki hede
 
 ### Linux Command Playground
 
+**Mevcut dersleri genişletme**
+
+Yayımlanmış bir dersin `id` değerini ve adım sırasını koruyun. Yeni adımları sona ekleyin. İlk genişletmede `previousStepCount` alanına yayımlanan eski adım sayısını yazın. Eski kayıtlar yanıtları sayısal konumlarıyla sakladığı için alternatifleri silmeyin veya yeniden sıralamayın. Ek komutları listenin sonuna koyun.
+
+Önceki sürümü tamamlayanlar kendi adım sayılarıyla tamamlandı durumunu ve mini test seçimlerini korur. Özetteki düğme yeni adımları başlatır. Yeni veya yarım derslerde tüm adımlar geçerlidir. Aynı derse ikinci kez adım eklemeden önce birden fazla eski uzunluğun nasıl korunacağını test edin.
+
 1. [`src/playground/scenarios/`](src/playground/scenarios/) içinde mevcut bir JSON dosyasını kopyalayın. Benzersiz bir `id` verin. Dosya adı sıralaması senaryo menüsünü ve ana sayfadaki başlangıç senaryosunu belirler.
 2. `relatedGuide` alanına [navigasyondaki](src/navigation.mjs) rehber slug’ını veya bir slug listesi yazın. **Pratik yap** birden fazla senaryo varsa rehbere göre süzülmüş listeyi açar. Filtre menüsü [scenarios.ts](src/playground/scenarios.ts) içindeki grupları kullanır. Arama ve ders başlığı özgün kategoriyi korur. Terminal varsayılan olarak `web-01` üzerinde Ubuntu 24.04 LTS ve `~` dizinini gösterir. Gerektiğinde `host`, `os` ve `directory` alanlarını belirtin.
 3. En az beş adım yazın. Her adımda `question`, `hint` ve `explanation` bulunur. Çıktı yorumlama dışındaki adımlara özette görünecek kazanımı `verification` olarak ekleyin. Komutlarda (`type` belirtilmez veya `command` olur) ve çıktı sorularında kabul edilen girdileri `acceptedCommands` içine yazın. **Cevabı göster** ilk yanıtı kullanır. **Komut satırına aktar** bu örneği göndermeden giriş alanına yerleştirir. Komutlarda `expectedOutput` terminal çıktısını verir. Gerektiğinde `outputByCommand` ile komuta özgü çıktı, `table: true` ile sütunlu görünüm tanımlayın.

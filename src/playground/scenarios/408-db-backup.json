@@ -46,6 +46,19 @@
       "hint": "stat -c ile biçimi, ardından backup written satırındaki tam yolu yaz.",
       "explanation": "Dump yalnızca sahibi tarafından okunup yazılabilir. Sıkıştırılmış SQL dosyası hassas veriler içerir.",
       "verification": "Yedeğin dosya izinlerini doğruladın."
+    },
+    {
+      "type": "decision",
+      "question": "Arşiv 600 ve gzip denetimi başarılı. İzole yükleme, gerekli uzantı eksik olduğu için yarıda kaldı. Gece görevini nasıl değerlendirirsin?",
+      "choices": [
+        { "text": "Yedek alımını sürdürür, kurtarma onayını temiz prova sonrasına bırakırım" },
+        { "text": "Arşiv bütünlüğünü yeterli sayıp son doğrulanmış kopyayı rotasyona bırakırım", "feedback": "Okunabilir bir akış, çalışır bir veritabanı garantisi vermez." },
+        { "text": "Eksik uzantıyı atlayıp kısmi tabloların sayısıyla başarı kaydı oluştururum", "feedback": "Uzantıya bağlı nesneler ve uygulama işlevleri eksik kalabilir." }
+      ],
+      "correct": 0,
+      "hint": "Yedek alma ve geri yükleme iki ayrı başarı ölçütüdür.",
+      "explanation": "Son sağlam kopyayı koru. Uyumlu uzantıyla boş hedefe yeniden yükle, kritik kayıtları ve uygulama sorgusunu doğrula.",
+      "verification": "Geri yükleme başarısını zamanlanmış yedek alımından ayırdın."
     }
   ],
   "verification": "sudo gzip -t /var/backups/db/db-2026-05-12_030000.sql.gz hata vermemeli. Şifreli uzak kopyayı alıp izole bir veritabanına geri yükle ve kritik kayıtları karşılaştır.",
@@ -54,5 +67,6 @@
     "choices": ["Her tablo için saatlik ayrı fark yedeği üretir", "Son dosya adında yarım bir arşiv görünmesini önler", "Arşivi doğrulamadan uzak depoya kopyalamayı sağlar"],
     "correct": 1,
     "explanation": "Aynı dosya sistemindeki yeniden adlandırma atomiktir. Tüketiciler yalnız son adla eşleşen dosyaları seçmelidir."
-  }
+  },
+  "previousStepCount": 5
 }

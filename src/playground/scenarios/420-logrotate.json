@@ -39,19 +39,33 @@
       "explanation": "Hedef app.log olmalı. Yeniden açma sırasında tanıtıcı numarası değişebileceğinden sonrasında tekrar kontrol et."
     },
     {
-      "question": "app.service için systemctl show ile yalnız CanReload değerini göster.",
-      "acceptedCommands": ["systemctl show app.service -p CanReload --value", "systemctl show -p CanReload --value app.service", "systemctl show app -p CanReload --value"],
-      "expectedOutput": "no",
-      "hint": "systemctl show app.service sonrasında -p CanReload --value kullan.",
-      "explanation": "Birim reload desteklemiyor. postrotate içinde systemctl reload kullanımı bu serviste işe yaramaz. Uygulamanın belgelenmiş yeniden açma yöntemini belirle.",
-      "verification": "Rotasyon sonrasındaki işlemin servis tarafından desteklenip desteklenmediğini sorguladın."
+      "question": "systemctl show ile CanReload değerini oku. Ardından bakım sonrası staging ölçümlerini rotation.tsv içinden getir.",
+      "acceptedCommands": ["systemctl show app.service -p CanReload --value && cat rotation.tsv", "systemctl show app -p CanReload --value && cat rotation.tsv", "systemctl show -p CanReload --value app.service && cat rotation.tsv"],
+      "expectedOutput": "no\nbefore  MainPID=2410  fd=7  target=app.log-20260512\nafter   MainPID=2572  fd=5  target=app.log  bytes=140\nlater   MainPID=2572  fd=5  target=app.log  bytes=392",
+      "hint": "systemctl show ile CanReload alanının yalnız değerini oku. Ardından cat ile önceki ve güncel tanıtıcıları karşılaştır.",
+      "explanation": "Birim reload desteklemiyor. Ekip bakımda belgelenmiş yeniden başlatmayı uyguladı. Yeni PID ve tanıtıcı farklı. Aynı güncel dosya iki okumada büyüyor.",
+      "verification": "Yeni işlem ve açık tanıtıcı üzerinden yazmayı doğruladın."
+    },
+    {
+      "type": "decision",
+      "question": "CanReload=no. Staging denemesinde PID değişmiş. Sonraki rotasyonda nasıl bir kalıcı çözüm seçersin?",
+      "choices": [
+        { "text": "Desteklenen yeniden açma yöntemini pilotta sınayıp güncel tanıtıcıyı kontrol ederim" },
+        { "text": "Her rotasyonda ilk ölçümdeki PID ve fd değerlerine tekrar başvururum", "feedback": "Süreç ve dosya tanıtıcıları yeniden atanabilir." },
+        { "text": "Dosya büyümediğinde rotasyonu tekrarlayıp arşivleri hemen kaldırırım", "feedback": "Açık tanıtıcı değişmez ve kayıpları incelemek zorlaşır." }
+      ],
+      "correct": 0,
+      "hint": "Servisin desteklediği işlem ile denemede gerçekten gerçekleşen işlemi ayır.",
+      "explanation": "Desteklenen yöntem yoksa bakım onaylı kademeli yeniden başlatma planla. Yeni günlük büyürken arşiv sabit kalmalı.",
+      "verification": "Servis yeteneğine uygun rotasyon planı yaptın."
     }
   ],
-  "verification": "Kural düzeltildikten sonra sudo logrotate -d /etc/logrotate.d/app çalıştır. Staging rotasyonunda sudo ls -l /proc/2410/fd ile güncel tanıtıcıyı bul ve stat -c '%s' app.log ile yeni veri yazıldığını doğrula.",
+  "verification": "sudo logrotate -d /etc/logrotate.d/app ile denetle. Staging rotasyonu sonrası pid=$(systemctl show app.service -p MainPID --value) && test \"$pid\" -gt 0 && sudo ls -l \"/proc/$pid/fd\" ile güncel hedefi bul. Test istekleri öncesi ve sonrası stat -c '%s' app.log değerlerini karşılaştır.",
   "quiz": {
     "question": "copytruncate neden son çare olarak düşünülür?",
     "choices": ["Kopyalama ve sıfırlama arasında yazılan kayıtlar kaybolabilir", "İşlem sırasında eski günlük dosyasını kopyalamadan siler", "Yalnızca systemd journal dosyaları için geçerli olup diskte çalışmaz"],
     "correct": 0,
     "explanation": "Kopyalama ve kısaltma ayrı işlemlerdir. Uygulama izin veriyorsa dosyayı güvenle yeniden açtırmak tercih edilir."
-  }
+  },
+  "previousStepCount": 5
 }

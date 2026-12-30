@@ -1,0 +1,84 @@
+{
+  "id": "renovate-nuget-policy",
+  "title": "Renovate ile NuGet sürüm politikasını ayır",
+  "description": "Billing ekibi ilişkili NuGet yamalarını birlikte, minor değişiklikleri ayrı istiyor. Major dalları Dependency Dashboard onayı beklemeli. Depoda başka gruplama kuralı yok. Test çözümü api/Billing.sln altında.",
+  "category": "CI/CD",
+  "difficulty": "İleri",
+  "host": "ci-04",
+  "directory": "/srv/ci/billing",
+  "relatedGuide": ["how-to/renovate"],
+  "steps": [
+    {
+      "question": "NuGet adaylarının listesini candidates.tsv dosyasından oku.",
+      "acceptedCommands": ["cat candidates.tsv"],
+      "expectedOutput": "Billing.Core  2.3.1  2.3.2\nBilling.Json  2.3.1  2.3.2\nBilling.Core  2.3.1  2.4.0\nBilling.Json  2.3.1  3.0.0",
+      "hint": "cat ile candidates.tsv dosyasını oku.",
+      "explanation": "İki yama, bir minor ve bir major adayı var.",
+      "verification": "Sürüm değişikliklerini sınıflandırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Dashboard onayı gerektiren hedef sürümü yaz.",
+      "acceptedCommands": ["3.0.0"],
+      "hint": "İlk sayı değişiyor.",
+      "explanation": "Ana sürüm değişikliği ayrı uyum incelemesi gerektiriyor."
+    },
+    {
+      "type": "fix",
+      "file": "renovate.json",
+      "question": "Yama ile minor önerilerini ayır. Yalnız iki NuGet paketinin yamalarını billing-fixes adıyla grupla.",
+      "template": "{\n  \"automerge\": false,\n  \"separateMinorPatch\": {{}},\n  \"packageRules\": [{\n    \"matchManagers\": [\"nuget\"],\n    \"matchPackageNames\": [\"Billing.Core\", \"Billing.Json\"],\n    \"matchUpdateTypes\": [\"{{}}\"],\n    \"groupName\": \"billing-fixes\"\n  }]\n}",
+      "fields": [
+        { "label": "Yamaları ayır", "initial": "false", "answers": ["true"], "hint": "Ayrı öneri için true." },
+        { "label": "Güncelleme türü", "initial": "minor", "answers": ["patch"], "hint": "Son sayıdaki değişim." }
+      ],
+      "hint": "separateMinorPatch ve eşleşen türü birlikte düzenle.",
+      "explanation": "Minor güncellemeler bu gruba girmez.",
+      "verification": "Yama grubunu paket ve türle sınırladın."
+    },
+    {
+      "type": "config",
+      "file": "renovate.json",
+      "question": "Mevcut yama grubunu koru. Dashboard açıkken yalnız NuGet ana sürümlerine dal açılmadan önce onay şartı ekle.",
+      "template": "{\n  \"automerge\": false,\n  \"separateMinorPatch\": true,\n  \"dependencyDashboard\": true,\n  \"packageRules\": [{\n    \"matchManagers\": [\"nuget\"],\n    \"matchPackageNames\": [\"Billing.Core\", \"Billing.Json\"],\n    \"matchUpdateTypes\": [\"patch\"],\n    \"groupName\": \"billing-fixes\"\n  }, {\n    \"matchManagers\": [\"nuget\"],\n    \"matchUpdateTypes\": [\"{{}}\"],\n    \"dependencyDashboardApproval\": {{}}\n  }]\n}",
+      "fields": [
+        { "label": "Sürüm türü", "answers": ["major"], "hint": "Ana sürüm için major kullan." },
+        { "label": "Ön onay", "answers": ["true"], "hint": "Onay zorunlu olmalı." }
+      ],
+      "hint": "İkinci kural major değişiklikleri kapsamalı. Onay gereksinimini true yap.",
+      "explanation": "Dashboard dal oluşturma onayıdır. PR birleştirme yetkisi vermez.",
+      "verification": "Ana sürüm için ekip onayı koydun."
+    },
+    {
+      "question": "renovate.json dosyasını kurulu renovate-config-validator ile strict ve no-global modlarında denetle. Başarıda OK yazdır.",
+      "acceptedCommands": ["renovate-config-validator --strict --no-global renovate.json && echo OK", "renovate-config-validator --no-global --strict renovate.json && echo OK"],
+      "expectedOutput": "INFO: Validating renovate.json\nOK",
+      "hint": "--strict --no-global ardından renovate.json && echo OK yaz.",
+      "explanation": "Dosya biçimi kabul edildi. Politikanın gerçek etkisini bot kaydından kontrol et.",
+      "verification": "Repo yapılandırmasını doğruladın."
+    },
+    {
+      "question": "Botun ilk planını plan.tsv dosyasından oku.",
+      "acceptedCommands": ["cat plan.tsv"],
+      "expectedOutput": "billing-fixes    patch  packages=2  PR=81\nBilling.Core     minor  packages=1  PR=82\nBilling.Json     major  packages=1  dashboard=pending",
+      "hint": "cat ile plan.tsv dosyasını göster.",
+      "explanation": "İki yama birlikte, minor ayrı. Major onay bekliyor.",
+      "verification": "Üç sürüm türünün davranışını doğruladın."
+    },
+    {
+      "question": "Yama PR’ının izole CI ortamında api/Billing.sln çözümünü kilitli geri yükle ve aynı çözümün testlerini yeniden restore yapmadan çalıştır.",
+      "acceptedCommands": ["dotnet restore api/Billing.sln --locked-mode && dotnet test api/Billing.sln --no-restore"],
+      "expectedOutput": "Restored api/src/Billing.csproj\nRestored api/tests/Billing.Tests.csproj\nPassed! Failed: 0, Passed: 96, Total: 96",
+      "hint": "dotnet restore api/Billing.sln --locked-mode ile dotnet test api/Billing.sln --no-restore komutlarını && ile bağla.",
+      "explanation": "Uygulamayı ve test projesini aynı çözümden yükledin. Kilit dosyaları tutarlı ve 96 test geçmiş. İlgisiz geçişli değişiklikleri de PR farkından incele.",
+      "verification": "NuGet çözümünü kilitli doğruladın."
+    }
+  ],
+  "verification": "git diff origin/main...HEAD -- api/Billing.csproj api/packages.lock.json api/tests/packages.lock.json ile doğrudan ve geçişli sürüm farklarını incele. dotnet restore api/Billing.sln --locked-mode başarısızsa birleştirme.",
+  "quiz": {
+    "question": "Dashboard onayı verilince ne mümkün olur?",
+    "choices": ["Testlerin atlanması", "PR’ın otomatik birleşmesi", "Güncelleme dalının açılması"],
+    "correct": 2,
+    "explanation": "Testler ve manuel inceleme ayrı koşullardır."
+  }
+}

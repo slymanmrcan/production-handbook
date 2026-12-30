@@ -46,6 +46,19 @@
       "hint": "/proc/PID/fd/NUMARA yolunu sudo readlink ile oku.",
       "explanation": "Eski dosya hâlâ açık. Servisin belgelendirilmiş günlük yeniden açma yöntemini ve rotasyon sonrası kancasını incele.",
       "verification": "Silinmiş dosyanın açık kaldığını procfs ile teyit ettin."
+    },
+    {
+      "type": "decision",
+      "question": "24 GiB farkı açıklayan günlük silinmiş ancak shipper hâlâ yazıyor. Servis günlükleri kesintisiz yeniden açmayı destekliyor. Nasıl ilerlersin?",
+      "choices": [
+        { "text": "Aynı adla boş dosya oluşturup ilk süreç ölçümünü yeterli saymak", "feedback": "Aynı adla yeni dosya oluşturmak eski tanıtıcıyı kapatmaz." },
+        { "text": "Diğer arşivleri de temizleyerek du toplamını düşürmek", "feedback": "Kullanımı açıklayan silinmiş dosya hâlâ açık kalır." },
+        { "text": "Kanıtı koruyup onaylı yeniden açma işlemini uygulatmak" }
+      ],
+      "correct": 2,
+      "hint": "Blokların serbest kalması için son başvuru kapanmalı.",
+      "explanation": "Eski tanıtıcı kapandıktan sonra lsof ve df sonuçlarını yeniden al. Yeni dosyaya kayıt geldiğini kontrol et.",
+      "verification": "Servisi kesmeden alanı serbest bırakma yolunu seçtin."
     }
   ],
   "verification": "Onaylı günlük yeniden açma işleminden sonra sudo lsof +L1 ve df -h /var/log ile eski tanıtıcının kapandığını ve alanın geri geldiğini kontrol et. Yeni events.log dosyasına kayıt geldiğini doğrula.",
@@ -54,5 +67,6 @@
     "choices": ["Eski günlük dosyalarının gzip ile yeterince sıkıştırılmamış olması", "Uygulamaya yeni dosyayı açması için gerekli bildirimin yapılmaması", "Arşivlenen günlük dosyalarının adında tarih damgasının bulunmaması"],
     "correct": 1,
     "explanation": "Bazı uygulamalar rotasyon bildirimi alana kadar önceki dosyaya yazmayı sürdürür."
-  }
+  },
+  "previousStepCount": 5
 }

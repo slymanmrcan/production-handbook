@@ -1,0 +1,80 @@
+{
+  "id": "falco-custom-rule",
+  "title": "Falco için özel süreç kuralı yaz",
+  "description": "Konteyner içinde reindex başarıyla başladığında WARNING isteniyor. Paket kurallarını koru. Aday dosyaları çalışan servisin izlemediği izole test makinesinde doğrula.",
+  "category": "Güvenlik",
+  "difficulty": "İleri",
+  "host": "search-01",
+  "directory": "/srv/review",
+  "relatedGuide": ["security/falco"],
+  "steps": [
+    {
+      "question": "Ekibin hazırladığı sample.json özetinden proc ve parent alanlarını jq ile tırnaksız oku.",
+      "acceptedCommands": ["jq -r '.proc, .parent' sample.json"],
+      "expectedOutput": "reindex\nworker",
+      "hint": "sample.json içinde jq -r ile .proc, .parent kullan.",
+      "explanation": "Üst süreç yalnız bağlam sağlar. İzleyeceğin program ilk satırda.",
+      "verification": "İzlenecek yürütülebilir dosyayı belirledin."
+    },
+    {
+      "type": "answer",
+      "question": "Kuralda proc.name alanının karşılaştırılacağı adı gir.",
+      "acceptedCommands": ["reindex"],
+      "hint": "İlk satırdaki program adını kullan.",
+      "explanation": "Süreç adı eşleşmesi tek başına yürütmenin başarılı olduğunu veya indeksin güncellendiğini kanıtlamaz."
+    },
+    {
+      "type": "config",
+      "file": "/etc/falco/falco_rules.local.yaml",
+      "question": "Başlangıç ve konteyner makrolarını gir. proc.name ile programı eşleştir. Başarısız sistem çağrılarını elemek için evt.failed değerini tamamla.",
+      "template": "- rule: Index Refresh\n  desc: Track index jobs in containers\n  condition: >\n    {{}} and {{}} and proc.name = {{}}\n    and evt.failed = {{}}",
+      "fields": [
+        { "label": "Başlangıç", "answers": ["spawned_process"], "hint": "Süreç başlangıcı makrosu spawned_process." },
+        { "label": "Ortam", "answers": ["container"], "hint": "Konteyner makrosu container." },
+        { "label": "Süreç", "answers": ["reindex"], "hint": "Örnekteki proc değerini yaz." },
+        { "label": "Çağrı başarısız mı", "answers": ["false"], "hint": "Başarılı yürütme için false yaz." }
+      ],
+      "hint": "Paketin spawned_process ve container makrolarını sırayla gir.",
+      "explanation": "spawned_process yürütme olaylarını seçer. evt.failed = false başarısız çağrıları eler. Programın daha sonra nasıl sonlandığını bu olaydan bilemezsin.",
+      "verification": "Özel kuralın koşulunu yazdın."
+    },
+    {
+      "type": "fix",
+      "file": "/etc/falco/falco_rules.local.yaml",
+      "question": "Aynı kurala konteyner ve süreç adını ekle. Ham komut satırını çıkar ve önceliği istenen düzeye getir.",
+      "template": "  output: >\n    Index job (container=%{{}} process=%{{}})\n  priority: {{}}",
+      "fields": [
+        { "label": "Konteyner", "initial": "container.id", "answers": ["container.name"], "hint": "Ad için container.name kullan." },
+        { "label": "Program", "initial": "proc.cmdline", "answers": ["proc.name"], "hint": "Yalnız programın adı gerekli." },
+        { "label": "Öncelik", "initial": "DEBUG", "answers": ["WARNING"], "hint": "Büyük harfle yaz." }
+      ],
+      "hint": "Yüzde işaretleri hazır. Argümanlar hassas değerler taşıyabilir.",
+      "explanation": "Alarmda inceleme için gereken iki alan kalır.",
+      "verification": "Alarm içeriğini ve önem seviyesini sınırladın."
+    },
+    {
+      "question": "sudo falco ile /etc/falco altındaki falco_rules.yaml ve falco_rules.local.yaml dosyalarını sırayla ayrı --validate seçenekleriyle sına. Başarılıysa OK yazdır.",
+      "acceptedCommands": ["sudo falco --validate /etc/falco/falco_rules.yaml --validate /etc/falco/falco_rules.local.yaml && echo OK", "sudo falco -V /etc/falco/falco_rules.yaml -V /etc/falco/falco_rules.local.yaml && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "/etc/falco altında falco_rules.yaml ve falco_rules.local.yaml kullan. && echo OK ekle.",
+      "explanation": "Ana makrolar yerel kuraldan önce yüklendi. Olay davranışını ayrıca sınamak gerekir.",
+      "verification": "Kural bağımlılıklarını doğruladın."
+    },
+    {
+      "question": "Ekip test etti. Host ve konteyner eşleşmelerini matches.tsv dosyasından oku.",
+      "acceptedCommands": ["cat matches.tsv"],
+      "expectedOutput": "target     proc     exec_result  Index Refresh\nhost       reindex  SUCCESS      0\nsearch-1   reindex  ENOENT       0\nsearch-1   reindex  SUCCESS      1",
+      "table": true,
+      "hint": "cat ile matches.tsv dosyasını aç.",
+      "explanation": "Host üzerindeki çağrı ve konteynerdeki başarısız deneme elendi. Başarıyla çalışan konteyner süreci tek alarm üretti.",
+      "verification": "Pozitif ve negatif örneği karşılaştırdın."
+    }
+  ],
+  "verification": "sudo falco -c /etc/falco/falco.yaml --dry-run ile bütün ayarları sına. Staging kaydında jq -r '.output_fields[\"proc.name\"]' local.json ile süreç adını doğrula.",
+  "quiz": {
+    "question": "Sürüm sorgusu da alarm ürettiyse ne kanıtlandı?",
+    "choices": ["İndeksin değiştiği", "Programın başladığı", "İşin başarıyla bittiği"],
+    "correct": 1,
+    "explanation": "Başlatma koşulu işlemin sonucunu ölçmez."
+  }
+}

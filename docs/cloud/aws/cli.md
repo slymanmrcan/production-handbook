@@ -223,6 +223,8 @@ env | grep ^AWS_
 
 ## 11. Verify Matrix
 
+SSO oturumu değiştiğinde `aws sts get-caller-identity --profile lab-reader --region eu-central-1 --query '[Account,Arn]' --output text` çalıştırın. Hesap numarası ve üstlenilen rolü onay kaydıyla eşleştirin. Bölgeyi EC2 çağrısında da açıkça belirtin. Yanlış hesapta envanter çıkarmayı durdurun.
+
 | Kontrol | Komut | Beklenen Sonuç |
 | :------ | :---- | :------------- |
 | CLI kurulu mu | `aws --version` | `aws-cli/2.x` görünmeli |

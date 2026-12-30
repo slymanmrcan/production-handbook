@@ -36,21 +36,51 @@
       "verification": "journalctl ile anahtar reddinin nedenini sunucu kayıtlarında buldun."
     },
     {
-      "question": "Dosya içeriğini açmadan ~/.ssh dizininin ve içindeki authorized_keys dosyasının izinlerini birlikte listele.",
-      "acceptedCommands": ["ls -ld ~/.ssh ~/.ssh/authorized_keys", "ls -ld /home/ops/.ssh /home/ops/.ssh/authorized_keys", "ls -dl ~/.ssh ~/.ssh/authorized_keys", "ls -dl /home/ops/.ssh /home/ops/.ssh/authorized_keys", "ls -lad ~/.ssh ~/.ssh/authorized_keys"],
-      "expectedOutput": "drwx------ 2 ops ops 4096 May 12 09:28 /home/ops/.ssh\n-rw-rw-r-- 1 ops ops  184 May 12 09:28 /home/ops/.ssh/authorized_keys",
-      "hint": "ls -ld ile dizinin kendisini incele. Önce ~/.ssh, ardından ~/.ssh/authorized_keys yolunu yaz.",
-      "explanation": "Her iki nesnenin sahibi ops. İzinlerin ilk karakterinden sonra gelen üçlüler sırayla sahibi, grubu ve diğer kullanıcıları gösterir.",
-      "verification": "ls -ld ile anahtar dizini ve dosyasının sahibini ve erişim izinlerini karşılaştırdın."
+      "question": "Anahtar içeriğini göstermeden ~/.ssh ve authorized_keys izinlerini listele. Ardından pilot makinedeki düzeltme ve ikinci oturum denemesini access.log dosyasından incele.",
+      "acceptedCommands": ["ls -ld ~/.ssh ~/.ssh/authorized_keys && cat access.log", "ls -ld /home/ops/.ssh /home/ops/.ssh/authorized_keys && cat access.log", "ls -dl ~/.ssh ~/.ssh/authorized_keys && cat access.log", "ls -dl /home/ops/.ssh /home/ops/.ssh/authorized_keys && cat access.log", "ls -lad ~/.ssh ~/.ssh/authorized_keys && cat access.log"],
+      "expectedOutput": "drwx------ 2 ops ops 4096 May 12 09:28 /home/ops/.ssh\n-rw-rw-r-- 1 ops ops  184 May 12 09:28 /home/ops/.ssh/authorized_keys\npilot ops:ops .ssh=0700 authorized_keys=0600 fingerprint=approved\npilot sshd: Accepted publickey for ops from 203.0.113.10",
+      "hint": "ls -ld ile önce dizini, sonra anahtar dosyasını incele. Ardından cat ile pilot kaydını oku.",
+      "explanation": "Üretimde anahtar dosyasına ek bir kullanıcı grubu yazabiliyor. Yetkisiz anahtar eklenmiş olabileceği için tüm anahtarları güvenilir envanterle karşılaştır.",
+      "verification": "İzinleri ve pilot makinedeki anahtarlı oturumu karşılaştırdın."
     },
     {
       "type": "answer",
       "ignoreCase": true,
-      "question": "authorized_keys dosyasına sahibi dışında kim yazabiliyor? Grup veya diğerleri olarak yanıtla.",
+      "question": "Üretimdeki -rw-rw-r-- satırına göre dosya sahibinin dışında hangi sınıfa yazma izni verilmiş? Grup veya diğerleri olarak yanıtla.",
       "acceptedCommands": ["grup", "grubu", "ops grubu", "grup üyeleri", "group", "g"],
       "hint": "Dosya satırındaki -rw-rw-r-- ifadesinde ikinci ve üçüncü izin üçlülerini karşılaştır. Yazma izni w ile gösterilir.",
       "explanation": "Grubun yazma izni var. Rehberdeki hedef ~/.ssh için 700, authorized_keys için 600. Dosya içeriğini paylaşmadan izin sorununu belirledin."
+    },
+    {
+      "question": "Envanterde olmayan anahtar bulunmadı. Konsoldaki ops oturumundan ~/.ssh/authorized_keys dosyasını yalnız sahibinin okuyup yazabileceği hale getir ve sayısal modu göster.",
+      "acceptedCommands": ["chmod 600 ~/.ssh/authorized_keys && stat -c '%a' ~/.ssh/authorized_keys", "chmod 0600 ~/.ssh/authorized_keys && stat -c '%a' ~/.ssh/authorized_keys"],
+      "expectedOutput": "600",
+      "hint": "chmod işleminden sonra stat için %a biçimini kullan.",
+      "explanation": "Dizin zaten 700. Dosya izni düzeltmesi SSH servisini yeniden yüklemeyi gerektirmez.",
+      "verification": "Anahtar dosyasını sahibine sınırladın."
+    },
+    {
+      "type": "config",
+      "file": "Yönetim bilgisayarı · ikinci terminal",
+      "question": "Konsolu açık tut. Bilinen host anahtarını denetleyerek yalnız atanmış kimlikle ops kullanıcısını ve dinleyen portu kullan.",
+      "template": "ssh -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 -p {{}} {{}}@web-01 whoami",
+      "fields": [
+        { "label": "Port", "answers": ["2222"], "hint": "İlk ss ölçümünü kullan." },
+        { "label": "Kullanıcı", "answers": ["ops"], "hint": "Anahtar dosyasının sahibi." }
+      ],
+      "hint": "İkinci terminal yönetim bilgisayarında açılıyor.",
+      "explanation": "Host anahtarı uyuşmazsa denemeyi durdur ve güvenilir kayıttan parmak izini doğrula.",
+      "verification": "İkinci oturumun kimliğini ve portunu seçtin."
+    },
+    {
+      "question": "İkinci terminal whoami için ops döndürdü. Konsolda SSH biriminin son iki dakikasındaki başarılı ops anahtar doğrulamasını süz.",
+      "acceptedCommands": ["sudo journalctl -u ssh --since '2 minutes ago' | grep 'Accepted publickey for ops'"],
+      "expectedOutput": "May 12 09:37:02 web-01 sshd[2627]: Accepted publickey for ops from 203.0.113.10 port 53300 ssh2: ED25519 SHA256:Cq4kTTBYbGvxq2xKLXR0RknggSz5w8zq39Bp909HqRA",
+      "hint": "journalctl içinde -u ssh ve --since kullan. grep ile Accepted publickey for ops ara.",
+      "explanation": "Yönetim kaynağı ve yeni oturum eşleşti. Yönetici yetkisini de sınamadan konsolu kapatma.",
+      "verification": "İkinci bağlantıyı sunucu kaydıyla doğruladın."
     }
   ],
-  "verification": "Düzeltme sonrasında ls -ld ~/.ssh ~/.ssh/authorized_keys ile drwx------ ve -rw------- değerlerini kontrol et. Konsolu açık tutarak yönetim bilgisayarında ikinci terminalden ssh -p 2222 ops@web-01 ile anahtarlı girişi doğrula."
+  "verification": "Konsolu koru. Onaylı anahtarları doğrulayıp chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys uygula. ls -ld ile tekrar kontrol et. Yönetim bilgisayarında ikinci terminalden ssh -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 -p 2222 ops@web-01 ile girişi sına.",
+  "previousStepCount": 5
 }

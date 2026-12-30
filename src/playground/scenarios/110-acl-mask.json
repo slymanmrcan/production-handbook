@@ -1,7 +1,7 @@
 {
   "id": "acl-mask",
   "title": "ACL maskesinin sınırladığı erişimi bulma",
-  "description": "deniz hesabına yalnız haftalık raporu okuma izni tanımlandı. Buna rağmen dosya açılamıyor. Mevcut ACL girdilerini ve maske değişikliğinin etkisini incele.",
+  "description": "deniz hesabına yalnız haftalık raporu okuma izni tanımlandı. Buna rağmen dosya açılamıyor. Mevcut ACL girdilerini ve maske değişikliğinin etkisini incele. getfacl ve setfacl için acl paketi kurulu.",
   "category": "Linux",
   "difficulty": "İleri",
   "relatedGuide": ["how-to/file-permissions", "how-to/user-management"],

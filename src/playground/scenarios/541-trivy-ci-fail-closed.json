@@ -1,0 +1,103 @@
+{
+  "id": "trivy-ci-fail-closed",
+  "title": "Trivy hatasında dağıtımı durdur",
+  "description": "GitHub Actions üzerinde scan adımı hata verince deploy yine çalışmış. Kurulu Trivy, build işinden gelen arşivi temiz bir dizinde tarıyor.",
+  "category": "Docker",
+  "difficulty": "Orta",
+  "host": "ci-02",
+  "directory": "/srv/ci/cart",
+  "relatedGuide": ["security/trivy"],
+  "steps": [
+    {
+      "question": "İş sonuçlarını run.tsv dosyasından oku.",
+      "acceptedCommands": ["cat run.tsv"],
+      "expectedOutput": "build  success\nscan   step=failure job=success reason=db_download_error\ndeploy success",
+      "table": true,
+      "hint": "cat ile üç satırı göster.",
+      "explanation": "Veritabanı indirilememiş. Bu hata iş sonucuna yansımamış. Ayrıca mevcut tarama komutunda bulgu çıkışı sıfır.",
+      "verification": "Adım ve iş sonuçlarını karşılaştırdın."
+    },
+    {
+      "type": "answer",
+      "question": "Hatalı adımına rağmen başarılı görünen işin adını yaz.",
+      "acceptedCommands": ["scan"],
+      "hint": "step=failure satırına bak.",
+      "explanation": "Tarama hatası iş düzeyine taşınmıyor."
+    },
+    {
+      "type": "fix",
+      "file": ".github/workflows/release.yml",
+      "question": "Hatanın işi başarısız kılmasını sağla. HIGH ve CRITICAL için bulgu kodunu 2 yap.",
+      "template": "- name: Scan\n  continue-on-error: {{}}\n  run: >-\n    trivy image --scanners vuln --severity HIGH,CRITICAL\n    --exit-code {{}} --input cart.tar --format json --output gate.json",
+      "fields": [
+        { "label": "Hatada devam", "initial": "true", "answers": ["false"], "hint": "YAML boolean kullan." },
+        { "label": "Bulgu kodu", "initial": "0", "answers": ["2"], "hint": "Bulgu için ayrılan kodu yaz." }
+      ],
+      "hint": "Hem aracın çıkışını hem CI davranışını düzelt.",
+      "explanation": "Araç hatası veya engelleyici bulgu scan işini başarısız kılar.",
+      "verification": "Tarama hatasının CI işine yansımasını sağladın."
+    },
+    {
+      "type": "config",
+      "file": ".github/workflows/release.yml",
+      "question": "Tarama başarılıysa raporu da denetle. Results boş olmayan bir dizi olmalı ve bu imajda en az bir hedefte Type değeri node-pkg olmalı.",
+      "template": "- name: Check report\n  run: >-\n    jq -e '.Results | type == \"{{}}\" and length > {{}}\n    and any(.[]; .Type == \"node-pkg\")' gate.json",
+      "fields": [
+        { "label": "JSON türü", "answers": ["array"], "hint": "Results bir dizidir." },
+        { "label": "Alt sınır", "answers": ["0"], "hint": "En az bir sonuç hedefi olmalı." }
+      ],
+      "hint": "Bu imajda en az bir paket hedefi bekleniyor.",
+      "explanation": "Eksik veya bozuk dosya, boş liste ve yalnız işletim sistemi sonucu bu denetimi geçemez. Başarısız taramanın raporu ayrı bir CI adımında inceleme için saklanır.",
+      "verification": "Beklenen rapor yapısını denetledin."
+    },
+    {
+      "type": "fix",
+      "file": ".github/workflows/release.yml",
+      "question": "deploy işinin mevcut önkoşulunu değiştir. build sonrasında çalışan scan başarılı olmadan dağıtım başlamasın.",
+      "template": "needs: {{}}\nenvironment: production",
+      "fields": [
+        { "label": "Önkoşul", "initial": "build", "answers": ["scan"], "hint": "Tarama işinin adını gir." }
+      ],
+      "hint": "İşler build → scan → deploy sırasını izlemeli.",
+      "explanation": "Varsayılan başarı koşuluyla tarama başarısız olduğunda dağıtım atlanır.",
+      "verification": "Dağıtımı taramanın başarısına bağladın."
+    },
+    {
+      "question": "Dört kontrollü denemenin CI özetini checks.tsv dosyasından oku.",
+      "acceptedCommands": ["cat checks.tsv"],
+      "expectedOutput": "case          scan_exit  report        scan_job  deploy\nblocked       2          present       failure   skipped\ndb_error      1          missing       failure   skipped\nmissing_node  0          debian_only   failure   skipped\nclean         0          valid         success   success",
+      "table": true,
+      "hint": "cat ile checks.tsv içindeki scan_exit ve scan_job sütunlarını karşılaştır.",
+      "explanation": "missing_node satırında Trivy sıfırla çıkmış olsa da uygulama paketi hedefi eksik. Rapor kontrolü işi durdurmuş. Dağıtım yalnız eksiksiz temiz örnekte çalışmış.",
+      "verification": "Olumlu ve olumsuz yolları sınadın."
+    },
+    {
+      "question": "blocked işinin saklanan gate.json raporundan paket, önem ve düzeltme sürümünü jq ile TSV olarak çıkar. FixedVersion anahtarı yoksa - göster.",
+      "acceptedCommands": ["jq -r '.Results[].Vulnerabilities[]? | [.PkgName, .Severity, (.FixedVersion // \"-\")] | @tsv' gate.json", "jq -r '.Results[].Vulnerabilities[]? | [.PkgName, .Severity, .FixedVersion // \"-\"] | @tsv' gate.json"],
+      "expectedOutput": "cart-codec\tHIGH\t2.4.3\ncart-utils\tHIGH\t-",
+      "hint": "jq -r filtresinde .Results[].Vulnerabilities[]? | [.PkgName, .Severity, (.FixedVersion // \"-\")] | @tsv kullan.",
+      "explanation": "İki örnek paketten yalnız cart-codec için düzeltme sürümü bildirilmiş. Tarama düzeltmesi olmayan bulguları da kapsıyor.",
+      "verification": "Raporu düzeltme durumuna göre ayırdın."
+    },
+    {
+      "type": "decision",
+      "question": "cart-codec güncellendi. Yeniden taramada cart-utils hâlâ HIGH ve FixedVersion yok. Bu yayın için onaylı istisna bulunmuyor. Ne yaparsın?",
+      "choices": [
+        { "text": "Taramaya --ignore-unfixed ekleyip dağıtırım.", "feedback": "Bu değişiklik onaylı politikanın kapsadığı açıkları saklar." },
+        { "text": "Yayını bekletir, etkiyi ve güvenli bir alternatif paketi incelerim." },
+        { "text": "Rapor oluştuğu için çıkış kodunu sıfırlarım.", "feedback": "Raporun varlığı engelleyici bulgunun giderildiğini göstermez." }
+      ],
+      "correct": 1,
+      "hint": "Politika HIGH bulgularını düzeltme durumuna göre ayırmıyor.",
+      "explanation": "Mevcut onaylı sürümü koru. Alternatifi test edip yeni imajı aynı politikayla tekrar tara.",
+      "verification": "Düzeltmesi olmayan HIGH bulgu için yayını durdurdun."
+    }
+  ],
+  "verification": "grep -E 'needs:|continue-on-error:|exit-code' .github/workflows/release.yml ile zinciri kontrol et. Eksik rapor ve başarısız tarama için deploy atlanmalı.",
+  "quiz": {
+    "question": "Veritabanı indirilemediğinde hangi sonuç güvenlidir?",
+    "choices": ["Son raporu kopyalamak", "Dağıtımı bekletmek", "Tarama işini başarılı saymak"],
+    "correct": 1,
+    "explanation": "Geçerli değerlendirme yokken sürüm yayımlanmamalı."
+  }
+}

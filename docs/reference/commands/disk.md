@@ -79,6 +79,8 @@ mount | column -t
 
 ## Doğrulama
 
+`df -h /var/log` 30 GiB, `sudo du -xsh /var/log` 6 GiB gösteriyorsa `sudo lsof +L1` çıktısında aynı aygıtta 24 GiB tutan açık dosya arayın. Gerekli olay kayıtlarını koruyup uygulamanın desteklediği günlük açma yöntemini kullanın. Açık tanıtıcının kaybolduğunu, alanın geri geldiğini ve yeni kaydın doğru dosyaya yazıldığını doğrulayın.
+
 Temizlik, genişletme veya mount değişikliği sonrası:
 
 ```bash

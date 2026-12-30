@@ -230,6 +230,8 @@ Docker daemon config icinde `data-root` tanimlanir ve sonrasinda servis yeniden 
 
 ## 10. Verify Matrix
 
+`oci bv volume get --volume-id "$VOLUME_ID"` ile sağlayıcıdaki kapasiteyi, `lsblk` ile görünen aygıtı, `findmnt -M /mnt/data` ve `df -hT /mnt/data` ile dosya sistemini karşılaştırın. Aygıt genişlemiş ve doğrudan ext4 kullanıyorsa ikinci hacim artışı veya bölüm oluşturma önermeyin. Kaynak kimliğini ve yedeği doğrulayıp yalnız eksik katman için onay alın.
+
 Kurulumdan sonra su kontrolleri yapin:
 
 ```bash

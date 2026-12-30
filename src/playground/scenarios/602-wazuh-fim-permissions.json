@@ -1,0 +1,92 @@
+{
+  "id": "wazuh-fim-permissions",
+  "title": "Wazuh FIM ile izin değişikliğini yakala",
+  "description": "Staging’de /srv/orders/conf dizininde izin değişikliği gözden kaçmış. İçeriği merkeze taşımadan izin ve sahiplik kontrollerini geri getir. Deneme yalnız boş probe.ini dosyasında yapılacak.",
+  "category": "Güvenlik",
+  "difficulty": "Orta",
+  "host": "orders-02",
+  "directory": "/srv/review",
+  "relatedGuide": ["security/wazuh"],
+  "steps": [
+    {
+      "question": "sudo stat ile /srv/orders/conf/probe.ini dosyasının sayısal modunu ve kullanıcı:grup bilgisini oku.",
+      "acceptedCommands": ["sudo stat -c '%a %U:%G' /srv/orders/conf/probe.ini"],
+      "expectedOutput": "640 root:orders",
+      "hint": "sudo stat -c '%a %U:%G' ardından tam yolu yaz.",
+      "explanation": "Başlangıç modu 640. Test süresinde ekip grup okumasını kaldıracak.",
+      "verification": "Başlangıç izinlerini kaydettin."
+    },
+    {
+      "question": "Denetimden alınan etkin FIM tanımını effective.xml dosyasından oku.",
+      "acceptedCommands": ["cat effective.xml"],
+      "expectedOutput": "<directories check_all=\"no\" check_sha256sum=\"yes\">/srv/orders/conf</directories>",
+      "hint": "cat ile effective.xml içeriğini göster.",
+      "explanation": "check_all kapatıldıktan sonra yalnız SHA-256 denetimi açılmış. Bir izin değişikliği dosyanın içerik özetini değiştirmez.",
+      "verification": "Eksik FIM kapsamını buldun."
+    },
+    {
+      "type": "answer",
+      "question": "Bu satırda önce tüm check_ niteliklerini kapatan ayarın adını yaz.",
+      "acceptedCommands": ["check_all"],
+      "hint": "no değerini taşıyan niteliği bul.",
+      "explanation": "Nitelik sırası etkili. check_sha256sum sonradan yalnız içerik kontrolünü açıyor. İzinler ve sahiplik hâlâ izlenmiyor."
+    },
+    {
+      "type": "fix",
+      "file": "/var/ossec/etc/ossec.conf",
+      "question": "Mevcut syscheck satırında tüm kontrolleri ve gerçek zamanlı dizin takibini aç. Metin farklarını kapalı tut.",
+      "template": "<directories check_all=\"{{}}\" realtime=\"{{}}\"\n  report_changes=\"no\">/srv/orders/conf</directories>",
+      "fields": [
+        { "label": "Tüm kontroller", "initial": "no", "answers": ["yes"], "hint": "İzin ve sahip denetimini de geri getir." },
+        { "label": "Canlı takip", "initial": "no", "answers": ["yes"], "hint": "Dizin için yes kullan." }
+      ],
+      "hint": "İki nitelik de yes alır.",
+      "explanation": "check_all içerik özetiyle birlikte izin ve sahipliği de izler.",
+      "verification": "Dosya üst verisi denetimini geri getirdin."
+    },
+    {
+      "question": "Değişikliği uygulamadan önce wazuh-syscheckd yapılandırmasını sına. Yalnız başarıda OK yazdır.",
+      "acceptedCommands": ["sudo /var/ossec/bin/wazuh-syscheckd -t && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "sudo ile /var/ossec/bin altındaki araca -t ver. && echo OK ekle.",
+      "explanation": "Kontrol geçti. Ekip ajanı bakım penceresinde yeniden başlattı.",
+      "verification": "İlgili ajan bileşeninin ayarlarını sınadın."
+    },
+    {
+      "question": "İlk tarama bitti. Ekip boş dosyanın modunu geçici olarak 600 yaptı ve geri aldı. fim.tsv içinde probe.ini adını sabit metinle ara.",
+      "acceptedCommands": ["grep -F probe.ini fim.tsv"],
+      "expectedOutput": "11:31:01Z orders-02 /srv/orders/conf/probe.ini mode=640→600 owner=root:orders hash=same diff=absent\n11:32:03Z orders-02 /srv/orders/conf/probe.ini mode=600→640 owner=root:orders hash=same diff=absent",
+      "hint": "grep -F ile fim.tsv içinde probe.ini ara.",
+      "explanation": "İçerik özeti aynı kalmış. Hem değişiklik hem geri alma kaydedilmiş.",
+      "verification": "İki izin olayını merkezde doğruladın."
+    },
+    {
+      "type": "config",
+      "file": "verify.jq",
+      "question": "Ekibin last.json özetinde doğru ajan, tam yol ve sahip için kontroller hazır. Geri dönüş modunu dize olarak doğrula. diff alanı hiç bulunmamalı.",
+      "template": ".agent == \"orders-02\"\nand .path == \"/srv/orders/conf/probe.ini\"\nand .owner == \"root:orders\"\nand .mode_after == \"{{}}\"\nand (has(\"diff\") | {{}})",
+      "fields": [
+        { "label": "Beklenen mod", "answers": ["640"], "hint": "Başlangıç moduna dönüldü." },
+        { "label": "Olumsuzlama", "answers": ["not"], "hint": "jq mantıksal tersleme filtresi not." }
+      ],
+      "hint": "Geri alma sonrası diff alanı hiç olmamalı.",
+      "explanation": "Aynı moddaki başka dosyanın yanlışlıkla doğrulamadan geçmesini önledin. diff alanı boş olsa bile gönderilmemeli.",
+      "verification": "Geri dönüş ve gizlilik koşulunu yazdın."
+    },
+    {
+      "question": "jq ile verify.jq filtresini last.json üzerinde çalıştır. Yalnız başarılıysa ilk sudo stat komutuyla yerel modu ve sahibi tekrar oku.",
+      "acceptedCommands": ["jq -e -f verify.jq last.json && sudo stat -c '%a %U:%G' /srv/orders/conf/probe.ini", "jq -ef verify.jq last.json && sudo stat -c '%a %U:%G' /srv/orders/conf/probe.ini"],
+      "expectedOutput": "true\n640 root:orders",
+      "hint": "jq -e -f verify.jq last.json ardından && sudo stat -c '%a %U:%G' ile dosyanın tam yolunu ver.",
+      "explanation": "Yerel mod ve sahip ilk değerlerine uyuyor. Merkezi geri alma kaydında içerik farkı yok.",
+      "verification": "Yerel geri alma sonucuyla merkezdeki izin olayını eşleştirdin."
+    }
+  ],
+  "verification": "sudo stat -c '%a %U:%G' /srv/orders/conf/probe.ini çıktısını ilk kayıtla karşılaştır. jq -e -f verify.jq last.json başarılı olmalı.",
+  "quiz": {
+    "question": "İzin değişikliği sırasında içerik özeti aynı kaldı. Hangi kontrol bunu yakalar?",
+    "choices": ["check_perm", "check_sha256sum", "check_size"],
+    "correct": 0,
+    "explanation": "check_perm dosya izinlerini izler. İzin değişince dosya boyutu ve içerik özeti sabit kalabilir."
+  }
+}

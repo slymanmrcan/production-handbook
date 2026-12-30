@@ -225,6 +225,8 @@ Uygulama reload sinyali desteklemiyor olabilir. O durumda `restart` kullanın ve
 
 ## 11. Verify Matrix
 
+`203/EXEC` ve `Permission denied` birlikte görülüyorsa `systemctl show app -p User -p Group -p ExecStart` ile çalıştırma kimliğini bulun. `namei -l /opt/app/start.sh` ile üst dizinleri kontrol edin. Onaylı `root:app` betiğinde `0750` modu, `app` grubuna okuma ve çalıştırma sağlar. Dosya modu değiştiğinde birim tanımı aynı kalır. Başlatma onayından sonra `sudo systemctl start app && systemctl is-active app` çalıştırın ve hazır olma yanıtını sınayın.
+
 | Kontrol | Komut | Beklenen Sonuç |
 | :------ | :---- | :------------- |
 | Unit syntax doğru mu | `systemd-analyze verify /etc/systemd/system/app.service` | Hata dönmemeli |

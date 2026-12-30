@@ -44,13 +44,34 @@
       "verification": "ss ile uygulamanın gerçek dinleme adresini proxy hedefiyle karşılaştırdın."
     },
     {
-      "question": "Nginx’i aradan çıkar. curl ile portal sürecinin dinlediği IPv4 adresindeki /healthz yoluna HTTP HEAD isteği gönder.",
-      "acceptedCommands": ["curl -I http://127.0.0.1:3001/healthz", "curl --head http://127.0.0.1:3001/healthz", "curl -sI http://127.0.0.1:3001/healthz", "curl -Is http://127.0.0.1:3001/healthz", "curl -I 127.0.0.1:3001/healthz"],
+      "question": "Uygulamanın gerçek portunda /healthz için yerel HEAD isteği gönder. HTTP hatasında başarısız olsun.",
+      "acceptedCommands": ["curl -fsSI http://127.0.0.1:3001/healthz", "curl -fsS --head http://127.0.0.1:3001/healthz", "curl -sSIf http://127.0.0.1:3001/healthz", "curl -IfsS http://127.0.0.1:3001/healthz", "curl -fIsS http://127.0.0.1:3001/healthz"],
       "expectedOutput": "HTTP/1.1 200 OK\nContent-Type: text/plain\nContent-Length: 2\nDate: Tue, 12 May 2026 10:12:04 GMT\nConnection: keep-alive",
-      "hint": "curl -I ile yalnızca başlıkları iste. http:// ile başla, ss çıktısındaki yerel adresi kullan ve sonuna /healthz ekle.",
-      "explanation": "Uygulama 3001 portundan 200 döndürüyor. Dağıtımda kararlaştırılan portu kontrol ederek Nginx hedefi ile uygulama ayarını eşleştir.",
-      "verification": "curl -I ile uygulamanın doğrudan yanıtını dışarıdaki 502 yanıtından ayırdın."
+      "hint": "curl ile -f, -s, -S ve -I seçeneklerini kullan.",
+      "explanation": "Uygulama 3001 üzerinde 200 veriyor. Nginx 3000 portuna bağlanmaya çalışmış.",
+      "verification": "Yerel servisin yanıtını proxy hatasından ayırdın."
+    },
+    {
+      "type": "fix",
+      "file": "sites-available/portal.conf",
+      "question": "Dağıtım kaydı 3001 portunu doğruladı. Mevcut location içinde yalnız upstream portunu düzelt.",
+      "template": "location / {\n    proxy_pass http://127.0.0.1:{{}};\n    include proxy_params;\n}",
+      "fields": [
+        { "label": "Port", "initial": "3000", "answers": ["3001"], "hint": "Başarılı yerel isteğin portu." }
+      ],
+      "hint": "Uygulamanın yerel dinleyicisini kullan.",
+      "explanation": "Site dosyasındaki hedef değişti. Çalışan Nginx henüz eski ayarı kullanıyor.",
+      "verification": "Proxy hedefini onaylı dinleyiciyle eşleştirdin."
+    },
+    {
+      "question": "Önce Nginx ayarını sına. Başarılıysa yeniden yükle ve dış HTTPS /healthz başlıklarını kontrol et.",
+      "acceptedCommands": ["sudo nginx -t && sudo systemctl reload nginx && curl -fsSI https://portal.example.com/healthz"],
+      "expectedOutput": "nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\nnginx: configuration file /etc/nginx/nginx.conf test is successful\nHTTP/2 200\ncontent-type: text/plain\ncontent-length: 2",
+      "hint": "Test, reload ve HEAD isteğini && ile bağla.",
+      "explanation": "Dış istek artık 200. Yeni 502 oluşursa son çalışan ayarı geri yükleyip testi ve HTTPS isteğini tekrarla.",
+      "verification": "Geçerli yapılandırma ile dış uçtan 200 aldın."
     }
   ],
-  "verification": "Portlar eşleştirildikten sonra sudo nginx -t ile yapılandırmayı doğrula. Değişiklik devreye alındığında curl -I https://portal.example.com/healthz ile 200 yanıtını ve hata günlüğünde yeni bağlantı reddi olmadığını kontrol et."
+  "verification": "Erişim ve hata günlüklerinde yeni 502 olup olmadığını kontrol et. Sorun sürerse son çalışan uygulama ile Nginx ayarını birlikte geri al. sudo nginx -t başarılıysa yeniden yükle ve iki isteği tekrarla.",
+  "previousStepCount": 5
 }

@@ -1,0 +1,89 @@
+{
+  "id": "trivy-cyclonedx-inventory",
+  "title": "Trivy ile CycloneDX envanterini denetle",
+  "description": "Uyum ekibi cart:4.2.0 sürümünün SBOM dosyasını ve cart-codec sürümünü istedi. Envanter ve yayın taraması ayrı CI çıktıları olacak.",
+  "category": "Docker",
+  "difficulty": "Orta",
+  "host": "ci-02",
+  "directory": "/srv/ci/cart",
+  "relatedGuide": ["security/trivy"],
+  "steps": [
+    {
+      "question": "Doğrulanmış teslim listesini artifacts.txt dosyasından oku.",
+      "acceptedCommands": ["cat artifacts.txt"],
+      "expectedOutput": "cart:4.2.0  cart-42.tar\ncart:4.1.9  cart-41.tar",
+      "hint": "artifacts.txt dosyasını cat ile göster.",
+      "explanation": "Arşiv adını istenen sürümle eşleştir.",
+      "verification": "SBOM kaynağını belirledin."
+    },
+    {
+      "type": "fix",
+      "file": "inventory.yaml",
+      "question": "Yeni arşivi seç. CycloneDX belgesini sbom.cdx.json adıyla kaydet.",
+      "template": "image:\n  input: {{}}\nformat: {{}}\noutput: sbom.cdx.json",
+      "fields": [
+        { "label": "Arşiv", "initial": "cart-41.tar", "answers": ["cart-42.tar"], "hint": "4.2.0 satırındaki dosya." },
+        { "label": "Çıktı biçimi", "initial": "json", "answers": ["cyclonedx"], "hint": "Biçimi küçük harfle yaz." }
+      ],
+      "hint": "Trivy JSON raporu ile CycloneDX farklı şemalar kullanır.",
+      "explanation": "CycloneDX varsayılan olarak bileşen envanterini üretir.",
+      "verification": "Envanter biçimini ve arşivi düzelttin."
+    },
+    {
+      "question": "trivy image ile inventory.yaml kullanarak belgeyi üret. Ardından jq -r ile sbom.cdx.json içindeki bomFormat değerini göster.",
+      "acceptedCommands": ["trivy image --config inventory.yaml && jq -r '.bomFormat' sbom.cdx.json"],
+      "expectedOutput": "CycloneDX",
+      "hint": "--config inventory.yaml ardından && jq -r ve .bomFormat kullan.",
+      "explanation": "Belgenin biçimi doğru. Adı aynı olan paketler farklı ekosistemlere ait olabilir. npm kaydını paket URL’siyle ayır.",
+      "verification": "SBOM belgesini ürettin."
+    },
+    {
+      "type": "config",
+      "file": "component.jq",
+      "question": "Üst düzey components dizisinden yalnız cart-codec adlı npm bileşeninin sürümünü al. PURL önek denetimi hazır.",
+      "template": ".{{}}[]\n| select(.name == \"cart-codec\")\n| select((.purl // \"\") | startswith(\"pkg:npm/\"))\n| .{{}}",
+      "fields": [
+        { "label": "Bileşen listesi", "answers": ["components"], "hint": "CycloneDX bileşenleri components dizisindedir." },
+        { "label": "Sürüm alanı", "answers": ["version"], "hint": "Bileşenin version değerini al." }
+      ],
+      "hint": "Dizideki her bileşene select uygulanır.",
+      "explanation": "Ad ve PURL birlikte kullanıldığında aynı ada sahip başka ekosistemler elenir. Farklı sürümler varsa filtre her birini gösterir.",
+      "verification": "Paket filtresi yazdın."
+    },
+    {
+      "question": "component.jq filtresini jq ile sbom.cdx.json üzerinde çalıştır. Tırnakları kaldır, sonuç yoksa başarısız çık.",
+      "acceptedCommands": ["jq -e -r -f component.jq sbom.cdx.json", "jq -erf component.jq sbom.cdx.json", "jq -er -f component.jq sbom.cdx.json", "jq -re -f component.jq sbom.cdx.json", "jq -r -e -f component.jq sbom.cdx.json"],
+      "expectedOutput": "2.4.3",
+      "hint": "-e sonuçsuz sorguyu başarısız kılar. -r -f component.jq ve sbom.cdx.json ekle.",
+      "explanation": "Envanterde bir eşleşme var.",
+      "verification": "Paket kaydını buldun."
+    },
+    {
+      "type": "answer",
+      "question": "Denetim kaydına hangi cart-codec sürümünü girersin?",
+      "acceptedCommands": ["2.4.3"],
+      "hint": "Filtrenin döndürdüğü sürümü yaz.",
+      "explanation": "Bu değer arşivde tespit edilen pakete ait."
+    },
+    {
+      "type": "decision",
+      "question": "SBOM üretildi fakat güvenlik raporu gelmedi. Nasıl ilerlersin?",
+      "choices": [
+        { "text": "SBOM dosyasını temiz tarama sayarım.", "feedback": "Envanter tarama sonucunu göstermez." },
+        { "text": "Önceki sürümün raporunu eklerim.", "feedback": "Önceki arşivin bileşenleri farklı olabilir." },
+        { "text": "Aynı arşivin tarama sonucunu beklerim." }
+      ],
+      "correct": 2,
+      "hint": "Belge üretimi ve risk değerlendirmesini ayır.",
+      "explanation": "Yayın kararı aynı imajın tarama politikasına bağlıdır.",
+      "verification": "Envanter ve yayın kontrolünü ayırdın."
+    }
+  ],
+  "verification": "jq -e '.bomFormat == \"CycloneDX\" and (.components | length > 0)' sbom.cdx.json ile kontrol et. SBOM’u imaj kimliği ile sakla, erişimini sınırla.",
+  "quiz": {
+    "question": "Aynı npm paketinin iki sürümü listelenirse nasıl ilerlersin?",
+    "choices": ["Her sürümün imaja hangi bağımlılıkla girdiğini izlerim", "Yalnız en yüksek sürümü kaydederim", "İlk satırı doğrudan bağımlılık kabul ederim"],
+    "correct": 0,
+    "explanation": "Farklı bağımlılık yolları birden çok sürümü imaja taşıyabilir. Her birini etki analizi için sakla."
+  }
+}

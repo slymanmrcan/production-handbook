@@ -116,6 +116,8 @@ log "Restore tamamladi"
 
 ## Doğrulama
 
+`SELECT count(*) FROM public.orders;` çıktısı yedek anındaki sayıyla eşleşse de örnek bir sipariş için tutar ve durum alanlarını bağımsız kayıtla karşılaştırın. Fark varsa aynı kesim zamanını ve sürümü doğrulayın. Sonucu düzeltmek için deneme hedefinde satırları elle güncellemeyin.
+
 ```bash
 /usr/local/bin/restore-db.sh /var/backups/db/db-2026-03-28_0200.sql.gz --force
 docker exec postgres_container_name psql -U postgres -d myapp_db -c '\dt'

@@ -43,6 +43,8 @@ Rclone kurulumu ve detaylı kullanımı script dosyasının içinde açıklanmı
 
 ## 5. Restore Testi ve DR Drill
 
+`restic check --read-data-subset=5%` geçtiği halde seçili dump geri okunamıyorsa işlem günlüğünü ve snapshot kimliğini koruyun. Yalnız eklemeye yetkili kaynak sunucudan budama veya onarım yapmayın. Depo yöneticisine iletin. Ayrı ve boş bir hedefte bağımsız kopyayı geri yükleyip uygulama sorgusuyla doğrulayın.
+
 Backup job'inin "success" dönmesi yeterli değildir. Duzenli olarak staging ortamina restore tatbikati yapin.
 
 - RPO/RTO hedeflerini belirleyin
@@ -97,7 +99,10 @@ chmod 600 /etc/restic/password
 # /usr/local/sbin/restic-backup.sh
 set -Eeuo pipefail
 
-export RESTIC_REPOSITORY="rest:https://backup-user:<PAROLA>@backup.example.internal:8000/prod-host"
+umask 077
+source /etc/restic/env
+: "${RESTIC_REPOSITORY:?Yedek deposu tanımlanmalı}"
+export RESTIC_REPOSITORY
 export RESTIC_PASSWORD_FILE="/etc/restic/password"
 
 # İlk kurulumda bir kez: restic init
@@ -106,11 +111,13 @@ restic backup /etc /var/backups/db \
   --tag prod-daily
 
 # Kısmi bütünlük doğrulaması (tam indirme yapmadan)
-restic check --read-data-subset=5%
+check_dir=$(mktemp -d /var/log/restic-check.XXXXXXXX)
+restic check --read-data-subset=5% 2>&1 | tee "$check_dir/check.log"
+echo OK
 ```
 
 :::note[Kimlik Bilgisi İzolasyonu]
-Örnekteki `RESTIC_REPOSITORY` kimlik bilgisini script içine gömmeyin; `chmod 600` izinli `/etc/restic/env` dosyasından (`source /etc/restic/env`) okuyun ([Secret Yönetimi](../security/secrets.md)).
+`/etc/restic/env` yalnız root tarafından okunup yazılan, güvenilir bir dosya olmalı (600). `RESTIC_REPOSITORY` ve `RESTIC_PASSWORD_FILE` değişkenlerini burada dışa aktarın. [Gizli bilgileri](../security/secrets.md) ve logları erişime kapalı tutun. Bash `pipefail` sayesinde `tee` başarılı olsa bile `restic` hatası betiği durdurur. İzole bir test deposunda hata üreterek `OK` yazılmadığını doğrulayın. %5 örnekleme tam kontrolün veya geri yükleme denemesinin yerini tutmaz. Kayıtlara saklama süresi uygulayın.
 :::
 
 ### Verification
@@ -126,12 +133,12 @@ sudo bash -c 'set -Eeuo pipefail; source /etc/restic/env; restic snapshots --lat
 # 3. Repo bütünlüğü sağlam mı?
 sudo bash -c 'set -Eeuo pipefail; source /etc/restic/env; restic check'
 
-# 4. Append-only testi: sunucudan prune/silme denemesi reddedilmeli
-sudo bash -c 'set -Eeuo pipefail; source /etc/restic/env; restic forget --keep-last 1 --prune'
 ```
+
+Silme yasağını üretim yedeklerine dokunmadan sınayın. Aynı izin politikasının uygulandığı izole bir deneme deposunda, yalnız bu test için oluşturulmuş bir snapshot üzerinde silme isteğinin reddedildiğini ve snapshot’ın hâlâ listelendiğini doğrulayın.
 
 Beklenen sonuç:
 
 - `/etc/restic/password` izinleri `root:root 600`
 - `restic snapshots` güncel snapshot'ları, `restic check` `no errors were found` döner
-- Append-only / Object Lock aktifken sunucudan çalıştırılan `forget --prune` işlemi `403 Forbidden` veya `AccessDenied` ile **reddedilir**
+- Deneme deposunda silme reddedilir. Depolama tarafındaki saklama politikasını ve sürüm geçmişini ayrıca doğrulayın.

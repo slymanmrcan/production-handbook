@@ -46,6 +46,19 @@
       "acceptedCommands": ["NO-GO", "NO GO", "NOGO"],
       "hint": "Yedekten dönüş zorunlu kontroller arasında.",
       "explanation": "Sağlıklı bir uygulama bile başarısız veri kurtarma testini telafi etmez. İzole ortamdaki eklentiyi düzeltip provayı yeniden tamamlamadan trafik açma."
+    },
+    {
+      "type": "decision",
+      "question": "Eksik uzantı eklendi. Operatör başarısız hedefte kalan tablolara bakarak NO-GO kararını kaldırmak istiyor. Ne gerekir?",
+      "choices": [
+        { "text": "Önceki sürüm sağlıklı olduğu için yedek kanıtının ertelenmesi", "feedback": "Uygulama geri dönüşü yedekten kurtarma şartını karşılamıyor." },
+        { "text": "Başarısız provanın son tablosu görünüyorsa kurul onayının yenilenmesi", "feedback": "Kısmi nesneler başarılı kurtarmayı kanıtlamaz." },
+        { "text": "Boş hedefe temiz yükleme, veri kontrolü ve güncel yayın onayı" }
+      ],
+      "correct": 2,
+      "hint": "Önceki hatanın ardından tam bir prova kaydı ara.",
+      "explanation": "Uzantı sürümünü ve uygulama okumasını da doğrula. Başarılı kayıt olmadan müşteri trafiğini açma.",
+      "verification": "NO-GO kararının hangi kanıtla değişeceğini belirledin."
     }
   ],
   "verification": "Yeni prova sonrası tail -n 3 restore-test.log ile başarıyı ve veri kontrollerini doğrula. Tüm zorunlu maddeler geçince kararı yenile. Yayın sonrası ilk 15 dakika sağlık ve hata oranlarını izle.",
@@ -54,5 +67,6 @@
     "choices": ["Aynı yedeğin izole ortama geri yüklenmesi ve veri doğrulamasının geçmesi", "Önizleme adresinden farklı aralıklarla bir kez daha HTTP 200 yanıtı almak", "Üretilen yedek arşivinin dosya boyutunu ve oluşturma tarihini doğrulamak"],
     "correct": 0,
     "explanation": "Kurtarılabilirliği göstermek için gerçek geri yükleme ve veri kontrolleri birlikte gerekir."
-  }
+  },
+  "previousStepCount": 5
 }

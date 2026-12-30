@@ -1,7 +1,7 @@
 {
   "id": "npm-admin-network",
   "title": "Nginx Proxy Manager panelini ve özel ağı doğrula",
-  "description": "web-01 üzerinde npm_app, mağaza trafiğini shop-web konteynerine iletecek. Yönetim paneli yalnızca host üzerinden erişilebilir olmalı. İlk yayından önce bağlantı yolunu kontrol et.",
+  "description": "NPM paneli yalnız host üzerinden yönetilmeli. npm_app ve shop-web aynı köprü ağında. Ekip dış istemci ve uygulama tarafından yönetime erişimi ayrı ayrı sınadı. Sonuçları inceleyip mağazanın çalıştığını doğrula.",
   "category": "Nginx",
   "difficulty": "Orta",
   "relatedGuide": ["file-templates/nginx-proxy-manager", "security/docker-gateway", "architecture/overview"],
@@ -11,8 +11,8 @@
       "acceptedCommands": ["docker port npm_app 81/tcp", "docker port npm_app 81"],
       "expectedOutput": "127.0.0.1:81",
       "hint": "docker port sonrasında konteyner adını ve iç portu yaz.",
-      "explanation": "Panel IPv4 loopback adresine bağlı. Yönetim erişimi için bu adresi koru.",
-      "verification": "Yönetim portunun hangi host adresine bağlandığını buldun."
+      "explanation": "Host yayını IPv4 loopback ile sınırlı. Bu eşleme ortak köprüdeki istemcilerin doğrudan konteyner portuna erişimini sınırlamaz.",
+      "verification": "Yönetim portunun host üzerindeki yayın adresini belirledin."
     },
     {
       "question": "Yerel panelin ana sayfasına HEAD isteği gönder ve yalnız ilk satırı göster.",
@@ -23,12 +23,12 @@
       "verification": "Paneli dışarı açmadan HTTP yanıtını doğruladın."
     },
     {
-      "question": "npm_public ağına bağlı konteyner adlarını docker network inspect ile satır satır listele ve sırala.",
-      "acceptedCommands": ["docker network inspect -f '{{range .Containers}}{{println .Name}}{{end}}' npm_public | sort", "docker network inspect npm_public --format '{{range .Containers}}{{println .Name}}{{end}}' | sort"],
-      "expectedOutput": "\nnpm_app\nshop-web",
-      "hint": "Şablonda range .Containers içinde println .Name kullan, end ile bitir. Sonuna | sort ekle.",
-      "explanation": "İki konteyner aynı Docker ağında. Proxy uygulamaya bu ağ üzerinden konteyner adıyla ulaşabilir.",
-      "verification": "Proxy ve hedefin ortak ağ üyeliğini kontrol ettin."
+      "question": "npm_public ağındaki konteynerleri adlarıyla sırala. Ardından yetkili denemelerin ilk sonuçlarını before.tsv dosyasından oku.",
+      "acceptedCommands": ["docker network inspect -f '{{range .Containers}}{{println .Name}}{{end}}' npm_public | sort && cat before.tsv", "docker network inspect npm_public --format '{{range .Containers}}{{println .Name}}{{end}}' | sort && cat before.tsv"],
+      "expectedOutput": "\nnpm_app\nshop-web\nhost       127.0.0.1:81  HTTP_200\nexternal   edge:81       blocked\nshop-web   npm_app:81    HTTP_200",
+      "hint": "Şablonda range .Containers içinde println .Name kullan, end ile bitir. Sonuna | sort ekle. Sonuna && cat before.tsv ekle.",
+      "explanation": "shop-web panelden yanıt aldı. Yayını beklet. Ekip, uygulamalardan 81/tcp erişimini reddeden ağ politikasını uyguladı. Bu politika NPM’in uygulamaya başlattığı trafiği koruyor.",
+      "verification": "Host ve konteyner içi erişim sınırlarını ayırdın."
     },
     {
       "type": "answer",
@@ -38,15 +38,15 @@
       "explanation": "shop-web adı uygulamayı gösterir. Proxy konteynerinde 127.0.0.1 aynı konteyneri işaret eder."
     },
     {
-      "question": "Panelde HTTP hedefi shop-web ve port 8080 kaydedildi. HTTPS üzerinden shop.example.com/healthz gövdesini al.",
-      "acceptedCommands": ["curl -fsS https://shop.example.com/healthz", "curl -sSf https://shop.example.com/healthz"],
-      "expectedOutput": "{\"service\":\"shop-web\",\"status\":\"ok\"}",
-      "hint": "curl -fsS ve müşterilerin kullandığı HTTPS adresini kullan.",
-      "explanation": "İstek beklenen uygulamaya ulaştı. Uygulama portunu ayrıca host üzerinde yayınlamaya gerek yok.",
-      "verification": "Dış alan adından doğru servisin yanıt verdiğini gördün."
+      "question": "Yeni erişim testlerini after.tsv içinden oku. Ardından curl -fsS ile https://shop.example.com/healthz yanıtını al.",
+      "acceptedCommands": ["cat after.tsv && curl -fsS https://shop.example.com/healthz", "cat after.tsv && curl -sSf https://shop.example.com/healthz"],
+      "expectedOutput": "host       127.0.0.1:81  HTTP_200\nexternal   edge:81       blocked\nshop-web   npm_app:81    blocked\nnpm_app    shop-web:8080 HTTP_200\n{\"service\":\"shop-web\",\"status\":\"ok\"}",
+      "hint": "cat after.tsv && curl -fsS ardından mağazanın sağlık adresini kullan.",
+      "explanation": "Aynı testte yönetim yalnız hosttan yanıt verdi. Dış istemci ve uygulama için engel doğrulandı. NPM mağazaya hâlâ erişebiliyor.",
+      "verification": "Düzeltme sonrası dört erişim yönünü ve HTTPS yanıtını doğruladın."
     }
   ],
-  "verification": "docker port npm_app 81 ile loopback eşlemesini doğrula. Yetkili dış test noktasından curl --connect-timeout 3 -I http://shop.example.com:81/ ile panelin erişilemediğini de kontrol et.",
+  "verification": "docker port npm_app 81 ile host eşlemesini kontrol et. Paneli hosttan doğrula. İzinli denemelerde dış ağ ve tüm ortak uygulama ağlarından 81/tcp erişimi engellenmeli. İstekleri politika sayaçlarıyla eşleştir. Mağaza erişimi bozulursa yayını durdur ve son güvenli politikaya dön.",
   "quiz": {
     "question": "Proxy hedefini sabit bir konteyner IP’si yerine shop-web olarak tanımlamanın yararı nedir?",
     "choices": ["Proxy hedefi için Let’s Encrypt TLS sertifikasını otomatik yeniler", "Konteyner yeniden oluşturulunca yeni adres aynı adla çözümlenebilir", "Yönetim paneli trafiğini dış ağdan tamamen izole edip şifreler"],

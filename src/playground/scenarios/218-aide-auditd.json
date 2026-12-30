@@ -11,7 +11,7 @@
       "acceptedCommands": ["sudo grep sshd_config /var/log/aide/aide.log", "sudo grep -F sshd_config /var/log/aide/aide.log"],
       "expectedOutput": "File: /etc/ssh/sshd_config.d/50-policy.conf",
       "hint": "sudo grep ardından aranan sözcüğü ve rapor yolunu yaz.",
-      "explanation": "AIDE değişen dosyayı saptamış. İşlemi hangi kimliğin yaptığını öğrenmek için denetim kaydına bak.",
+      "explanation": "Yalnız bu yolu araştır. Aynı denetim anahtarı gün içinde birden çok dosya için kaydedilmiş olabilir.",
       "verification": "Dosya bütünlüğü raporundaki yolu belirledin."
     },
     {
@@ -23,27 +23,40 @@
       "verification": "Yüklü kuralın yolunu ve olay anahtarını buldun."
     },
     {
-      "question": "Bugünkü ssh_config olaylarını ausearch ile yorumlanmış biçimde getir. grep -oE ile yalnızca auid ve uid alanlarını süz.",
-      "acceptedCommands": ["sudo ausearch -k ssh_config -ts today -i | grep -oE ' (auid|uid)=[^ ]+'", "sudo ausearch -k ssh_config --start today -i | grep -oE ' (auid|uid)=[^ ]+'"],
-      "expectedOutput": " auid=ops\n uid=root",
-      "hint": "sudo ausearch -k ssh_config -ts today -i sonuna | grep -oE ' (auid|uid)=[^ ]+' ekle.",
-      "explanation": "Bu örnekte bir olay var. auid giriş yapan hesabı, uid işlem anındaki gerçek kullanıcı kimliğini verir.",
-      "verification": "İlk oturum kimliğiyle işlem kimliğini ayırdın."
+      "question": "Bugünkü ssh_config olaylarından yalnız 50-policy.conf tam yoluna uyanları ausearch -i ile getir. SYSCALL ve PATH satırlarını birlikte süz.",
+      "acceptedCommands": ["sudo ausearch -k ssh_config -ts today -f /etc/ssh/sshd_config.d/50-policy.conf -i | grep -E 'type=(SYSCALL|PATH)'", "sudo ausearch -k ssh_config --start today -f /etc/ssh/sshd_config.d/50-policy.conf -i | grep -E 'type=(SYSCALL|PATH)'"],
+      "expectedOutput": "type=SYSCALL msg=audit(05/12/2026 10:20:00.123:284) : syscall=openat success=yes auid=ops uid=root\ntype=PATH msg=audit(05/12/2026 10:20:00.123:284) : item=0 name=/etc/ssh/sshd_config.d/50-policy.conf",
+      "hint": "ausearch için -k ssh_config ve -ts today kullan. -f ile dosyayı sınırla, -i çıktısından SYSCALL ve PATH kayıtlarını birlikte seç.",
+      "explanation": "Kısaltılmış iki satırın zamanı ve seri numarası 284 aynı. auid oturumu açan hesabı, uid işlemin gerçek kullanıcı kimliğini gösteriyor.",
+      "verification": "Dosya ve oturum kaydını tek olayda birleştirdin."
     },
     {
       "type": "answer",
-      "question": "İlk oturumu açan kullanıcı hangisi?",
+      "question": "284 numaralı olayda oturumu ilk açan hesabın adını yaz.",
       "acceptedCommands": ["ops", "auid=ops"],
       "hint": "auid alanındaki adı yaz.",
-      "explanation": "ops hesabını bakım kaydıyla eşleştir. Kimlik eşleşmesi tek başına değişiklik izni anlamına gelmez."
+      "explanation": "ops ile root farklı rollerde. Aynı gün başka değişiklikler var. Onayı kesinleştirmek için olay numarası, zaman ve hedefi birlikte karşılaştır."
     },
     {
-      "question": "Aynı sorgudan yalnızca name alanındaki mutlak dosya yollarını süz.",
-      "acceptedCommands": ["sudo ausearch -k ssh_config -ts today -i | grep -oE ' name=/[^ ]+'", "sudo ausearch -k ssh_config --start today -i | grep -oE ' name=/[^ ]+'"],
-      "expectedOutput": " name=/etc/ssh/sshd_config.d/50-policy.conf",
-      "hint": "Önceki sorgunun grep desenini ' name=/[^ ]+' yap.",
-      "explanation": "auditd ve AIDE aynı dosyayı işaret ediyor. İçerik farkını ve zamanını onay kaydıyla karşılaştır.",
-      "verification": "Bağımsız iki kayıtta aynı değişiklik yolunu doğruladın."
+      "question": "284 numaralı olayı bugün için ausearch -a ile tekrar getir. SYSCALL ve PATH satırlarını süzüp changes.tsv ile karşılaştır.",
+      "acceptedCommands": ["sudo ausearch -a 284 -ts today -i | grep -E 'type=(SYSCALL|PATH)' && cat changes.tsv", "sudo ausearch --event 284 -ts today -i | grep -E 'type=(SYSCALL|PATH)' && cat changes.tsv"],
+      "expectedOutput": "type=SYSCALL msg=audit(05/12/2026 10:20:00.123:284) : syscall=openat success=yes auid=ops uid=root\ntype=PATH msg=audit(05/12/2026 10:20:00.123:284) : item=0 name=/etc/ssh/sshd_config.d/50-policy.conf\n10:15–10:25  ops    50-policy.conf  approved\n10:25–10:30  admin  80-banner.conf  approved",
+      "hint": "Anahtar yerine olay numarasını -a ile ver. Bugünün yorumlanmış kayıtlarından SYSCALL ve PATH satırlarını al, ardından onay dosyasını oku.",
+      "explanation": "284 numaralı olayın zamanı, hesabı ve yolu ilk bakıma uyuyor. İkinci onay başka dosyaya ait. İçerik farkını incelemeden referansı yenileme.",
+      "verification": "Birden çok kayıtta doğru bakım kapsamını ayırdın."
+    },
+    {
+      "type": "decision",
+      "question": "Zaman ve kullanıcı onaylı değişiklikle uyuşuyor. Dosyanın yeni içeriği henüz denetlenmedi. AIDE referansını yeniler misin?",
+      "choices": [
+        { "text": "Oturum hesabı doğru olduğu için yeni referansı hemen kullanırım", "feedback": "Aynı oturumda onay dışı değişiklik de yapılmış olabilir." },
+        { "text": "Alarm üreten dizini kapsamdan çıkarıp taramayı yeniden başlatırım", "feedback": "Kritik SSH dosyaları izleme dışında kalır." },
+        { "text": "Önce onaylı farkı ve etkin SSH politikasını karşılaştırırım" }
+      ],
+      "correct": 2,
+      "hint": "Zaman ve kullanıcı, dosya içeriğini doğrulamaz.",
+      "explanation": "Önceki referansı ve olay kayıtlarını koru. Yalnız onaylı içerik ve başarılı sshd denetimi sonrasında yeni referans oluştur.",
+      "verification": "Bütünlük referansının güven zincirini korudun."
     }
   ],
   "verification": "sudo sshd -t ile yapılandırmayı doğrula. sudo ausearch -k ssh_config -ts today -i çıktısındaki olay zamanını değişiklik kaydıyla karşılaştır. Onay tamamlanana kadar AIDE referansını koru.",
@@ -52,5 +65,6 @@
     "choices": ["Uyarıyı kapatmak için AIDE veritabanını yenilemek", "Yanlış alarm varsayıp auditd kuralını geçici kapatmak", "Mevcut referansı koruyup dış kayıtlarla incelemek"],
     "correct": 2,
     "explanation": "Erken referans yenilemesi beklenmeyen değişikliği normal kabul edebilir."
-  }
+  },
+  "previousStepCount": 5
 }

@@ -47,6 +47,7 @@ const scenario = z.object({
   relatedGuide: z.union([text, z.array(text).min(1)]).transform((value) => [value].flat()),
   host: text.optional(),
   os: text.optional(),
+  previousStepCount: z.int().min(5).optional(),
   directory: text.default('~'),
   quiz: z.object({
     question: text,
@@ -72,7 +73,8 @@ const scenario = z.object({
     return firstCommand >= 0 && steps.findIndex((s) => s.type === 'answer') > firstCommand;
   }, 'En az bir komut ve komuttan sonra bir çıktı sorusu bulunmalı.'),
   verification: text,
-});
+}).refine(({ previousStepCount, steps }) => previousStepCount === undefined || previousStepCount < steps.length,
+  'Önceki adım sayısı yalnızca sonuna yeni adımlar eklenen senaryolarda kullanılabilir.');
 
 export type Scenario = z.input<typeof scenario>;
 
@@ -99,8 +101,8 @@ const groups: [string, string[]][] = [
 ];
 
 // The home page can validate saved answer indices without downloading every lesson.
-export const catalog = scenarios.map(({ id, path, title, category, difficulty, steps }) => ({
-  id, path, title, category, difficulty,
+export const catalog = scenarios.map(({ id, path, title, category, difficulty, steps, previousStepCount }) => ({
+  id, path, title, category, difficulty, previousStepCount,
   group: groups.find(([, members]) => members.includes(category))?.[0] ?? category,
   // Structured tasks restore their canonical solution from the lesson, never the user's input.
   counts: steps.map((step) => 'acceptedCommands' in step ? step.acceptedCommands.length : 1),

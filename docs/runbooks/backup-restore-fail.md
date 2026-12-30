@@ -181,6 +181,8 @@ Su durumda denemeyi durdur ve escalation et:
 
 ## 8. Verification
 
+`sha256sum -c offsite.sha256 && gzip -t offsite.sql.gz` ancak özet dosyası bağımsız doğrulanmışsa anlamlıdır. İlk yüklemenin kısmi tablolarını inceleme için ayrı tutun. Tekrar denemeyi yeni boş hedefte, ilk SQL hatasında duracak şekilde yürütün. Beklenen şema ve iş kayıtlarını karşılaştırın.
+
 | Kontrol | Komut | Beklenen Sonuç |
 | :------ | :---- | :------------- |
 | Archive sağlam mı | `gzip -t /var/backups/db/<latest>.sql.gz` | Hata olmamalı |

@@ -1,0 +1,89 @@
+{
+  "id": "wazuh-event-correlation",
+  "title": "Wazuh olaylarını ajan ve zamanla ilişkilendir",
+  "description": "Merkezi incelemede iki ajanda aynı dakikada etkinlik var. Yalnız biri için bakım onayı bulunuyor. Yetkili oturumu, sudo kaydını ve dosya olayını tek UTC gününe ait sadeleştirilmiş JSON kayıtlarından incele.",
+  "category": "Güvenlik",
+  "difficulty": "İleri",
+  "host": "soc-01",
+  "directory": "/srv/review",
+  "relatedGuide": ["security/wazuh"],
+  "steps": [
+    {
+      "question": "events.ndjson içindeki agent_id değerlerini jq ile tırnaksız çıkar ve sort ile benzersiz kimlikleri listele.",
+      "acceptedCommands": ["jq -r '.agent_id' events.ndjson | sort -u"],
+      "expectedOutput": "017\n071",
+      "hint": "jq -r ile .agent_id oku ve sort -u kullan.",
+      "explanation": "İki kimliğin rakamları benzer. Baştaki sıfırı koru.",
+      "verification": "Ajanları birbirinden ayırdın."
+    },
+    {
+      "question": "CHG-347 için onaylı ajanı ve UTC aralığını changes.tsv dosyasında sabit metinle ara.",
+      "acceptedCommands": ["grep -F CHG-347 changes.tsv"],
+      "expectedOutput": "CHG-347  agent=071  12:00–12:10Z  /srv/orders/conf/rates.ini",
+      "hint": "grep -F ile changes.tsv içinde kayıt numarasını ara.",
+      "explanation": "Onay yalnız 071 üzerindeki rates.ini dosyasını ve belirtilen UTC aralığını kapsıyor. Diğer ajanın kayıtlarını ayrı incele.",
+      "verification": "Bakım onayını tek ajana bağladın."
+    },
+    {
+      "type": "answer",
+      "question": "Bakım kapsamı dışında kalan ajan kimliğini aynen yaz.",
+      "acceptedCommands": ["017"],
+      "hint": "Üç basamaklı kimliği koru.",
+      "explanation": "Aynı dosya adı ve saat tek başına bakım onayı sağlamaz."
+    },
+    {
+      "type": "fix",
+      "file": "incident.jq",
+      "question": "Hatalı filtrede ajanı ve pencereyi düzelt. Özet yalnız olay gününü içeriyor. 12.00 dahil, 12.10 hariç olsun.",
+      "template": "select(.agent_id == \"{{}}\")\n| select(.utc >= \"12:00:00\" and .utc < \"{{}}\")",
+      "fields": [
+        { "label": "Ajan", "initial": "071", "answers": ["017"], "hint": "Bakım dışındaki kimlik." },
+        { "label": "Üst sınır", "initial": "13:00:00", "answers": ["12:10:00"], "hint": "Zaman HH:MM:SS biçiminde." }
+      ],
+      "hint": "Bu örnekte tüm saatler aynı UTC gününde ve sabit genişlikte.",
+      "explanation": "Filtre tek ajanı ve kısa zaman aralığını seçer.",
+      "verification": "Zaman ve kimlik filtresini düzelttin."
+    },
+    {
+      "type": "config",
+      "file": "incident.jq",
+      "question": "Zaman, olay türü ve kanıt kimliğini TSV olarak çıkar. Varsa tam dosya yolunu da göster. Dosya içeriğini ve komut satırını taşıma.",
+      "template": "| [.utc, .{{}}, .{{}}, (.path // \"-\")] | @tsv",
+      "fields": [
+        { "label": "Olay türü", "answers": ["kind"], "hint": "Normalize olay türü kind." },
+        { "label": "Kanıt kimliği", "answers": ["event_id"], "hint": "Tekil kayıt anahtarı event_id." }
+      ],
+      "hint": "Özette utc, kind, agent_id, event_id ve dosya olaylarında path var. Eksik yol için - hazır.",
+      "explanation": "Kimlikler ayrıntıya gerektiğinde güvenli erişim sağlar.",
+      "verification": "Hassas alanları dökmeden kanıtları seçtin."
+    },
+    {
+      "question": "incident.jq filtresini events.ndjson üzerinde jq -r -f ile çalıştır ve saat sırasına diz.",
+      "acceptedCommands": ["jq -r -f incident.jq events.ndjson | sort"],
+      "expectedOutput": "12:01:02\tlogin\tE401\t-\n12:01:24\tsudo\tE402\t-\n12:01:49\tfim_modified\tE403\t/srv/orders/conf/rates.ini",
+      "hint": "jq -r -f ardından filtre ve olay dosyasını ver. | sort ekle.",
+      "explanation": "Aynı 017 ajanında 47 saniyede üç olay görülüyor. Dosya yolu bakım kaydıyla aynı, ancak ajan farklı. Zaman yakınlığı tek başına aktörü belirlemez.",
+      "verification": "Olay sırasını ve kanıt ID’lerini çıkardın."
+    },
+    {
+      "type": "decision",
+      "question": "017 için onay bulunamadı. İlk müdahale nedir?",
+      "choices": [
+        { "text": "071 bakım kaydıyla kapatırım.", "feedback": "Onay farklı ajanı kapsıyor." },
+        { "text": "Kayıtları korur, oturum ve audit izleriyle aktörü araştırırım." },
+        { "text": "Giriş yapan hesabı kesin fail ilan ederim.", "feedback": "Zaman ilişkisi tek başına nedensellik kanıtlamaz." }
+      ],
+      "correct": 1,
+      "hint": "Kayıtların bağlamını ve sahipliğini doğrula.",
+      "explanation": "Şüpheli erişim prosedürünü başlat. Ajan, oturum, tam yol ve zamanı birlikte doğrula.",
+      "verification": "Kanıtı koruyarak olay incelemesini başlattın."
+    }
+  ],
+  "verification": "jq -r -f incident.jq events.ndjson | sort ile sırayı tekrar üret. E403 yolunu ve E402 oturumunu yetkili kayıtlardan doğrula. Kanıtları korumadan dosyayı geri yazma.",
+  "quiz": {
+    "question": "E402 ile E403 arasındaki ilişkiyi hangi kayıt güçlendirir?",
+    "choices": ["Aynı saatte başka ajandaki bakım", "Aynı ajanda dosya yazımına bağlı audit oturum kimliği", "Dosyaların benzer boyutta olması"],
+    "correct": 1,
+    "explanation": "Aynı oturumun işlem ve dosya kayıtları, zaman yakınlığından daha güçlü bir bağ sağlar."
+  }
+}

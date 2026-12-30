@@ -39,22 +39,44 @@
       "verification": "ss ile 443 portunda Nginx dinleyicisinin bulunduğunu doğruladın."
     },
     {
-      "question": "UFW kurallarını geçerli sıra numaralarıyla listele.",
-      "acceptedCommands": ["sudo ufw status numbered"],
+      "question": "UFW kurallarını geçerli sıra numaralarıyla listele. Onay bekleyen dar kapsamlı istisnanın değişiklik planını da oku.",
+      "acceptedCommands": ["sudo ufw status numbered && cat plan.txt"],
       "table": true,
-      "expectedOutput": "Status: active\n\n     To                         Action      From\n     --                         ------      ----\n[ 1] 2222/tcp                   ALLOW IN    203.0.113.10\n[ 2] 80/tcp                     ALLOW IN    Anywhere\n[ 3] 443/tcp                    DENY IN     198.51.100.0/24\n[ 4] 443/tcp                    ALLOW IN    Anywhere\n[ 5] 80/tcp (v6)                ALLOW IN    Anywhere (v6)\n[ 6] 443/tcp (v6)               ALLOW IN    Anywhere (v6)",
-      "hint": "sudo ufw status komutunun numaralı görünümü için numbered seçeneğini kullan.",
+      "expectedOutput": "Status: active\n\n     To                         Action      From\n     --                         ------      ----\n[ 1] 2222/tcp                   ALLOW IN    203.0.113.10\n[ 2] 80/tcp                     ALLOW IN    Anywhere\n[ 3] 443/tcp                    DENY IN     198.51.100.0/24\n[ 4] 443/tcp                    ALLOW IN    Anywhere\n[ 5] 80/tcp (v6)                ALLOW IN    Anywhere (v6)\n[ 6] 443/tcp (v6)               ALLOW IN    Anywhere (v6)\nCHG-152 candidate: allow tcp from 198.51.100.27 to any port 443\nstaging tests: .27=HTTP_200 .28=blocked admin_ssh=ok",
+      "hint": "UFW için numbered görünümünü seç. Sonra cat ile planı göster.",
       "explanation": "Aynı hedef porta birden fazla kural uygulanabilir. Kaynak adresi ve hedef portu birlikte eşleştirerek yukarıdan aşağıya ilerle.",
       "verification": "ufw status numbered ile belirli bir kaynak ağına ait kuralın genel izinden önce geldiğini gördün."
     },
     {
       "type": "answer",
       "ignoreCase": true,
-      "question": "198.51.100.27 adresinden TCP 443’e gelen bağlantıyı hangi kural engelliyor? Kural numarasını yaz.",
+      "question": "198.51.100.27 için yalnız TCP 443 istisnası isteniyor. Mevcut listede erişimi engelleyen ilk kuralın numarasını yaz.",
       "acceptedCommands": ["3", "[3]", "[ 3]", "3. kural"],
       "hint": "198.51.100.27, 198.51.100.0/24 ağı içinde. Bu kaynakla ve 443/tcp ile ilk eşleşen satırı bul.",
-      "explanation": "3 numaralı DENY kuralı ofis ağını kapsıyor. Bağlantı daha aşağıdaki genel ALLOW kuralına ulaşmıyor. Kuralın amacını değişiklik öncesinde doğrula."
+      "explanation": "3 numaralı kural tüm ofis ağını kapsıyor. Kuralın sahibinden onay al. Yalnız .27 için istisnayı bu kuraldan önce dene. Tüm ağı açma. Ekleme sonrası kural numaraları değişir."
+    },
+    {
+      "type": "fix",
+      "file": "CHG-152 · UFW",
+      "question": "Onay yalnız .27 adresi için geldi. Kural sırası değişmedi. İlk engelden hemen önce bu tek kaynağa TCP 443 izni ver.",
+      "template": "sudo ufw insert {{}} allow from {{}} to any port 443 proto tcp",
+      "fields": [
+        { "label": "Sıra", "initial": "4", "answers": ["3"], "hint": "İlk DENY satırının mevcut numarası." },
+        { "label": "Kaynak", "initial": "198.51.100.0/24", "answers": ["198.51.100.27", "198.51.100.27/32"], "hint": "Ofis istemcisini tek adresle sınırla." }
+      ],
+      "hint": "insert yeni kuralı belirtilen konuma ekler. Eski kural aşağı kayar.",
+      "explanation": "Mevcut SSH, IPv6 ve diğer istemcilere ait engel yerinde kalır.",
+      "verification": "UFW istisnasını tek istemciye sınırladın."
+    },
+    {
+      "question": "Uygulama sonrasında numaralı kuralların ilk sekiz satırını ve iki ofis istemcisiyle SSH denemesinin checks.tsv kaydını oku.",
+      "acceptedCommands": ["sudo ufw status numbered | head -n 8 && cat checks.tsv"],
+      "expectedOutput": "Status: active\n\n     To                         Action      From\n     --                         ------      ----\n[ 1] 2222/tcp                   ALLOW IN    203.0.113.10\n[ 2] 80/tcp                     ALLOW IN    Anywhere\n[ 3] 443/tcp                    ALLOW IN    198.51.100.27\n[ 4] 443/tcp                    DENY IN     198.51.100.0/24\n198.51.100.27  HTTPS 200\n198.51.100.28  TCP 443 blocked\n203.0.113.10   SSH 2222 OK",
+      "hint": "Numaralı durumu head ile sınırla. Ölçüm dosyasını cat ile oku.",
+      "explanation": "Engel artık 4. sırada. Geri dönüş gerekirse kuralı numarasına göre silmeden önce kapsamı tekrar eşleştir.",
+      "verification": "İzinli, engelli ve yönetim bağlantılarını doğruladın."
     }
   ],
-  "verification": "Onaylı düzenleme sonrasında sudo ufw status numbered ile sıralamayı ve 203.0.113.10 için SSH iznini tekrar kontrol et. Ofis istemcisinden curl -I https://portal.example.com ile HTTP yanıtı alındığını doğrula."
+  "verification": "Onay sonrası önce sudo ufw status numbered ile sırayı yenile. Değişiklikten sonra .27 üzerinden HTTPS 200, .28 üzerinden engel ve 203.0.113.10 üzerinden SSH erişimi bekle. Beklenmeyen erişimde yalnız yeni istisnayı geri al.",
+  "previousStepCount": 5
 }

@@ -44,6 +44,35 @@
       "acceptedCommands": ["/etc/pdf/render.toml"],
       "hint": "Günlükteki ad ile bağlı renderer.toml arasındaki farka bak.",
       "explanation": "Kaynak doğrulandıktan sonra Compose hedefi render.toml olmalı. Aynı konteyneri yeniden başlatmak bağlama tanımını düzeltmez."
+    },
+    {
+      "type": "fix",
+      "file": "compose.yaml",
+      "question": "Kaynak dosya doğrulandı. Diğer mount kayıtlarını koruyarak yalnız yapılandırma hedefini ve yazma iznini düzelt.",
+      "template": "services:\n  worker:\n    volumes:\n      - type: bind\n        source: ./config/render.toml\n        target: {{}}\n        read_only: {{}}\n        bind:\n          create_host_path: false",
+      "fields": [
+        { "label": "Hedef", "initial": "/etc/pdf/renderer.toml", "answers": ["/etc/pdf/render.toml"], "hint": "Uygulama günlüğündeki tam yol." },
+        { "label": "Salt okunur", "initial": "false", "answers": ["true"], "hint": "İşçi ayar dosyasını değiştirmemeli." }
+      ],
+      "hint": "Kaynak silinmişse Docker’ın yerine dizin oluşturmasına izin verme.",
+      "explanation": "Yeni bağlama için worker yeniden oluşturulmalı. Yalnızca aynı konteyneri başlatmak eski hedefi korur.",
+      "verification": "Ayar dosyasını beklenen yola salt okunur bağladın."
+    },
+    {
+      "question": "Bakım onaylandı. Compose modelini sessizce doğrula, yalnız worker servisini bağımlılıkları başlatmadan güncelle ve sağlıklı olmasını bekle.",
+      "acceptedCommands": ["docker compose config -q && docker compose up -d --no-deps --wait worker"],
+      "expectedOutput": "[+] Running 1/1\n ✔ Container pdf-worker  Healthy",
+      "hint": "Compose servis anahtarını up komutunun sonuna yaz.",
+      "explanation": "Yeni konteynerde sayaç sıfırlanır. Tek ölçümle döngünün kesildiğine karar verme.",
+      "verification": "Değişen bağlamayı yalnız işçiye uyguladın."
+    },
+    {
+      "question": "Yeni işçinin RestartCount değerini al. Aynı konteyner için 60 saniyelik iş denemesini smoke.tsv içinden oku.",
+      "acceptedCommands": ["docker inspect -f '{{.RestartCount}}' pdf-worker && cat smoke.tsv"],
+      "expectedOutput": "0\npdf-worker interval=60s restarts_start=0 restarts_end=0 job=pdf-17 result=valid",
+      "hint": "inspect içinde tek sayaç alanı seç. Sonra kayıtlı örneği oku.",
+      "explanation": "Sayaç sabit ve deneme çıktısı geçerli. Yeniden hata görülürse uygulama sürümünü ve mount tanımını birlikte geri al.",
+      "verification": "İşçi kararlılığını örnek PDF üretimiyle doğruladın."
     }
   ],
   "verification": "Düzeltilen tanımı docker compose config --quiet ile doğrula. Onaylı dağıtım sonrası docker inspect -f '{{.RestartCount}}' pdf-worker değerinin artmadığını ve örnek PDF işinin bittiğini kontrol et.",
@@ -52,5 +81,7 @@
     "choices": ["Konteynerin bellek ve işlemci sınırını iki katına çıkarmak", "Bağlama hedefini işçinin beklediği yolla eşleştirmek", "Compose yeniden başlatma politikasını always yapmak"],
     "correct": 1,
     "explanation": "İşçi beklediği yolda yapılandırmayı bulamadan kapanıyor."
-  }
+  },
+  "directory": "/srv/pdf",
+  "previousStepCount": 5
 }

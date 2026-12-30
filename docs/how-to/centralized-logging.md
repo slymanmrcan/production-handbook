@@ -173,6 +173,24 @@ Promtail 2 Mart 2026'da kullanım ömrünü tamamladı. Mevcut config ve positio
 
 ## 4. Grafana ve Doğrulama
 
+İki host aynı mesajı ürettiğinde Grafana Explore zaman aralığını UTC deneme penceresine daraltın. [LogQL satır filtresi](https://grafana.com/docs/loki/latest/query/log_queries/) öncesinde kaynağı seçin.
+
+```text
+{job="systemd-journal",host="web-01"} |= "prova-052"
+```
+
+Tek akışlı laboratuvar örneğinde `smoke.curl` yalnız aşağıdaki yerel sorguyu içerir. Güvenilir dosyayı inceleyin. Başka bir kaynaktan gelen curl ayarlarını çalıştırmayın.
+
+```text
+get
+url = "http://127.0.0.1:3100/loki/api/v1/query_range"
+data-urlencode = "query={job=\"systemd-journal\"} |= \"prova-052\""
+```
+
+`event.jq` için `.data.result[0] | .stream.host, .values[0][1]` kullanıldığında `curl -fsS --config smoke.curl | jq -r -f event.jq` ilk akışın host ve mesajını gösterir.
+
+Aynı aralığın `query_range` yanıtı `filtered.json` olarak saklandıysa `jq -r '.data.result[].stream.host' filtered.json | sort -u` ile tüm akışların host etiketlerini kontrol edin. Yalnız ilk akışı incelemek diğer kaynaklardaki eşleşmeleri gizler. Tekil işareti ve zamanı yerel journal ile karşılaştırın.
+
 Grafana host üzerinde çalışıyorsa Loki datasource URL'si `http://127.0.0.1:3100` olabilir. Grafana bir container ise Loki ile güvenilir bir Docker ağını paylaşmalı veya yetkili HTTPS log hedefine erişmelidir. Aynı ağdaysa `http://loki:3100` kullanılabilir.
 
 ```bash

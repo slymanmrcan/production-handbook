@@ -36,21 +36,42 @@
       "verification": "journalctl -u ile hata mesajını doğru servis ve süreçle eşleştirdin."
     },
     {
-      "question": "Başlatma betiğinin izinlerini, sahibini ve grubunu uzun liste biçiminde göster.",
-      "acceptedCommands": ["ls -l /opt/app/start.sh", "ls -la /opt/app/start.sh", "ls -al /opt/app/start.sh", "ls -ld /opt/app/start.sh"],
-      "expectedOutput": "-rw-r----- 1 deployer deployer 328 May 12 09:12 /opt/app/start.sh",
-      "hint": "ls komutuna -l seçeneğini ve günlükte görünen betiğin tam yolunu ekle.",
-      "explanation": "İlk karakter dosya türüdür. Ardından gelen üçlüler sırasıyla sahibin, grubun ve diğer kullanıcıların izinlerini belirtir.",
-      "verification": "ls -l çıktısından başlatma betiğinin izinlerini okudun."
+      "question": "Betiğin mevcut izin, sahip ve grubunu ls ile göster. Ardından düzeltmenin ayrı bir sunucuda denendiği pilot.log kaydını oku.",
+      "acceptedCommands": ["ls -l /opt/app/start.sh && cat pilot.log", "ls -la /opt/app/start.sh && cat pilot.log", "ls -al /opt/app/start.sh && cat pilot.log", "ls -ld /opt/app/start.sh && cat pilot.log"],
+      "expectedOutput": "-rw-r----- 1 root app 328 May 12 09:12 /opt/app/start.sh\npilot User=app Group=app mode=0750 owner=root:app\npilot systemctl is-active app: active\npilot /readyz: 200",
+      "hint": "Önce betiğin uzun listesini al. Başarılıysa cat ile pilot.log dosyasını oku.",
+      "explanation": "Servis hesabının grup izinleri r--. Pilot sunucuda dosya sahibini değiştirmeden 0750 kullanılmış. Uygulama kendi başlangıç betiğine yazamıyor.",
+      "verification": "Üretimdeki dosya izinleri ile çalışan pilot sürümünü karşılaştırdın."
     },
     {
       "type": "answer",
       "ignoreCase": true,
-      "question": "Servis deployer kullanıcısıyla çalışıyor. Betiği doğrudan başlatmak için hangi izin eksik?",
+      "question": "Servis app kullanıcısı ve app grubuyla çalışıyor. Üretimde pilot sunucuya göre grupta hangi izin eksik?",
       "acceptedCommands": ["x", "+x", "çalıştırma", "çalıştırma izni", "calistirma", "yürütme", "yürütme izni", "execute"],
-      "hint": "Sahibin rw- izinlerindeki üçüncü konum, bir betiğin doğrudan başlatılıp başlatılamayacağını belirler.",
-      "explanation": "Sahibi okuyup yazabiliyor ancak çalıştırma izni yok. Dağıtım paketinde betiğin çalıştırma bitini kontrol et."
+      "hint": "Gruba ait r-- ile pilot sunucudaki r-x izinlerini karşılaştır.",
+      "explanation": "Çalıştırma biti eksik. Paketleme sırasında root:app sahipliği ile 0750 modunu koru. Sorun sürerse üst dizinleri ve noexec seçeneğini incele."
+    },
+    {
+      "type": "fix",
+      "file": "Dağıtım betiği",
+      "question": "Doğrulanmış root:app betiğinde sahip tüm hakları, grup yalnız okuma ve çalıştırma hakkını almalı. Diğer erişimleri kapat.",
+      "template": "sudo chmod {{}} /opt/app/start.sh",
+      "fields": [
+        { "label": "Sekizli izin", "initial": "640", "answers": ["750", "0750"], "hint": "Her üçlüde okuma 4, yazma 2, çalıştırma 1." }
+      ],
+      "hint": "Sahipliği değiştirmeden yalnız gereken çalıştırma bitlerini ekle.",
+      "explanation": "Pakette de aynı modu sakla. Aksi halde sonraki dağıtımda hata tekrarlanır.",
+      "verification": "Betiğin çalıştırma izinlerini düzelttin."
+    },
+    {
+      "question": "Bakım onayı verildi. app birimini başlat, etkinliğini denetle ve 127.0.0.1:4000 üzerindeki /readyz yanıtını al.",
+      "acceptedCommands": ["sudo systemctl start app && systemctl is-active app && curl -fsS http://127.0.0.1:4000/readyz"],
+      "expectedOutput": "active\n{\"ready\":true}",
+      "hint": "start, is-active ve curl -fsS kontrollerini && ile bağla.",
+      "explanation": "Dosya modu değiştiği için birim tanımı aynı kaldı. Yeni journal kayıtlarında 203/EXEC tekrarını izle.",
+      "verification": "Servis ve hazır olma kontrolü başarılı."
     }
   ],
-  "verification": "İzinler düzeltildikten ve servis başlatıldıktan sonra systemctl is-active app çıktısının active olduğunu ve yeni günlüklerde aynı hatanın tekrarlanmadığını doğrula."
+  "verification": "Onaylı paketi uyguladıktan sonra systemctl is-active app, journalctl -u app -n 20 ve /readyz yanıtını kontrol et. Hata sürerse son çalışan pakete dön.",
+  "previousStepCount": 5
 }

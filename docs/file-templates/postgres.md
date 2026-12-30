@@ -46,6 +46,8 @@ sudo stat -c '%u:%g %a' secrets/db_password.txt
 
 İzin `600`, dosya sahibi imajdaki `postgres` kullanıcısının sayısal UID değeri olmalı. `POSTGRES_USER` ile oluşturulan ilk rol yönetici yetkilidir. Örnekteki `app_user` yalnızca kurulum ve doğrulama içindir. API için [ayrı bir kısıtlı rol](../recipes/postgres.md) oluşturun. Parola dosyasını ve veri dizinini repoya eklemeyin.
 
+Kimlik eşlemesi kullanılan kurulumlarda host UID/GID dönüşümünü de kontrol edin. Çalışan serviste `docker exec -u postgres production_db test -r /run/secrets/db_password && echo OK` ile erişimi sınayın. Hata varsa önce bağlama kaynağını ve sayısal kimlikleri düzeltin. İzinleri genişletmeyin. Mevcut veri dizininde [ilk kurulum değişkenleri](https://github.com/docker-library/docs/blob/master/postgres/README.md) parolayı otomatik yenilemez. Sızıntıda veritabanı rolünü ve tüketicileri koordineli olarak güncelleyin.
+
 ## 📜 2. Başlangıç Scriptleri (Init Scripts)
 
 Veritabanı **ilk kez** oluşturulurken (veri klasörü boşken) çalışmasını istediğiniz SQL veya Shell scriptlerini `init-scripts/` klasörüne koyabilirsiniz. İsim sırasına göre çalışırlar (`01-...`, `02-...`).
@@ -120,7 +122,7 @@ services:
         max-file: "3"
 
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U app_user -d app_production"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app_user -d app_production"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -188,7 +190,7 @@ docker compose up -d --wait
 docker compose ps
 docker inspect production_db --format '{{json .HostConfig.PortBindings}}'
 docker inspect production_db --format '{{json .HostConfig.CapDrop}} {{json .HostConfig.SecurityOpt}} {{.HostConfig.PidsLimit}}'
-docker exec production_db pg_isready -U app_user -d app_production
+docker exec production_db pg_isready -h 127.0.0.1 -U app_user -d app_production
 docker exec production_db psql -U app_user -d app_production -c 'SHOW config_file;'
 docker port production_db
 ```
@@ -198,5 +200,5 @@ Beklenen sonuç:
 - Container `healthy` görünmeli.
 - `docker port production_db` çıktı üretmemeli.
 - `CapDrop` içinde `ALL`, `SecurityOpt` içinde `no-new-privileges` görünmeli.
-- `pg_isready` başarılı dönmeli.
+- `pg_isready -h 127.0.0.1` TCP bağlantısı kabul edildiğini göstermeli. Gerçek API ağında mevcut kısıtlı bağlantıyla `psql -XAtc "SELECT current_user, current_database(), current_setting('is_superuser'), 1;"` çalıştırın. Uygulama rolü, hedef veritabanı, `off` ve `1` beklenir.
 - `SHOW config_file;` çıktısı bind ettiğiniz özel config dosyasını göstermeli.

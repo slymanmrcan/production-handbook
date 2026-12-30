@@ -1,7 +1,7 @@
 {
   "id": "ssh-totp",
   "title": "SSH için anahtar ve TOTP ön kontrolü",
-  "description": "Pilot yönetici ops için ikinci faktör hazırlandı. Konsolu açık tutarak zaman, dosya izni ve PAM zincirini incele. Kurtarma kodlarını ekrana yazdırma.",
+  "description": "Pilot yönetici ops için ikinci faktör hazırlandı. Konsolu açık tutarak zaman, dosya izni ve PAM zincirini incele. Kurtarma kodlarını ekrana yazdırma. Bağlantı ops kullanıcısı, bastion.internal istemcisi ve 10.0.0.2 kaynağı için Match kurallarına tabi.",
   "category": "SSH",
   "difficulty": "İleri",
   "relatedGuide": ["security/2fa", "security/ssh"],
@@ -31,12 +31,12 @@
       "verification": "PAM modülünün kontrol bayrağını okudun."
     },
     {
-      "question": "sshd -T çıktısında yalnızca authenticationmethods satırını göster.",
-      "acceptedCommands": ["sudo sshd -T | grep '^authenticationmethods '", "sudo sshd -T | grep authenticationmethods"],
-      "expectedOutput": "authenticationmethods publickey,keyboard-interactive",
-      "hint": "Yapılandırmayı büyük -T ile oku, satırı grep ile süz.",
-      "explanation": "Virgül, iki yöntemin aynı zincirde sırayla isteneceğini belirtir. İkinci yöntemi burada PAM karşılıyor.",
-      "verification": "Kimlik doğrulama yöntemlerinin sırasını çözdün."
+      "question": "Önce SSH sözdizimini sına. Pilotun kullanıcı, host ve adres bağlamında sudo sshd -T -C ile PAM, etkileşimli giriş, parola ve yöntem zincirini süz.",
+      "acceptedCommands": ["sudo sshd -t && sudo sshd -T -C user=ops,host=bastion.internal,addr=10.0.0.2 | grep -E '^(usepam|kbdinteractiveauthentication|passwordauthentication|authenticationmethods) '", "sudo sshd -t && sudo sshd -T -C user=ops,addr=10.0.0.2,host=bastion.internal | grep -E '^(usepam|kbdinteractiveauthentication|passwordauthentication|authenticationmethods) '"],
+      "expectedOutput": "usepam yes\npasswordauthentication no\nkbdinteractiveauthentication yes\nauthenticationmethods publickey,keyboard-interactive",
+      "hint": "Önce -t ile sınayıp -T ve -C ile pilot bağlamını değerlendir. grep -E içinde dört anahtarı satır başında grupla.",
+      "explanation": "Match kuralları bu bağlantıya uygulandı. Virgül zorunlu yöntem sırasını gösteriyor. PAM zincirinde parola geri dönüşü bulunmadığını da kontrol et.",
+      "verification": "Pilotun etkin SSH politikasını bağlamıyla doğruladın."
     },
     {
       "type": "answer",
@@ -46,7 +46,7 @@
       "explanation": "keyboard-interactive aşaması birden fazla soru içerebilir. Pilot kullanıcıyla tüm akışı sınamadan yaygınlaştırma."
     }
   ],
-  "verification": "sudo sshd -t ve sudo sshd -T | grep -E '^(usepam|kbdinteractiveauthentication|passwordauthentication) ' ile sırasıyla yes, yes, no hedeflerini alan adına göre karşılaştır. Konsolu koruyarak ayrı bir oturumda iki faktörü de sına.",
+  "verification": "Konsolu koru. sudo sshd -t ardından gerçek kaynak için sudo sshd -T -C user=ops,host=bastion.internal,addr=10.0.0.2 ile etkin kuralları doğrula. Pilotun ikinci oturumunda yalnız anahtar yeterli olmamalı, geçerli iki faktörle erişim sağlanmalı.",
   "quiz": {
     "question": "Pilot girişinde kod reddedilirse hangi bilgiyi paylaşmak güvenlidir?",
     "choices": ["TOTP başlangıç anahtarı", "Tek kullanımlık kurtarma kodu", "Saat eşzamanlama durumu"],

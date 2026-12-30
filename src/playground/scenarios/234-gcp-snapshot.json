@@ -44,6 +44,19 @@
       "acceptedCommands": ["dr-lab-01"],
       "hint": "users listesindeki hedefi kullan.",
       "explanation": "İzole dr-lab-01 üzerinde kopyayı incele. Kimliklerin eşleşmesi veritabanının tutarlı açıldığını kanıtlamaz."
+    },
+    {
+      "type": "decision",
+      "question": "Kurtarma diskinin kaynak zinciri doğru. Kopya ve üretim dosya sistemi aynı UUID’yi taşıyabilir. İçeriği nerede sınarsın?",
+      "choices": [
+        { "text": "dr-lab-01 üzerinde aygıt kimliğini doğrulayıp salt okunur inceleme yaparım" },
+        { "text": "Üretim VM’ine bağlayıp ilk UUID eşleşmesini otomatik açarım", "feedback": "Aynı UUID yanlış diskin seçilmesine neden olabilir." },
+        { "text": "Snapshot READY olduğundan yalnız disk adına dayanarak başarı ilan ederim", "feedback": "Hazır disk, uygulama verisinin okunabildiğini göstermez." }
+      ],
+      "correct": 0,
+      "hint": "Kopyanın bağlı olduğu makineyi ve kaynak kimliğini kullan.",
+      "explanation": "Dosya sistemine uygun yazmasız inceleme yöntemini seç. Hedef aygıt, salt okunur seçenekler ve beklenen kayıtlar birlikte doğrulanmalı.",
+      "verification": "Kurtarma kopyasını üretimden ayrı sınadın."
     }
   ],
   "verification": "dr-lab-01 üzerinde lsblk -f ve findmnt -T /srv/restore ile kurtarma diskini ve salt okunur bağlamayı doğrula. Beklenen veri örneklerini tatbikat envanteriyle karşılaştır.",
@@ -52,5 +65,6 @@
     "choices": ["Snapshot içindeki storageBytes", "Diskin bulunduğu bölge (zone) adı", "Snapshot içindeki sourceDiskId"],
     "correct": 2,
     "explanation": "Snapshot kaynak disk kimliğini saklar. İsim tekrar kullanılsa bile bu kimlikle eski ve yeni diski ayırt edebilirsin."
-  }
+  },
+  "previousStepCount": 5
 }

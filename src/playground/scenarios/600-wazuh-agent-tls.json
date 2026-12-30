@@ -1,0 +1,83 @@
+{
+  "id": "wazuh-agent-tls",
+  "title": "Wazuh 5.x ajanının yönetici bağlantısını onar",
+  "description": "Kayıtlı orders-02 ajanı geçişten sonra disconnected. Yönetici sertifikası manager.ops.internal adına ait. Kayıttaki kök CA korunuyor ve iki sistemin saati UTC. Ajanı yeniden kaydetmeden bağlantıyı onar.",
+  "category": "Güvenlik",
+  "difficulty": "Orta",
+  "host": "orders-02",
+  "directory": "/srv/review",
+  "relatedGuide": ["security/wazuh"],
+  "steps": [
+    {
+      "question": "İç DNS kaydını getent hosts ile kontrol et.",
+      "acceptedCommands": ["getent hosts manager.ops.internal"],
+      "expectedOutput": "10.40.0.12  manager.ops.internal",
+      "hint": "getent hosts ardından sertifikadaki tam adı kullan.",
+      "explanation": "Özel ağ adresi çözümlendi. DNS sonucu tek başına TLS bağlantısının kurulduğunu göstermez. Hedefi geçiş kaydıyla karşılaştır.",
+      "verification": "Yönetici adını doğruladın."
+    },
+    {
+      "question": "migration.tsv geçiş raporunda beklenen ve mevcut bağlantıyı karşılaştır.",
+      "acceptedCommands": ["cat migration.tsv"],
+      "expectedOutput": "agent=5.x target=manager-old.ops.internal:1514/wazuh-manager/\nmanager=5.x ip=10.40.0.12 endpoint=manager.ops.internal:1517/wazuh-manager/\nexpected_agent=orders-02 id=042",
+      "hint": "cat ile migration.tsv dosyasını göster.",
+      "explanation": "DNS beklenen IP ile uyuşuyor. Geçiş sırasında 5.x endpoint alanına eski ad ve port taşınmış.",
+      "verification": "Sürüm ve hedef uyuşmazlığını buldun."
+    },
+    {
+      "type": "answer",
+      "question": "Bu yönetici için HTTPS ajan portu kaç?",
+      "acceptedCommands": ["1517"],
+      "hint": "endpoint satırında adın sağındaki sayıyı al.",
+      "explanation": "Özel ağda yalnız izinli ajanların yöneticiye giden bağlantısı gerekli."
+    },
+    {
+      "type": "fix",
+      "file": "/var/ossec/etc/ossec.conf",
+      "question": "Mevcut agent bölümünde manager hedefinin adını ve portunu 5.x geçiş kaydına göre düzelt.",
+      "template": "<manager>\n  <endpoint>{{}}:{{}}/wazuh-manager/</endpoint>\n</manager>",
+      "fields": [
+        { "label": "İç DNS adı", "initial": "manager-old.ops.internal", "answers": ["manager.ops.internal"], "hint": "Sertifikadaki adı kullan." },
+        { "label": "HTTPS portu", "initial": "1514", "answers": ["1517"], "hint": "5.x uç noktasındaki port." }
+      ],
+      "hint": "Şema ve yol ekleme. URL öneki hazır.",
+      "explanation": "Hedef özel ağdaki doğru API yolunu kullanıyor.",
+      "verification": "Sürüme uygun yönetici hedefini belirledin."
+    },
+    {
+      "type": "config",
+      "file": "/var/ossec/etc/ossec.conf",
+      "question": "Aynı agent bloğunda manager ile aynı düzeye TLS ayarını ekle. Hem sertifika zinciri hem sunucu adı doğrulansın.",
+      "template": "<ssl>\n  <verification_mode>{{}}</verification_mode>\n</ssl>",
+      "fields": [
+        { "label": "Doğrulama modu", "answers": ["full"], "hint": "Tam denetim için full yaz." }
+      ],
+      "hint": "Önceden doğrulanmış etc/certs/root-ca.pem mevcut.",
+      "explanation": "full zinciri ve hedef adını kontrol eder. Sertifika hatasını doğrulamayı kapatarak geçme.",
+      "verification": "TLS kimlik kontrolünü korudun."
+    },
+    {
+      "question": "Değişikliği uygulamadan önce wazuh-agentd yapılandırmasını sına. Yalnız başarıda OK yazdır.",
+      "acceptedCommands": ["sudo /var/ossec/bin/wazuh-agentd -t && echo OK"],
+      "expectedOutput": "OK",
+      "hint": "sudo ile /var/ossec/bin altındaki araca -t ver. && echo OK ekle.",
+      "explanation": "Kontrol geçti. Ekip ajanı bakım penceresinde yeniden başlattı.",
+      "verification": "İlgili ajan bileşeninin ayarlarını sınadın."
+    },
+    {
+      "question": "Yerel durum ve son keepalive satırlarını sudo grep -E ile /var/ossec/var/run/wazuh-agentd.state içinden al. Ardından merkezden alınan agents.tsv içinde tam orders-02 adını grep -w ile ara.",
+      "acceptedCommands": ["sudo grep -E '^(status|last_keepalive)=' /var/ossec/var/run/wazuh-agentd.state && grep -w orders-02 agents.tsv"],
+      "expectedOutput": "status='connected'\nlast_keepalive='2026-09-18 11:01:04'\n042\torders-02\tactive\t2026-09-18T11:01:05Z",
+      "hint": "status ve last_keepalive için ^(status|last_keepalive)= desenini tek tırnakla kullan. && grep -w orders-02 agents.tsv ekle.",
+      "explanation": "11:01:08 UTC kontrolünde hem yerel sinyal hem merkezdeki 042 kaydı güncel. Bağlantı düzeldi. Kesinti sırasında eksik kalan uygulama olaylarını ayrıca araştır.",
+      "verification": "Aynı ajan kimliği için iki uçtaki son bağlantı zamanlarını karşılaştırdın."
+    }
+  ],
+  "verification": "sudo grep '^status=' /var/ossec/var/run/wazuh-agentd.state ve merkezde orders-02 son bağlantı zamanını karşılaştır. TLS hatasında CA ve sertifika adını doğrula.",
+  "quiz": {
+    "question": "DNS doğru ama sertifika adı eski. Nasıl ilerlersin?",
+    "choices": ["Doğrulamayı kapatırım", "Onaylı ad ve sertifikayı eşleştiririm", "Herkese açık bir port eklerim"],
+    "correct": 1,
+    "explanation": "İç ağda da sunucu kimliği doğrulanmalıdır."
+  }
+}

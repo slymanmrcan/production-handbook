@@ -6,6 +6,8 @@ AI'ı yalnızca uygulama kodu yazarken değil; sunucu konfigürasyonu hazırlark
 
 ## 1. AI'a Bilgi Verirken (Redaction & Sinyal Kuralları)
 
+Örneğin dört yerel olayda iki adet 504 yanıtı yaklaşık 30 saniyede oluştuysa bunu gözlem olarak kaydedin. Eşleşen proxy süresi bir hipotez oluşturur. Bağımlılık süreleriyle hipotezi sınayın. `jq -r '.status' events.jsonl | sort | uniq -c` ile örnek sayısını denetleyin. Ham kimlik ve müşteri alanlarını paylaşmayın.
+
 ### Asla Paylaşılmayacaklar
 - Private SSH key'ler, TLS private key'ler (`.key`, `.pem`)
 - Gerçek veritabanı şifreleri, API token'ları, `.env` değerleri

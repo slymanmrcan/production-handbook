@@ -134,6 +134,8 @@ VM tarafında `sshd` ve host firewall yine önemlidir.
 
 ## 8. Verify Matrix
 
+Bir [ağ etiketi](https://docs.cloud.google.com/vpc/docs/add-remove-network-tags) aynı anda birden çok firewall kuralını etkinleştirebilir. `gcloud compute firewall-rules list --filter='targetTags:public-edge'` ile kapsamı inceleyin. Hedef VM, proje ve zone eşleşmeli. Mevcut etiketleri koruyun. HTTPS erişimini ve istenmeyen portların kapalı kaldığını doğrulayın.
+
 | Kontrol | Komut | Beklenen Sonuç |
 | :------ | :---- | :------------- |
 | VPC listesi | `gcloud compute networks list` | Network görünmeli |

@@ -18,11 +18,7 @@
     },
     {
       "question": "TCP 5432 portunu dinleyen soketi ve sürecini ss ile listele.",
-      "acceptedCommands": [
-        "sudo ss -lntp 'sport = :5432'",
-        "sudo ss -lntp | grep 5432",
-        "sudo ss -lntp | grep :5432"
-      ],
+      "acceptedCommands": ["sudo ss -lntp 'sport = :5432'", "sudo ss -lntp | grep 5432", "sudo ss -lntp | grep :5432"],
       "expectedOutput": "State  Recv-Q Send-Q Local Address:Port Peer Address:Port Process\nLISTEN 0      4096         0.0.0.0:5432      0.0.0.0:*    users:((\"docker-proxy\",pid=2410,fd=4))",
       "outputByCommand": {
         "sudo ss -lntp | grep 5432": "LISTEN 0      4096         0.0.0.0:5432      0.0.0.0:*    users:((\"docker-proxy\",pid=2410,fd=4))",
@@ -35,12 +31,7 @@
     },
     {
       "question": "billing-db konteynerinin 5432/tcp port eşlemesini Docker ile sorgula.",
-      "acceptedCommands": [
-        "docker port billing-db 5432/tcp",
-        "docker port billing-db 5432",
-        "sudo docker port billing-db 5432/tcp",
-        "sudo docker port billing-db 5432"
-      ],
+      "acceptedCommands": ["docker port billing-db 5432/tcp", "docker port billing-db 5432", "sudo docker port billing-db 5432/tcp", "sudo docker port billing-db 5432"],
       "expectedOutput": "0.0.0.0:5432",
       "hint": "Bir konteynerin host port bağlamasını görmek için docker port komutunu kullan.",
       "explanation": "Docker veritabanı portunu tüm IPv4 arayüzlerinde yayımlıyor. Uygulama veritabanına özel ağdan erişiyorsa host üzerinde bu yayına gerek yok.",
@@ -48,10 +39,7 @@
     },
     {
       "question": "Docker’ın nat tablosundaki DOCKER zincirinde 5432 için eklenen DNAT kuralını göster.",
-      "acceptedCommands": [
-        "sudo iptables -t nat -S DOCKER | grep 5432",
-        "sudo iptables -t nat -S DOCKER | grep :5432"
-      ],
+      "acceptedCommands": ["sudo iptables -t nat -S DOCKER | grep 5432", "sudo iptables -t nat -S DOCKER | grep :5432"],
       "expectedOutput": "-A DOCKER ! -i br-4a1f8c -p tcp -m tcp --dport 5432 -j DNAT --to-destination 172.20.0.3:5432",
       "hint": "iptables ile nat tablosundaki DOCKER zincirini -S ile döküp 5432 için süz.",
       "explanation": "PREROUTING üzerinden DOCKER zincirine gelen trafik, DNAT ile konteynere yöneliyor. Bu paketler hostun INPUT zincirinden geçmiyor.",
@@ -71,17 +59,27 @@
       "hint": "Varsayılan filter tablosundaki DOCKER-USER zincirini iptables -S ile görüntüle.",
       "explanation": "RETURN işlemi denetimi çağıran zincire geri verir. Burada ek bir kısıtlama yok. Veritabanının host port yayınını kaldırıp servisi özel ağda tut.",
       "verification": "DOCKER-USER zincirinde koruyucu kural olmadığını gördün."
+    },
+    {
+      "type": "decision",
+      "question": "Uygulama DB’ye özel ağdan erişiyor. Host üzerinden 5432 gerekmiyor. Acil değişiklikte hangi kalıcı çözümü seçersin?",
+      "choices": [
+        { "text": "Sadece UFW varsayılanını tekrar deny yapıp konteyneri korumak", "feedback": "Mevcut DNAT yolu bu varsayılanı zaten aşmış." },
+        { "text": "Tüm Docker ağ kurallarını temizleyip servisleri çalışır bırakmak", "feedback": "Diğer uygulamaların yönlendirmesi ve izolasyonu zarar görebilir." },
+        { "text": "Erişimi sınırlandırıp Compose içindeki DB port yayınını kaldırmak" }
+      ],
+      "correct": 2,
+      "hint": "Açık portun hangi tanımdan üretildiğine bak.",
+      "explanation": "Önce erişim kanıtını sakla ve dış yolu sınırla. Kontrollü yeniden oluşturma sonrası dış bağlantı engellenirken özel API sorgusu geçmeli.",
+      "verification": "Kalıcı dış yayını kaldırıp DB erişimini özel ağda tuttun."
     }
   ],
   "verification": "Onaylı değişiklikle host port yayını kaldırıldıktan sonra docker port billing-db ve sudo ss -Hlntp 'sport = :5432' çıktılarının boş olduğunu doğrula. Yetkili dış kontrolde TCP 5432 bağlantısı başarısız olmalı. Uygulamanın özel ağdaki veritabanına erişimini ayrıca sına.",
   "quiz": {
     "question": "Docker’daki bir PostgreSQL konteynerinin UFW’yi atlayarak internete açılmasını nasıl önlersin?",
-    "choices": [
-      "UFW içinde 5432 portu için en üste ek bir DENY IN kuralı ekleyip etkinleştirerek",
-      "Çıplak port yayınını kaldırıp servisi dahili ağda expose ile tutarak",
-      "Konteynerin restart politikasını always yerine on-failure yaparak"
-    ],
+    "choices": ["UFW içinde 5432 portu için en üste ek bir DENY IN kuralı ekleyip etkinleştirerek", "Çıplak port yayınını kaldırıp servisi dahili ağda expose ile tutarak", "Konteynerin restart politikasını always yerine on-failure yaparak"],
     "correct": 1,
     "explanation": "UFW INPUT kuralları Docker’ın PREROUTING DNAT yönlendirmesini durdurmaz. İç servisleri hiç yayımlamamak veya 127.0.0.1’e bağlamak kalıcı çözümdür."
-  }
+  },
+  "previousStepCount": 6
 }

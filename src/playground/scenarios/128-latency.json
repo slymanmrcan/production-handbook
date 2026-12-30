@@ -1,7 +1,7 @@
 {
   "id": "network-ttfb",
   "title": "Gecikme bağlantıda mı, ilk baytta mı?",
-  "description": "Yetkili test hedefi orders.example.com üzerindeki /reports isteği iki saniyede dönüyor. Aynı HTTPS uç noktasındaki /healthz hızlı. web-01 üzerinden gecikmenin hangi aşamada oluştuğunu ölç.",
+  "description": "Yetkili test hedefi orders.example.com üzerindeki /reports isteği iki saniyede dönüyor. Aynı HTTPS uç noktasındaki /healthz hızlı. web-01 üzerinden gecikmenin hangi aşamada oluştuğunu ölç. dig ve mtr hazır. Dört zaman alanı TIMINGS değişkeninde de tanımlı.",
   "category": "Ağ ve DNS",
   "difficulty": "İleri",
   "relatedGuide": ["runbooks/network-latency", "troubleshooting/network", "reference/commands/network", "troubleshooting"],
@@ -25,9 +25,9 @@
     },
     {
       "question": "curl -sS ile https://orders.example.com/reports gövdesini /dev/null yoluna gönder. -w ile time_connect, time_appconnect, time_starttransfer ve time_total değerlerini tek boşlukla ayır.",
-      "acceptedCommands": ["curl -sS -o /dev/null -w '%{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}' https://orders.example.com/reports", "curl -sSo /dev/null -w '%{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}' https://orders.example.com/reports"],
+      "acceptedCommands": ["curl -sS -o /dev/null -w '%{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}' https://orders.example.com/reports", "curl -sSo /dev/null -w '%{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}' https://orders.example.com/reports", "curl -sS -o /dev/null -w \"$TIMINGS\" https://orders.example.com/reports"],
       "expectedOutput": "0.016000 0.040000 2.140000 2.150000",
-      "hint": "Biçimi '%{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}' olarak ver.",
+      "hint": "-o ile gövdeyi at, -w ile ölçüm biçimini seç. Hazır değer için çift tırnak içinde $TIMINGS kullan.",
       "explanation": "Değerler başlangıçtan itibaren geçen saniyeleri gösterir. TLS kurulumu 40 ms içinde bitmiş, ilk bayt 2,14 saniyede gelmiş.",
       "verification": "TCP bağlantısı, TLS kurulumu, ilk bayt ve toplam sürenin zamanlarını ölçtün."
     },
@@ -41,7 +41,7 @@
     },
     {
       "question": "Aynı dört curl ölçümünü aynı alan adındaki /healthz için tekrarla.",
-      "acceptedCommands": ["curl -sS -o /dev/null -w '%{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}' https://orders.example.com/healthz", "curl -sSo /dev/null -w '%{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}' https://orders.example.com/healthz"],
+      "acceptedCommands": ["curl -sS -o /dev/null -w '%{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}' https://orders.example.com/healthz", "curl -sSo /dev/null -w '%{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}' https://orders.example.com/healthz", "curl -sS -o /dev/null -w \"$TIMINGS\" https://orders.example.com/healthz"],
       "expectedOutput": "0.015000 0.039000 0.051000 0.052000",
       "hint": "↑ ile önceki curl komutunu çağır, yalnızca yolu /healthz olarak değiştir.",
       "explanation": "İki bağlantının kurulum süresi benzer. Fark rapor isteğinde ilk bayt beklenirken oluşuyor. Rapor yolunun proxy ve uygulama sürelerini karşılaştır.",

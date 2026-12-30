@@ -46,6 +46,19 @@
       "acceptedCommands": ["ext4", "ext4 dosya sistemi"],
       "hint": "findmnt çıktısının ikinci alanı.",
       "explanation": "Önce yedeği ve aygıt kimliğini doğrula. Ardından ext4 genişletmesini bakım sürecine al. Biçimlendirme mevcut veriyi yok eder."
+    },
+    {
+      "type": "decision",
+      "question": "Sağlayıcı ve aygıt 100 GB sınıfında. ext4 eski boyutta. Bu oturum yalnız inceleme yetkisine sahip. Ne önerirsin?",
+      "choices": [
+        { "text": "Aynı hacim için sağlayıcıda ikinci bir büyütme isteği gönderirim", "feedback": "İşletim sistemi genişleyen aygıtı zaten görüyor." },
+        { "text": "Bölüm tablosunu yeniden oluşturmak için doğrudan disk bakımı planlarım", "feedback": "Dosya sistemi doğrudan aygıtta. Yeni bölüm tablosu veriye zarar verebilir." },
+        { "text": "Aygıt eşlemesini ve yedeği doğrulatıp yalnız ext4 genişletmesi için onay isterim" }
+      ],
+      "correct": 2,
+      "hint": "Sağlayıcı hacmi, blok aygıtı ve dosya sistemi farklı katmanlardır.",
+      "explanation": "Hacim kimliği ile bağlı aygıtı eşleştir. Yetkili işlemden sonra mount kaynağı ve kapasiteyi tekrar karşılaştır.",
+      "verification": "Yalnız eksik katman için değişiklik istedin."
     }
   ],
   "verification": "Onaylı kapasite işleminden sonra findmnt -M /mnt/data ve df -hT /mnt/data ile aynı dosya sisteminin genişlediğini doğrula. Kalıcı bağlama için UUID değerini sudo blkid ile karşılaştır.",
@@ -54,5 +67,6 @@
     "choices": ["Tüm bulut diskleri otomatik genişler", "ext4 doğrudan disk üzerinde", "df yalnızca boş alanı ölçer"],
     "correct": 1,
     "explanation": "Bağlı kaynak /dev/sdb ve lsblk çıktısında alt bölüm yok. Bölümlü bir aygıt farklı işlem sırası gerektirir."
-  }
+  },
+  "previousStepCount": 5
 }

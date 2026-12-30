@@ -42,24 +42,24 @@
       ],
       "correct": 0,
       "hint": "Bozuk bir virgül veya tırnak işaretinin servis yeniden başlatılırken neye yol açacağını düşün.",
-      "explanation": "Sözdizimi hatası olan bir daemon.json dosyası Docker servisinin açılmamasına neden olur. Önceden jq ile sınamak bu kesintiyi önler.",
+      "explanation": "jq ile girişin tek bir JSON nesnesi olduğunu kontrol et. Desteklenmeyen seçenekler için dockerd --validate çalıştır. systemd başlatma bayraklarıyla çakışmaları ayrıca incele.",
       "verification": "Servis yeniden başlatması öncesi JSON doğrulama gerekçesini seçtin."
     },
     {
-      "question": "/etc/docker/daemon.json dosyasının geçerli JSON olduğunu çıktıyı bastırarak jq ile denetle. Yalnızca başarılıysa OK yazdır.",
-      "acceptedCommands": ["sudo jq . /etc/docker/daemon.json > /dev/null && echo OK", "jq . /etc/docker/daemon.json > /dev/null && echo OK"],
-      "expectedOutput": "OK",
-      "hint": "jq . ile dosyayı oku, çıktıyı /dev/null içine yönlendir ve && echo OK ekle.",
-      "explanation": "jq dosyayı ayrıştırdı. Docker’ın ayarları tanıdığını ayrıca sudo dockerd --validate --config-file=/etc/docker/daemon.json ile kontrol et. Hata alırsan servisi yeniden başlatma.",
-      "verification": "daemon.json sözdizimini yeniden başlatma öncesi doğruladın."
+      "question": "jq -se ile tek JSON nesnesi bekle ve çıktısını gizle. Ardından dockerd --validate ile dosyayı denetle. İkisi başarılıysa OK yazdır.",
+      "acceptedCommands": ["sudo jq -se 'length == 1 and (.[0] | type == \"object\")' /etc/docker/daemon.json > /dev/null && sudo dockerd --validate --config-file=/etc/docker/daemon.json && echo OK", "sudo jq -es 'length == 1 and (.[0] | type == \"object\")' /etc/docker/daemon.json > /dev/null && sudo dockerd --validate --config-file=/etc/docker/daemon.json && echo OK"],
+      "expectedOutput": "configuration OK\nOK",
+      "hint": "jq içinde length == 1 ve ilk öğenin türünü birlikte sına. Çıktıyı /dev/null yoluna yönlendir. Docker için --validate ve --config-file seçeneklerini kullan.",
+      "explanation": "Boş dosya ve arka arkaya iki nesne de reddedilir. Docker doğrulama hatası verirse yeniden başlatma. Son geçerli dosyayı geri yükleyip tekrar sına.",
+      "verification": "Tek nesne koşulunu ve Docker yapılandırmasını bakım öncesinde sınadın."
     },
     {
-      "question": "Ekip dockerd --validate ile yapılandırmayı doğrulayıp bakım penceresinde Docker servisini yeniden başlattı. docker info çıktısından yalnızca Logging Driver ve Live Restore Enabled satırlarını süz.",
-      "acceptedCommands": ["docker info | grep -E 'Logging Driver|Live Restore Enabled'", "sudo docker info | grep -E 'Logging Driver|Live Restore Enabled'"],
-      "expectedOutput": " Logging Driver: json-file\n Live Restore Enabled: true",
-      "hint": "docker info çıktısını boru ile grep -E 'Logging Driver|Live Restore Enabled' komutuna aktar.",
+      "question": "Bakım tamamlandı. docker info ile günlük sürücüsünü ve live-restore durumunu süz. Yeni oluşturulan orders-api-1 konteynerinin LogConfig değerlerini göster.",
+      "acceptedCommands": ["docker info | grep -E 'Logging Driver|Live Restore Enabled' && docker inspect -f '{{json .HostConfig.LogConfig}}' orders-api-1", "sudo docker info | grep -E 'Logging Driver|Live Restore Enabled' && sudo docker inspect -f '{{json .HostConfig.LogConfig}}' orders-api-1"],
+      "expectedOutput": " Logging Driver: json-file\n Live Restore Enabled: true\n{\"Type\":\"json-file\",\"Config\":{\"max-file\":\"3\",\"max-size\":\"10m\"}}",
+      "hint": "info sonucunda iki satırı grep -E ile birleştir. Ardından inspect şablonunda .HostConfig.LogConfig alanını JSON biçimle.",
       "explanation": "Docker daemon yeni günlük sürücüsünü ve live-restore ayarını etkinleştirmiş. Eski konteynerler yeniden oluşturulana kadar eski log sürücüsünü korur.",
-      "verification": "Etkin Docker daemon ayarlarını doğruladın."
+      "verification": "Daemon varsayılanını ve yeni konteynerde iki rotasyon sınırını doğruladın."
     },
     {
       "type": "answer",

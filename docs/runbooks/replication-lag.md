@@ -100,6 +100,16 @@ Lag saatler seviyesindeyse veya replication bozulmuşsa replica'yı yeniden seed
 
 ## 6. Dogrulama
 
+MySQL 8.4 tek kanallı kurulumunda aşağıdaki sorguyu `worker-errors.sql` olarak inceleyip `mysql -NB < worker-errors.sql` ile çalıştırın. Birden fazla kanalda `CHANNEL_NAME` alanını da seçin.
+
+```sql
+SELECT WORKER_ID, LAST_ERROR_NUMBER
+FROM performance_schema.replication_applier_status_by_worker
+WHERE LAST_ERROR_NUMBER <> 0;
+```
+
+PostgreSQL için `SELECT pg_get_wal_replay_pause_state();` sonucu `paused` ise [duraklatma nedenini](https://www.postgresql.org/docs/16/functions-admin.html) ve kurtarma planını doğrulayın. Onay öncesinde uygulamayı sürdürmeyin. MySQL tarafında `SHOW REPLICA STATUS\G` çıktısında alıcı çalışırken SQL işçisi 1062 ile durmuşsa çakışan satırı kaynakla karşılaştırın. İşlemi atlamayın. Her iki durumda da okuma trafiğini ancak örnek iş verisi güncel olduğunda açın.
+
 | Kontrol | Komut | Beklenen Sonuç |
 | :------ | :---- | :------------- |
 | Replica recovery | `psql -c "select pg_is_in_recovery();"` | `t` dönmeli |

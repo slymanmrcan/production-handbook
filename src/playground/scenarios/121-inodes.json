@@ -46,6 +46,19 @@
       "hint": "find için -xdev -type f -mmin -60 kullan. Sonuna -printf . | wc -c ekle.",
       "explanation": "986.140 dosya yakın zamanda değişmiş. Her dosya için tek bayt saymak, adında satır sonu bulunan dosyaları da doğru sayar. Değişim zamanı oluşturulma zamanını kanıtlamaz.",
       "verification": "Dosya adlarını listelemeden son saatteki hareketi ölçtün."
+    },
+    {
+      "type": "decision",
+      "question": "pending altındaki dosyaların çoğu son saatte değişmiş. Kuyrukta teslim onayı bekleyen işler var. İlk müdahalen ne olur?",
+      "choices": [
+        { "text": "Son bir saatte değişmeyen bütün dosyaları doğrudan temizlemek", "feedback": "Değişim zamanı işin işlendiğini göstermez." },
+        { "text": "Üretimi kısıp teslim kaydı olan işleri ayırmak" },
+        { "text": "Boş bloklara güvenip üreticiyi daha fazla işçiyle başlatmak", "feedback": "Her yeni dosya inode gerektirir. IFree sıfır." }
+      ],
+      "correct": 1,
+      "hint": "Kaydı silme yetkisini hangi bilgi verir?",
+      "explanation": "Yalnız tamamlanmış ve saklama süresi dolmuş dosyaları onayla temizle. IFree artışını ve tek deneme işinin teslimini gördükten sonra üretimi kademeli aç.",
+      "verification": "Bekleyen işleri koruyan bir kurtarma sırası seçtin."
     }
   ],
   "verification": "İş sahibiyle birikimi giderdikten sonra df -i /srv/previews ile IFree değerinin arttığını, journalctl -u preview-worker -n 20 ile yeni yazma hatası olmadığını ve kuyruğun azaldığını doğrula.",
@@ -54,5 +67,6 @@
     "choices": ["Kısaltma dosya sahibinin kotasını hemen yenilemez", "Sıfır baytlık dosyalar önbellekte blok tutar", "Dosya varlığını sürdürür ve inode kullanır"],
     "correct": 2,
     "explanation": "İçeriği küçültmek veri bloklarını serbest bırakabilir. Dosya kaydı kaldığı sürece inode kullanımda kalır."
-  }
+  },
+  "previousStepCount": 5
 }

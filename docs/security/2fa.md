@@ -71,7 +71,7 @@ PubkeyAuthentication yes
 AuthenticationMethods publickey,keyboard-interactive
 ```
 
-PAM tarafinda ilgili satiri aktif et:
+Önce PAM dosyasını yedekleyin. Bu örnek yalnız insan yöneticiler için anahtar ve TOTP ister. Ubuntu/Debian üzerinde `@include common-auth` parola istemi ekleyebilir. Bu iki faktörlü akışta SSH’a özgü `auth` zincirini kontrol edin. Mevcut hesap ve oturum kontrollerini koruyun. CI için etkileşimsiz hesabı ayrıca değerlendirin.
 
 ```pam
 # /etc/pam.d/sshd
@@ -96,11 +96,11 @@ PasswordAuthentication no
 PubkeyAuthentication yes
 AuthenticationMethods publickey,keyboard-interactive
 EOF
-sudo sshd -t
-sudo systemctl reload ssh
+sudo sshd -t && sudo sshd -T -C user=ops,host=bastion.internal,addr=10.0.0.2 |
+  grep -E '^(usepam|kbdinteractiveauthentication|passwordauthentication|authenticationmethods) '
 ```
 
-`reload` tercih edilir; gereksiz restart, aktif oturumu kesmez.
+[Bağlantı bağlamını](https://man.openbsd.org/sshd.8) gerçek istemciye göre değiştirin. `usepam yes`, `kbdinteractiveauthentication yes`, `passwordauthentication no` ve `authenticationmethods publickey,keyboard-interactive` beklenir. Değerler farklıysa önce include sırasını ve Match bloklarını inceleyin. Konsolu açık tutun. Yalnız doğru ayarlarla `sudo sshd -t && sudo systemctl reload ssh` çalıştırın. İkinci oturumda anahtar ve TOTP ile girişin başarılı, tek başına anahtarın yetersiz olduğunu doğrulayın.
 
 ## Riskler ve Tuzaklar
 
@@ -123,8 +123,7 @@ Geri alma:
 ```bash
 sudo rm -f /etc/ssh/sshd_config.d/50-2fa.conf
 sudo mv /etc/pam.d/sshd.bak /etc/pam.d/sshd
-sudo sshd -t
-sudo systemctl reload ssh
+sudo sshd -t && sudo systemctl reload ssh
 ```
 
 Eger kendi oturumunu kilitlediysen, console uzerinden yukaridaki rollback'i uygula. `restart` yerine once `sshd -t`, sonra `reload`.

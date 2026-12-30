@@ -2,17 +2,14 @@
   "id": "ssh-key-forced-command",
   "host": "prod-01",
   "title": "SSH anahtar parmak izi ve forced command kısıtı doğrulaması",
-  "description": "prod-01 üzerinde CI/CD anahtarını kullanmadan önce sunucu kimliğini, dosya izinlerini ve anahtar kısıtlarını denetle. Bu örnekte authorized_keys tek satırdan oluşuyor ve command= değerinde boşluk yok.",
+  "description": "prod-01 üzerindeki tek satırlı CI anahtarının zorunlu komutunu denetle. Anahtarın sonunda github-actions-deploy etiketi var. Betiğin sahibi root:root, modu 750. Dağıtımı tetikleme.",
   "category": "SSH",
   "difficulty": "İleri",
   "relatedGuide": ["how-to/cicd-deploy", "security/ssh"],
   "steps": [
     {
       "question": "Sunucunun ED25519 host açık anahtarının SHA256 parmak izini hesapla.",
-      "acceptedCommands": [
-        "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub",
-        "sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"
-      ],
+      "acceptedCommands": ["ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub", "sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"],
       "expectedOutput": "256 SHA256:9kLmP4xR2tV8wQ1yZ7nB5cD3fG6hJ0aE4sU8vW2xK1M root@prod-01 (ED25519)",
       "hint": "Açık anahtar dosyasının parmak izini görmek için ssh-keygen -lf kullan.",
       "explanation": "Parmak izini güvenilir bir yönetim kanalından alınan kayıtla karşılaştır. CI/CD istemcisinin known_hosts dosyasına yalnızca kimliği doğrulanmış sunucu anahtarını ekle.",
@@ -28,11 +25,7 @@
     },
     {
       "question": "/home/deployer/.ssh/authorized_keys dosyasının sahibini, grubunu ve sekizli iznini stat ile doğrula.",
-      "acceptedCommands": [
-        "sudo stat -c '%U:%G %a' /home/deployer/.ssh/authorized_keys",
-        "sudo stat -c '%U %G %a' /home/deployer/.ssh/authorized_keys",
-        "sudo stat -c '%a %U:%G' /home/deployer/.ssh/authorized_keys"
-      ],
+      "acceptedCommands": ["sudo stat -c '%U:%G %a' /home/deployer/.ssh/authorized_keys", "sudo stat -c '%U %G %a' /home/deployer/.ssh/authorized_keys", "sudo stat -c '%a %U:%G' /home/deployer/.ssh/authorized_keys"],
       "expectedOutput": "deployer:deployer 600",
       "outputByCommand": {
         "sudo stat -c '%U %G %a' /home/deployer/.ssh/authorized_keys": "deployer deployer 600",
@@ -43,46 +36,33 @@
       "verification": "authorized_keys dosyasının sahiplik ve 600 iznini doğruladın."
     },
     {
-      "question": "Anahtar gövdesini ekrana basmadan authorized_keys satırının başındaki kısıtlama seçeneklerini (ilk alanı) oku.",
-      "acceptedCommands": [
-        "sudo cut -d' ' -f1 /home/deployer/.ssh/authorized_keys",
-        "sudo awk '{print $1}' /home/deployer/.ssh/authorized_keys"
-      ],
-      "expectedOutput": "command=\"/usr/local/sbin/deploy-app.sh\",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty",
-      "hint": "Bu satırda seçenekler ilk boşluğa kadar sürüyor. sudo ile cut veya awk kullanarak ilk alanı seç.",
-      "explanation": "command= çalıştırılacak betiği belirler. no-pty sanal terminal tahsisini engeller. Diğer seçenekler port, ajan ve X11 yönlendirmelerini kapatır.",
-      "verification": "Deploy anahtarındaki forced command ve forwarding kısıtlarını denetledin."
+      "question": "Anahtar gövdesini yazdırmadan seçenekleri al. sudo sed -n ile satırdaki ssh-ed25519 türünden itibaren kalan kısmı sil. Tırnak içindeki boşluğu koru.",
+      "acceptedCommands": ["sudo sed -n 's/ ssh-ed25519 .*//p' /home/deployer/.ssh/authorized_keys", "sudo sed -n \"s/ ssh-ed25519 .*//p\" /home/deployer/.ssh/authorized_keys"],
+      "expectedOutput": "command=\"sudo /usr/local/sbin/deploy-app.sh\",restrict",
+      "hint": "sudo sed -n 's/ ssh-ed25519 .*//p' ardından /home/deployer/.ssh/authorized_keys yolunu yaz.",
+      "explanation": "Bu tek anahtar için ayraç, anahtar türüdür. İlk boşlukta kesmek sudo sonrasını kaybettirir. restrict, kullanıcı rc dosyasını, PTY ve yönlendirmeleri kapatır.",
+      "verification": "Boşluk içeren zorunlu komutu kısıtlarıyla birlikte okudun."
     },
     {
       "type": "answer",
-      "question": "Bu deploy anahtarıyla bağlanan istemcinin çalıştırmasına izin verilen tek betik yolu hangisi?",
-      "acceptedCommands": [
-        "/usr/local/sbin/deploy-app.sh",
-        "\"/usr/local/sbin/deploy-app.sh\""
-      ],
+      "question": "Sabit sudo çağrısında çalıştırılacak root betiğinin tam yolu nedir?",
+      "acceptedCommands": ["/usr/local/sbin/deploy-app.sh", "\"/usr/local/sbin/deploy-app.sh\""],
       "hint": "command= seçeneğinin içindeki tam dosya yolunu yaz.",
-      "explanation": "İstemci başka bir komut istese de sshd tanımlı betiği başlatır. Betik SSH_ORIGINAL_COMMAND içeriğini doğrudan çalıştırmamalıdır."
+      "explanation": "Zorunlu komut sudo ile yalnızca bu yolu çağırır. Betik SSH_ORIGINAL_COMMAND değerini çalıştırmadan önce izinli etiket biçimini denetler. İstemci metnini kabuk komutu olarak yorumlamaz."
     },
     {
-      "question": "sshd’nin deployer kullanıcısı için etkin allowtcpforwarding ve permitrootlogin değerlerini değerlendir.",
-      "acceptedCommands": [
-        "sudo sshd -T -C user=deployer | grep -E '^(allowtcpforwarding|permitrootlogin) '",
-        "sudo sshd -T -C user=deployer | grep -E 'allowtcpforwarding|permitrootlogin'"
-      ],
-      "expectedOutput": "permitrootlogin no\nallowtcpforwarding no",
-      "hint": "Etkin sunucu ayarlarını kullanıcı bağlamında görmek için sudo sshd -T -C user=deployer çıktısını grep -E ile süz.",
-      "explanation": "Bu bağlantı bağlamında TCP yönlendirme kapalı. Root hesabına özel Match kuralları olabileceği için root giriş politikasını kendi bağlantı bağlamında ayrıca denetle.",
-      "verification": "deployer için geçerli yönlendirme ayarını ve bu bağlamdaki permitrootlogin değerini okudun."
+      "question": "sudo sshd -t ardından sudo -l -U deployer ile etkin sudo yetkisini oku. İzole testin forced.tsv kaydını göster.",
+      "acceptedCommands": ["sudo sshd -t && sudo -l -U deployer && cat forced.tsv", "sudo /usr/sbin/sshd -t && sudo -l -U deployer && cat forced.tsv"],
+      "expectedOutput": "Matching Defaults entries for deployer on prod-01:\n    env_keep+=SSH_ORIGINAL_COMMAND\nUser deployer may run the following commands on prod-01:\n    (root) NOPASSWD: /usr/local/sbin/deploy-app.sh \"\"\nlab  v2.4.1  accepted\nlab  invalid  rejected",
+      "hint": "Üç işlemi && ile bağla. Sonuncusu cat forced.tsv.",
+      "explanation": "SSH_ORIGINAL_COMMAND korunuyor. \"\" yalnız argümansız sudo çağrısına izin veriyor. İzole kopya geçerli etiketi kabul edip tanımsız girdiyi reddetmiş.",
+      "verification": "SSH ve sudo yetkilendirmesinin aynı çağrıya izin verdiğini sınadın."
     }
   ],
-  "verification": "sudo sshd -t && sudo sshd -T -C user=deployer | grep '^allowtcpforwarding ' ile no değerini kontrol et. sudo ssh-keygen -lf /home/deployer/.ssh/authorized_keys çıktısını onaylı parmak iziyle karşılaştır. Bağlantı testi dağıtımı tetikleyebilir. Davranışı yalnızca izole test ortamında zararsız bir deneme betiğiyle sına.",
+  "verification": "sudo sshd -T -C user=deployer,host=ci.internal,addr=10.0.0.8 ile gerçek runner bağlamını denetle. İzinli hesaplar arasında deployer bulunmalı. TCP ve ajan yönlendirmesi kapalı olmalı. sudo -l -U deployer yalnız yetkili betiği göstermeli. Gerçek deploy anahtarıyla deneme yapma.",
   "quiz": {
     "question": "authorized_keys satırında command=\"/usr/local/sbin/deploy-app.sh\" tanımlıysa istemci id komutunu istediğinde sshd ne yapar?",
-    "choices": [
-      "sshd önce gönderilen komutu ayrı bir kabukta çalıştırıp ardından deploy betiğini başlatır",
-      "sshd istemcinin komutunu yok sayar ve yalnızca tanımlı deploy betiğini çalıştırır",
-      "sshd yalnızca etkileşimli bir bash kabuğu açıp kullanıcıdan parola ister"
-    ],
+    "choices": ["sshd önce gönderilen komutu ayrı bir kabukta çalıştırıp ardından deploy betiğini başlatır", "sshd istemcinin komutunu yok sayar ve yalnızca tanımlı deploy betiğini çalıştırır", "sshd yalnızca etkileşimli bir bash kabuğu açıp kullanıcıdan parola ister"],
     "correct": 1,
     "explanation": "sshd anahtara tanımlı komutu çalıştırır. İstemcinin talebi SSH_ORIGINAL_COMMAND değişkeninde bulunur. Betik bu girdiye güvenmemelidir."
   }

@@ -1,7 +1,7 @@
 {
   "id": "restic-offsite",
   "title": "Restic ile uzak kopyanın kapsamını sınama",
-  "description": "Yedek sunucusu yalnız eklemeye izin veriyor. Web sunucusunda restic hedefi ve parola dosyasının yolu korumalı oturuma yüklendi. 12 Mayıs tarihli prod-daily kopyasında hem /etc hem de /var/backups/db bekleniyor. Silme veya temizlik yapma.",
+  "description": "Yedek sunucusu yalnız eklemeye izin veriyor. Web sunucusunda restic hedefi ve parola dosyasının yolu korumalı oturuma yüklendi. 12 Mayıs tarihli prod-daily kopyasında hem /etc hem de /var/backups/db bekleniyor. Silme veya temizlik yapma. Özel deneme dizininde umask 077 etkin.",
   "category": "Yedekleme ve kurtarma",
   "difficulty": "Orta",
   "relatedGuide": ["how-to/backups", "security/secrets", "how-to/disaster-recovery-drill"],
@@ -40,12 +40,25 @@
       "explanation": "İki iş 15 dakika arayla başlamış. Dump büyürse bu aralık yetmeyebilir. Uzak kopyayı başarılı dump sonrasında tetikle."
     },
     {
-      "question": "Restic depo kontrolüne veri paketlerinin %5'ini okuma testini ekle. Son satırı tail ile al.",
-      "acceptedCommands": ["restic check --read-data-subset=5% | tail -n 1", "restic check --read-data-subset 5% | tail -1", "restic check --read-data-subset=5% | tail -1", "restic check --read-data-subset 5% | tail -n 1"],
-      "expectedOutput": "no errors were found",
-      "hint": "restic check --read-data-subset=5% çıktısını tail -n 1 ile süz.",
-      "explanation": "Örneklenen paketler testi geçti. Otomasyonda tüm çıktı ve çıkış kodunu koru. Örneklem kalan verinin okunabilirliğini kanıtlamaz.",
-      "verification": "Depo kontrolü ile tam geri yükleme testinin farkını öğrendin."
+      "question": "Korumalı boş deneme dizininde alt kabukta pipefail aç. Restic paketlerinin %5’ini denetle. Her iki akışı tee ile check.log içine yaz. Başarıda OK göster.",
+      "acceptedCommands": ["(set -o pipefail && restic check --read-data-subset=5% 2>&1 | tee check.log) && echo OK", "(set -o pipefail && restic check --read-data-subset 5% 2>&1 | tee check.log) && echo OK", "(set -o pipefail && restic check --read-data-subset=5% |& tee check.log) && echo OK", "(set -o pipefail && restic check --read-data-subset 5% |& tee check.log) && echo OK"],
+      "expectedOutput": "using temporary cache\nload indexes\ncheck all packs\ncheck snapshots, trees and blobs\nread 5% of data packs\nno errors were found\nOK",
+      "hint": "Alt kabukta pipefail aç. Standart hatayı 2>&1 ile birleştir ve tee ile check.log dosyasına yaz. OK yalnız başarılı alt kabuktan sonra gelmeli.",
+      "explanation": "pipefail sayesinde restic hata verirse tee başarılı olsa bile OK basılmaz. Kısaltılmış çıktıda örneklem geçti. Günlüğü koru. Kalan paketleri ve uygulama verisini ayrıca doğrula.",
+      "verification": "Boru hattının hata kodunu ve denetim kaydını korudun."
+    },
+    {
+      "type": "decision",
+      "question": "%5 örnekleme geçti. Kurtarma tatbikatında istenen dump için bir veri parçası okunamadı. Nasıl devam edersin?",
+      "choices": [
+        { "text": "Yalnız aynı örneklemeyi tekrarlayıp geçerse snapshot’ı onaylarım", "feedback": "Sonraki örnekleme de bozuk parçayı kapsam dışında bırakabilir." },
+        { "text": "Hatalı snapshot kaydını koruyup bağımsız sağlam kopyayı izole hedefte denerim" },
+        { "text": "Kaynak sunucudan depoyu budayıp en yeni kaydı tekrar yüklerim", "feedback": "Kaynak yalnız ekleme yetkisine sahip. Budama sağlam kopyaları da etkileyebilir." }
+      ],
+      "correct": 1,
+      "hint": "Örnekleme sonucundan daha doğrudan olan geri okuma kanıtını kullan.",
+      "explanation": "Depo yöneticisi bütünlüğü incelemeli. İzole yükleme ve uygulama kontrolü geçene kadar kurtarma başarısı ilan etme.",
+      "verification": "Örneklemeyi gerçek geri okuma hatasından ayırdın."
     }
   ],
   "verification": "Ayrı kurtarma ortamında restic restore 57d8c2ab --target /srv/dr/empty komutunu yalnız boş ve korumalı hedefle kullan. Ardından gzip -t /srv/dr/empty/var/backups/db/db-2026-05-12_030000.sql.gz ve izole SQL yükleme testini tamamla.",
@@ -54,5 +67,6 @@
     "choices": ["Web uygulamasının hesabından", "Her gece web sunucusundaki backup işinden", "Ayrı yetkilendirilmiş yönetim ortamından"],
     "correct": 2,
     "explanation": "Sunucunun ele geçirilmesi halinde geçmiş kopyaları korumak için silme yetkisini ayrı tut."
-  }
+  },
+  "previousStepCount": 5
 }

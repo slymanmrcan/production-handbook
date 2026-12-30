@@ -1,7 +1,7 @@
 {
   "id": "mariadb-settings",
   "title": "MariaDB kurulumunda karakter kümesini doğrulama",
-  "description": "Yeni mağaza ürün adlarında emoji kullanacak. MariaDB 11.4 konteyneri için host üzerindeki bağlantıyı, sunucuyu ve mevcut products tablosunu karşılaştır. İstemci profili hazır.",
+  "description": "Yeni mağaza ürün adlarında emoji kullanacak. MariaDB 11.4 konteyneri için host üzerindeki bağlantıyı, sunucuyu ve mevcut products tablosunu karşılaştır. İstemci profili hazır. Hostta mariadb-client kurulu.",
   "category": "Veritabanı",
   "difficulty": "Orta",
   "directory": "/opt/mariadb",

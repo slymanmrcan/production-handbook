@@ -44,6 +44,8 @@ ssh-keygen -t ed25519 -a 64 -N "" -C "gha-deploy-myapp" -f ~/.ssh/id_ed25519_gha
 
 ### 1.2. `deployer` Kullanıcısını Oluşturma (VPS)
 
+İnsan yönetici hesabını (örneğin `ops`) koruyun. Daha önce `deployer` adıyla bir yönetici oluşturulduysa o hesaba CI anahtarı eklemeyin. Ayrı bir servis hesabı seçip aşağıdaki tüm örneklerde aynı adı kullanın. `AllowUsers` tanımlıysa mevcut yönetici erişimini koruyarak yalnız onaylı servis hesabını ekleyin.
+
 ```bash
 sudo useradd --system --create-home --home-dir /home/deployer --shell /bin/bash deployer
 sudo install -d -m 700 -o deployer -g deployer /home/deployer/.ssh
@@ -55,7 +57,7 @@ sudo install -d -m 700 -o deployer -g deployer /home/deployer/.ssh
 
 ```bash
 cat <<'EOF' | sudo tee /home/deployer/.ssh/authorized_keys > /dev/null
-command="sudo /usr/local/sbin/deploy-app.sh",restrict,no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... gha-deploy-myapp
+command="sudo /usr/local/sbin/deploy-app.sh",restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... gha-deploy-myapp
 EOF
 
 sudo chown deployer:deployer /home/deployer/.ssh/authorized_keys
@@ -91,12 +93,20 @@ sudo sshd -t && sudo systemctl reload ssh
 ```bash
 cat <<'EOF' | sudo tee /etc/sudoers.d/deployer > /dev/null
 Defaults:deployer env_keep += "SSH_ORIGINAL_COMMAND"
-deployer ALL=(root) NOPASSWD: /usr/local/sbin/deploy-app.sh
+deployer ALL=(root) NOPASSWD: /usr/local/sbin/deploy-app.sh ""
 EOF
 
 sudo chmod 440 /etc/sudoers.d/deployer
 sudo visudo -cf /etc/sudoers.d/deployer
+sudo visudo -c
+id -nG deployer
+sudo -l -U deployer
+sudo sed -n 's/ ssh-ed25519 .*//p' /home/deployer/.ssh/authorized_keys
 ```
+
+[Sudoers kuralının](https://man7.org/linux/man-pages/man5/sudoers.5.html) sonundaki `""` betiğe ek argüman verilmesini engeller. Yalnız bu yetki görünmeli. `sudo` veya `docker` üyeliği varsa yayını durdurun. Onaylı düzeltme sonrasında eski oturumları sonlandırıp yeni oturumun gruplarını doğrulayın. Betiği, üst dizinlerini, Compose tanımını ve sürüm kaydını deployer yazamamalı.
+
+Yukarıdaki filtre bu tek ED25519 satırında boşluk içeren komutu korur. [`restrict`](https://man.openbsd.org/sshd.8) kullanıcı rc dosyasını, PTY ve yönlendirmeleri kapatır. Gerçek runner değerleriyle `sudo sshd -T -C user=deployer,host=ci.internal,addr=10.0.0.8` çıktısını kontrol edin. Kendi test anahtarı ve zararsız betik kopyasıyla geçerli etiket, geçersiz etiket ve ilave argüman durumlarını ayrı sınayın.
 
 :::tip[Ağ Kısıtlaması (Opsiyonel Ek Katman)]
 Sunucunuzda [WireGuard VPN](../security/wireguard.md) veya sabit IP'li self-hosted runner kullanıyorsanız, `authorized_keys` başına `from="<runner_ip_or_cidr>"` ekleyerek bu anahtarın yalnızca izinli kaynaktan kullanılmasını zorunlu kılabilirsiniz.
@@ -143,6 +153,8 @@ services:
 
 Şimdi `root:root` sahipliğinde, `0750` izinli, idempotent ve otomatik rollback destekli deploy script'ini oluşturun:
 
+> **Güncelleme** — Geçersiz istemci girdisi günlüğe yazılmaz. Betik yalnız argümansız çağrıyı kabul eder.
+
 ```bash
 cat <<'EOF' | sudo tee /usr/local/sbin/deploy-app.sh > /dev/null
 #!/usr/bin/env bash
@@ -158,8 +170,8 @@ RETRY_INTERVAL=5
 RAW_TAG="${SSH_ORIGINAL_COMMAND:-}"
 
 # 1. Immutable tag doğrulama (yalnızca sha-<7..40 hex> veya vX.Y.Z kabul et, latest yasak)
-if [[ ! "$RAW_TAG" =~ ^(sha-[0-9a-f]{7,40}|v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
-  echo "HATA: Geçersiz veya yasaklı imaj etiketi: '${RAW_TAG}'" >&2
+if (( $# != 0 )) || [[ ! "$RAW_TAG" =~ ^(sha-[0-9a-f]{7,40}|v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+  echo "HATA: Geçersiz veya yasaklı imaj etiketi" >&2
   exit 1
 fi
 
@@ -242,6 +254,8 @@ Resmi bir Action etiketinin tam commit SHA değerini şu komutla doğrulayabilir
 git ls-remote --tags https://github.com/actions/checkout.git v4.2.2
 ```
 
+GitHub Actions değişkeni `GITLEAKS_LINUX_X64_SHA256` için [onaylı Gitleaks sürümünün](../security/secrets.md#gitleaks) Linux x64 arşiv özetini bağımsız doğrulayıp kaydedin. Sürüm ve özeti birlikte güncelleyin. [Checkout](https://github.com/actions/checkout) varsayılan olarak tek commit getirir. Tüm erişilebilir geçmiş için `fetch-depth: 0` kullanın. `git rev-parse --is-shallow-repository` çıktısı `false` olmalı. Sığ kopya, eksik araç veya tarama hatasında iş durmalı. Test PR’ında dağıtımın atlandığını doğrulayın.
+
 ### 3.1. Gerekli GitHub Secrets
 
 Repository (veya `production` Environment) altında yalnızca şu secret'ları tanımlayın:
@@ -267,7 +281,7 @@ permissions:
   packages: write
 
 concurrency:
-  group: prod-deploy-${{ github.ref }}
+  group: prod-deploy
   cancel-in-progress: false
 
 jobs:
@@ -280,6 +294,21 @@ jobs:
         uses: actions/checkout@<TAM_COMMIT_SHA> # v4.x
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Scan repository history
+        shell: bash
+        env:
+          GITLEAKS_SHA256: ${{ vars.GITLEAKS_LINUX_X64_SHA256 }}
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse --is-shallow-repository)" = false
+          [[ "$GITLEAKS_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          tools=$(mktemp -d "$RUNNER_TEMP/gitleaks.XXXXXXXX")
+          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.24.2/gitleaks_8.24.2_linux_x64.tar.gz -o "$tools/cli.tar.gz"
+          printf '%s  %s\n' "$GITLEAKS_SHA256" "$tools/cli.tar.gz" | sha256sum -c -
+          tar -xzf "$tools/cli.tar.gz" -C "$tools" gitleaks
+          "$tools/gitleaks" git --redact --log-opts="--all"
 
       - name: Set immutable image tag
         id: vars
@@ -349,6 +378,8 @@ Deploy aşamasında yarıda kesilen bir `docker compose up` veya rollback akış
 ---
 
 ## Verification
+
+[GitHub Actions eşzamanlılık grubu](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency) aynı production hedefini kullanan bütün ref’ler için ortak olmalı. `cancel-in-progress: false` ile çalışan yayını koruyun. Varsayılan kuyrukta yeni bir iş önceki bekleyen işi değiştirebilir. Her sürümün çalıştığını varsaymayın. İki pilot yayınla sıra ve sağlık kontrolünü doğrulayın.
 
 Kurulumu canlıya almadan önce her güvenlik ve kurtarma sınırını tek tek doğrulayın:
 

@@ -45,6 +45,19 @@
       "hint": "tail -n 1 ile dosyanın son satırını oku.",
       "explanation": "Uygulamanın doğrulama hatası farkı doğruluyor. Parolayı dosyaya kopyalamadan sürümün beklediği yol değişkenini düzelt.",
       "verification": "Yapılandırma farkını uygulama hatasıyla ilişkilendirdin."
+    },
+    {
+      "type": "decision",
+      "question": "Eksik anahtar doğrulandı. Servis başlatılamıyor. Düzeltmeyi nasıl hazırlarsın?",
+      "choices": [
+        { "text": "Yeni anahtara düz metin parolayı yazıp uygulamayı tekrar başlatırım", "feedback": "Uygulama dosya yolu bekliyor. Parola ortamda açığa çıkabilir." },
+        { "text": "Yayının aciliyeti nedeniyle yapılandırma doğrulamasını devre dışı bırakırım", "feedback": "Doğrulama atlanırsa uygulama eksik ayarla hizmet vermeye çalışır." },
+        { "text": "Korumalı dosyada anahtar adını düzeltip yalnız dosya yolunu korurum" }
+      ],
+      "correct": 2,
+      "hint": "FILE son eki beklenen değerin türünü gösterir.",
+      "explanation": "Aday modeli sessizce denetle. Servisin dosyayı okuyabildiğini ve sağlık yanıtını doğrula. Hata sürerse uyumlu sürüm ve ayar çiftine dön.",
+      "verification": "Sırrı açmadan hatalı anahtarı düzeltme yolunu seçtin."
     }
   ],
   "verification": "Onaylı düzeltmeden sonra docker compose --env-file .env.staging config --quiet ile modeli doğrula. Yeni dağıtımda curl -fsS http://127.0.0.1:4400/readyz ile veritabanı erişimini sınayan hazırlık kontrolünü çalıştır.",
@@ -53,5 +66,6 @@
     "choices": ["Gizli dosyanın bağlandığı yolu ve uygulama kullanıcısının okuma iznini", "Konteyner imajının oluşturulma tarihini ve işletim sistemi sürümünü", "Compose dosyasındaki servis adının büyük/küçük harf sırasını ve portunu"],
     "correct": 0,
     "explanation": "Dosya yolunun tanımlı olması, dosyanın doğru yerde ve erişilebilir olduğunu garanti etmez."
-  }
+  },
+  "previousStepCount": 5
 }

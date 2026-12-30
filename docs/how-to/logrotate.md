@@ -120,6 +120,16 @@ sudo logrotate -d /etc/logrotate.d/app
 
 Ubuntu/Debian uzerinde logrotate genelde cron.daily ile tetiklenir. El ile degisiklikten sonra mutlaka bir kez debug ve bir kez force cycle yap.
 
+## Uygulama hangi dosyaya yazıyor?
+
+```bash
+systemctl show app.service -p CanReload --value
+pid=$(systemctl show app.service -p MainPID --value) && test "$pid" -gt 0 &&
+  sudo ls -l "/proc/$pid/fd/" | grep 'app.log'
+```
+
+`CanReload=yes` yalnız bir reload işleminin tanımlı olduğunu gösterir. Uygulamanın desteklediği yeniden açma yöntemini doğrulayın. Rotasyondan önce ve sonra PID ile dosya tanıtıcısını yeniden bulun. Eski numarayı kullanmayın. Kontrollü bir istekten sonra `stat -c '%n %i %s' app.log app.log-20260512` ile güncel dosyanın büyüdüğünü ve arşivin sabit kaldığını doğrulayın. Örnekteki tarihi kendi rotasyonunuzla eşleştirin.
+
 ## Troubleshooting
 
 - Log rotate olmuyorsa config dosyasinin syntax'ini kontrol et.
@@ -129,6 +139,8 @@ Ubuntu/Debian uzerinde logrotate genelde cron.daily ile tetiklenir. El ile degis
 - Disk doluysa sadece logrotate yetmez; retention ve journald ayari da gerekir.
 
 ## Verify Matrix
+
+`CanReload=no` durumunda `systemctl reload` komutuna güvenmeyin. Uygulamanın belgelenmiş günlük açma mekanizmasını sınayın. Yoksa kesinti bütçesi içinde kademeli yeniden başlatma planlayın. Eski PID ve dosya tanıtıcısı değişebileceğinden her ölçümde yeniden bulun.
 
 | Kontrol | Komut | Beklenen Sonuc |
 | :------ | :---- | :------------- |

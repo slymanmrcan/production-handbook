@@ -109,13 +109,46 @@ sudo chmod 644 /etc/falco/config.d/local.yaml
   condition: and not container.name in (allowed_debug_containers)
 ```
 
-### 3. Servisi Yeniden Başlatmadan Önce Doğrulama (Zorunlu)
+### 3. Özel süreç kuralı ve dar kapsamlı istisna
+
+[Yükleme sırasını](https://falco.org/docs/concepts/rules/default-custom/) `sudo grep -A 3 '^rules_files:' /etc/falco/falco.yaml` ile kontrol edin. Ana kurallar, yerel dosya ve `/etc/falco/rules.d` bu sırada okunmalı. Modern eBPF birimi için etkin `engine.kind` değerini ve yerel kayıt için `stdout_output.enabled` ayarını inceleyin.
+
+Aşağıdaki ek gözlem kuralı konteynerdeki başarılı `reindex` başlangıçlarını yakalar. [`evt.failed`](https://falco.org/docs/reference/rules/supported-fields/) sistem çağrısının sonucunu verir. Önce istisna olmadan staging’de sınayın. Host üzerinde çalışan süreç ve `ENOENT` ile sonuçlanan başlatma denemesi bu kuralı tetiklememeli. İndeksin değiştiğini uygulama kayıtlarından doğrulayın.
+
+```yaml
+- rule: Index Refresh
+  desc: Track index jobs in containers
+  condition: >
+    spawned_process and container and proc.name = reindex
+    and evt.failed = false
+  output: >
+    Index job (container=%container.name process=%proc.name)
+  priority: WARNING
+```
+
+Bakım onayı yalnız `index-lab` içinde `scheduler` tarafından başlatılan çağrıyı kapsıyorsa yukarıdaki kurala şu [istisna bloğunu](https://falco.org/docs/concepts/rules/exceptions/) aynı girintiyle ekleyin.
+
+```yaml
+  exceptions:
+    - name: approved_index_check
+      fields: [container.name, proc.pname]
+      comps: [=, =]
+      values:
+        - [index-lab, scheduler]
+```
+
+Her değer çifti tek eşleşmedir. Alan, karşılaştırma ve değer sayıları uyuşmalı. Aynı konteynerde başka üst süreç ve aynı üst süreçle başka konteyner denemeleri hâlâ alarm üretmeli. Bu adlar kimlik doğrulaması sağlamaz. Diğer güvenlik kurallarını koruyun ve bakım sonunda istisnayı kaldırıp tekrar sınayın.
+
+### 4. Servisi Yeniden Başlatmadan Önce Doğrulama (Zorunlu)
 
 Kural veya config hatası Falco'nun başlamasını engeller. Değişiklik sonrası **mutlaka** `--validate` çalıştırın:
 
 ```bash
 sudo falco --validate /etc/falco/falco_rules.yaml --validate /etc/falco/falco_rules.local.yaml
+sudo falco -c /etc/falco/falco.yaml --dry-run
 ```
+
+`--validate` kural dosyalarını sınar. [`--dry-run`](https://falco.org/docs/reference/daemon/cli-arguments/) ayarlarla birlikte olay işlemeden başlangıcı dener. Otomatik dosya izlemesi açıksa önce izlenen dizin dışında aday kopyalarla çalışın. Adayın başvurduğu yolları da bu kopyalara yönlendirin. Test başarısızsa çalışan yapılandırmayı koruyun.
 
 Doğrulama hatasız geçerse servisi etkinleştirip yeniden başlatın:
 
@@ -127,6 +160,27 @@ sudo systemctl restart falco-modern-bpf
 :::tip[Alarm Entegrasyonu]
 `journald` loglarını tek başına bırakmayın. Falco olaylarını Slack, Telegram, Prometheus veya Loki'ye aktarmak için [Merkezi Loglama](../how-to/centralized-logging.md) hattına bağlayın veya `falcosidekick` kullanın (Sidekick container'ı da `127.0.0.1` / internal network kuralına uymalıdır).
 :::
+
+### 5. Merkezi teslimi doğrulama
+
+Laboratuvarda yalnız loopback üzerinde JSON kabul eden bir aktarıcı mevcut. Aşağıdaki alanları etkin yapılandırmaya bir kez ekleyin. Yolu ve portu kendi aktarıcınızla eşleştirin. Host dışına gönderimde kimliği doğrulanmış TLS kullanın.
+
+```yaml
+http_output:
+  enabled: true
+  url: http://127.0.0.1:2801/events
+json_output: true
+stdout_output:
+  enabled: true
+```
+
+Yeni bir test olayını yerel kayıttan ve merkezi aramadan özgün JSON biçiminde alın.
+
+```bash
+jq -r '[.time, .rule, .hostname] | @tsv' local.json central.json
+```
+
+İki kayıtta aynı zaman, kural ve host görünmeli. HTTP 404 durumunda alıcı yolunu, 202 sonrasında kayıt eksikse kuyruk, indeksleme ve zaman filtresini kontrol edin. Teslim bozulduysa doğrulanmış son çıkış ayarını geri yükleyin. Yerel kanıtı koruyun.
 
 ## Sonuç Nasıl Okunur
 
@@ -152,7 +206,7 @@ sudo systemctl is-active falco-modern-bpf
 sudo grep -E '^(json_output|priority):' /etc/falco/config.d/local.yaml
 ```
 
-[`--validate`](https://falco.org/docs/reference/daemon/cli-arguments/) kural dosyalarını denetler. Olay teslimini ayrıca sınayın. Staging ortamında `web-maint-1` adında çalışan, root dışı kullanıcılı ve `dpkg` kurulu bir bakım konteyneri varsa aşağıdaki sürüm sorgusu için değişiklik kaydı açın.
+[`--validate`](https://falco.org/docs/reference/daemon/cli-arguments/) kural dosyalarını denetler. Çıktı biçimi veya önem eşiği değiştiyse izole test makinesinde aynı kuralları yükleyen `sudo falco -c /etc/falco/falco.yaml --dry-run` da başarılı olmalı. Sonrasında alıcıdaki kural, zaman, süreç ve konteyneri yerel olayla karşılaştırın. Staging ortamında `web-maint-1` adında çalışan, root dışı kullanıcılı ve `dpkg` kurulu bir bakım konteyneri varsa aşağıdaki sürüm sorgusu için değişiklik kaydı açın.
 
 ```bash
 docker exec web-maint-1 dpkg --version

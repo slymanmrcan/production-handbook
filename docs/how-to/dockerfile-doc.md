@@ -681,29 +681,30 @@ FROM scratch
 
 ### 6.3. Secrets Yönetimi
 
-**❌ Asla Böyle Yapmayın:**
+Derleme belirtecini `ARG` veya `ENV` ile taşımayın. Sızıntı şüphesinde belirteci iptal edin, eski imajı dağıtımdan çekin ve erişim kayıtlarını inceleyin. Ham geçmişi veya ortam değerlerini terminale ve CI loguna basmayın.
 
-```dockerfile
-ENV DATABASE_PASSWORD=supersecret123
-```
+**Derleme sırasında geçici erişim**
 
-**✅ Build-time Secrets:**
+Bu derleme aşamasında npm kurulum betikleri gerekmiyor. Kısa ömürlü, salt okunur yetkiyi [BuildKit secret](https://docs.docker.com/build/building/secrets/) ile yalnız ilgili komuta verin. `.npmrc` dosyasını build context dışında tutun.
 
 ```dockerfile
 # syntax=docker/dockerfile:1
 
-FROM alpine
-
-# Secret mount et (image'a gömülmez)
-RUN --mount=type=secret,id=db_password \
-    cat /run/secrets/db_password > /tmp/password
+FROM node:22.14.0-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN --mount=type=secret,id=npm_token,target=/root/.npmrc,required=true \
+    npm ci --omit=dev --ignore-scripts
 ```
 
 **Build:**
 
 ```bash
-docker build --secret id=db_password,src=./secrets/db_password.txt .
+docker build --secret id=npm_token,src="$NPMRC_FILE" -t payments:3.1.1 .
+(set -o pipefail && docker image inspect -f '{{json .Config.Env}}' payments:3.1.1 | jq -r '.[] | split("=")[0]')
 ```
+
+Bu parça çok aşamalı Dockerfile içindeki kurulum adımıdır. Çalışma imajını root dışı kullanıcıyla tamamlayın. `NPM_TOKEN` anahtarı görünmemeli. Bağlanan dosyayı kopyalayan veya yazdıran bir komut sırrı sızdırabilir. Aynı derlemenin katman ve geçmiş taramasını maskelenmiş rapor üzerinden kontrol edin.
 
 **✅ Runtime Secrets (Docker Compose):**
 

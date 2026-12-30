@@ -73,6 +73,19 @@ echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 
 ## Swappiness Ayarı (Opsiyonel)
 
+Çalışan bir swap dosyası sonraki açılışta etkinleşmeyebilir. `swapon --show` çıktısı ile `grep swap /etc/fstab` satırını karşılaştırın. Yedek aldıktan sonra yorumlu satırı düzeltin. Aynı kaynağı iki kez eklemeyin.
+
+```text
+/swapfile none swap sw 0 0
+```
+
+```bash
+sudo findmnt --verify --quiet && sudo systemctl daemon-reload
+grep '^/swapfile ' /etc/fstab
+```
+
+Mevcut swap alanını kapatmayın. Sonraki planlı açılışta `swapon --show=NAME,TYPE,SIZE` ile dosya ve boyutu kontrol edin.
+
 `swappiness`, sistemin ne kadar agresif swap kullanacağını belirler (0-100).
 
 - **0**: Sadece RAM tamamen dolduğunda swap kullan.

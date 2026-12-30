@@ -18,10 +18,7 @@
     },
     {
       "question": "/dev/vdb diskinin ve altındaki LVM yapısının boyut, tip, dosya sistemi ve bağlama sütunlarını listele.",
-      "acceptedCommands": [
-        "lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT /dev/vdb",
-        "lsblk --output NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT /dev/vdb"
-      ],
+      "acceptedCommands": ["lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT /dev/vdb", "lsblk --output NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT /dev/vdb"],
       "expectedOutput": "NAME               SIZE TYPE FSTYPE      MOUNTPOINT\nvdb                 80G disk LVM2_member \n└─vg_data-lv_data   60G lvm  ext4        /srv/data",
       "table": true,
       "hint": "lsblk komutunda -o ile NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT sütunlarını /dev/vdb için iste.",
@@ -30,10 +27,7 @@
     },
     {
       "question": "vg_data/lv_data mantıksal biriminin adını, grubunu ve mevcut boyutunu lvs ile doğrula.",
-      "acceptedCommands": [
-        "sudo lvs -o lv_name,vg_name,lv_size vg_data/lv_data",
-        "sudo lvs --options lv_name,vg_name,lv_size vg_data/lv_data"
-      ],
+      "acceptedCommands": ["sudo lvs -o lv_name,vg_name,lv_size vg_data/lv_data", "sudo lvs --options lv_name,vg_name,lv_size vg_data/lv_data"],
       "expectedOutput": "  LV      VG      LSize \n  lv_data vg_data 60.00g",
       "table": true,
       "hint": "sudo lvs ile -o seçeneğinde lv_name,vg_name,lv_size sütunlarını iste. Hedef vg_data/lv_data.",
@@ -50,10 +44,7 @@
     },
     {
       "question": "Bağlı ext4 dosya sistemini çevrimiçi olarak LV boyutuna genişlet.",
-      "acceptedCommands": [
-        "sudo resize2fs /dev/vg_data/lv_data",
-        "sudo resize2fs /dev/mapper/vg_data-lv_data"
-      ],
+      "acceptedCommands": ["sudo resize2fs /dev/vg_data/lv_data", "sudo resize2fs /dev/mapper/vg_data-lv_data"],
       "expectedOutput": "resize2fs 1.47.0 (5-Feb-2023)\nFilesystem at /dev/vg_data/lv_data is mounted on /srv/data; on-line resizing required\nold_desc_blocks = 5, new_desc_blocks = 8\nThe filesystem on /dev/vg_data/lv_data is now 15728640 (4k) blocks long.",
       "outputByCommand": {
         "sudo resize2fs /dev/mapper/vg_data-lv_data": "resize2fs 1.47.0 (5-Feb-2023)\nFilesystem at /dev/mapper/vg_data-lv_data is mounted on /srv/data; on-line resizing required\nold_desc_blocks = 5, new_desc_blocks = 8\nThe filesystem on /dev/mapper/vg_data-lv_data is now 15728640 (4k) blocks long."
@@ -73,17 +64,27 @@
       "hint": "İlk adımda kullandığın bağlama noktasında okunabilir boyutları tekrar listele.",
       "explanation": "Boş alan 2.4G’den 21G’ye çıktı ve doluluk %64’e düştü. ext4 üst verileri de yer kapladığından df, 60 GiB’lik LV için 59G gösterebilir.",
       "verification": "Dosya sisteminin yeni kapasiteyi gördüğünü doğruladın."
+    },
+    {
+      "type": "decision",
+      "question": "LV 60 GiB, ext4 59G ve uygulama aynı bağlama noktasında. Bir operatör aradaki fark için ikinci kez büyütme öneriyor. Ne yaparsın?",
+      "choices": [
+        { "text": "df tam 60G gösterene kadar LV boyutunu tekrar artırırım", "feedback": "Ayrılan kapasite ile df tarafından gösterilen alan birebir aynı olmayabilir." },
+        { "text": "Blok sayısını, bağlama kaynağını ve uygulama yazmasını doğrularım" },
+        { "text": "Kullanılan alan 36G olduğu için LV boyutunu 40 GiB’ye geri çekerim", "feedback": "Dosya sistemi hâlâ genişletilmiş durumda. Alttaki aygıtı küçültmek veri kaybına neden olabilir." }
+      ],
+      "correct": 1,
+      "hint": "Blok sayısını blok boyutuyla çarp. Dosya sistemi yönetim alanını hesaba kat.",
+      "explanation": "15.728.640 × 4096 bayt 60 GiB eder. ext4 yönetim alanı görünür boyutu etkiler. Yeni depolama işlemi gerekmiyor.",
+      "verification": "Yanlış kapasite yorumuna dayanan ikinci müdahaleyi önledin."
     }
   ],
   "verification": "sudo lvs -o lv_name,vg_name,lv_size vg_data/lv_data ile LV boyutunun 60 GiB olduğunu doğrula. df -Th /srv/data ile ext4 kapasitesinin arttığını ve doluluğun düştüğünü kontrol et. LV zaten genişletildiği için lvextend komutunu tekrarlama.",
   "quiz": {
     "question": "Bir sonraki LVM genişletmesinde LV ile dosya sistemi arasında fark oluşmaması için hangi seçenek kullanılır?",
-    "choices": [
-      "lvextend sonrası yalnızca systemctl daemon-reload çalıştırmak",
-      "Yeni boyutu uygulamak için /etc/fstab dosyasına defaults eklemek",
-      "lvextend komutunu -r (--resizefs) seçeneğiyle birlikte çalıştırmak"
-    ],
+    "choices": ["lvextend sonrası yalnızca systemctl daemon-reload çalıştırmak", "Yeni boyutu uygulamak için /etc/fstab dosyasına defaults eklemek", "lvextend komutunu -r (--resizefs) seçeneğiyle birlikte çalıştırmak"],
     "correct": 2,
     "explanation": "lvextend -r dosya sistemi tipini algılayıp ext4 için resize2fs, XFS için xfs_growfs aracını otomatik çalıştırır."
-  }
+  },
+  "previousStepCount": 6
 }

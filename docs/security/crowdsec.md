@@ -145,6 +145,45 @@ sudo cscli metrics show acquisition
 
 Normal bir istekten sonra [kaynak metriklerini](https://docs.crowdsec.net/u/getting_started/post_installation/metrics/) tekrar okuyun. `Lines read` artmıyorsa dosya yolu ve okuma iznini kontrol edin. Okuma artarken `Lines parsed` sıfırda kalıyorsa etiket, koleksiyon ve Nginx log biçimini karşılaştırın.
 
+### SSH kaynağı ve ayrıştırıcı
+
+SSH kayıtları yalnız [journald](https://docs.crowdsec.net/docs/log_processor/data_sources/journald/) üzerinden geliyorsa `sudo journalctl _COMM=sshd -n 1 -o json | jq -er '._SYSTEMD_UNIT'` ile doğrudan süreç kaydındaki birimi kontrol edin. Çıktı yoksa önce SSH oturumuna ait gerçek kaydı ve süreç adını bulun. Aynı satırlar zaten okunuyorsa ikinci kaynak eklemeyin. `sudo cscli collections list` çıktısında yoksa `sudo cscli collections install crowdsecurity/sshd` ile koleksiyonu ekleyin.
+
+`/etc/crowdsec/acquis.d/ssh.yaml` içinde bu Ubuntu örneğine uygun kaynağı tanımlayın.
+
+```yaml
+source: journalctl
+journalctl_filter:
+  - _SYSTEMD_UNIT=ssh.service
+labels:
+  type: syslog
+```
+
+```bash
+sudo cscli parsers list
+sudo cscli explain --file ssh.log --type syslog
+sudo crowdsec -c /etc/crowdsec/config.yaml -t && sudo systemctl reload crowdsec
+sudo cscli metrics show acquisition
+```
+
+[Ayrıştırma denemesinde](https://docs.crowdsec.net/docs/cscli/cscli_explain/) biçimi korunmuş, hassas verileri ayıklanmış bir SSH örneği kullanın. `crowdsecurity/sshd-logs` eşleşmesini arayın. Yükleme sonrasında kaynağın okunan ve ayrıştırılan satır sayılarını kaydedin. Kontrollü bir SSH oturumundan sonra aynı sayaçları tekrar ölçün. Örnek çözülüyor ama sayaçlar değişmiyorsa birim filtresini ve günlük okuma yetkisini inceleyin.
+
+### Alarmdan karara
+
+[LAPI profilleri](https://docs.crowdsec.net/u/getting_started/post_installation/profiles/) alarmdan hangi kararın çıkacağını belirler. Aşağıdaki örnek, `/etc/crowdsec/profiles.yaml` içindeki mevcut IP profilinin yerini gösterir. Yinelenen profil eklemeyin. Özel profillerin sırasını ve bildirimlerini koruyun.
+
+```yaml
+name: edge_ip
+filters:
+  - Alert.Remediation == true && Alert.GetScope() == "Ip"
+decisions:
+  - type: ban
+    duration: 4h
+on_success: break
+```
+
+`break` eşleşme sonrasında sonraki profillere geçişi durdurur. Yukarıdaki yapılandırma testinden sonra staging’de yeni bir denemenin alarm ID’sini, karar ID’sini ve kalan süreyi karşılaştırın.
+
 ## 7. Engelleme ve Docker trafiği
 
 [Firewall bouncer](https://docs.crowdsec.net/u/bouncers/firewall/) paketini host’un etkin güvenlik duvarına göre seçin. Örneğin nftables için `sudo apt-get install crowdsec-firewall-bouncer-nftables`, iptables için `sudo apt-get install crowdsec-firewall-bouncer-iptables` kullanılır. Yalnızca seçilen paketi bakım penceresinde kurun.
@@ -162,6 +201,16 @@ sudo cscli decisions list
 
 Bouncer’ın son API sorgusu güncel olmalı. Etkin bir karar varsa hedef adresi ve kalan süreyi kullanılan arka uçtaki kuralla karşılaştırın. nftables için `sudo nft list ruleset`, iptables için `sudo iptables -S` ve ilgili `ipset` üyeliğini kontrol edin. İkinci yönetim oturumunun hâlâ bağlanabildiğini doğrulayın.
 
+Host Nginx örneğinde [bouncer ayarlarında](https://github.com/crowdsecurity/cs-firewall-bouncer/blob/main/config/crowdsec-firewall-bouncer.yaml) `nftables.ipv4.set-only: false` yönetilen moda karşılık gelir. `set-only: true` durumunda kümenin kullanıldığı kuralı ayrı bir yönetici sağlamalıdır. Host trafiği için `nftables_hooks` içinde `input` arayın. Yönlendirilen trafik için gereken `forward` veya IPv6 korumasını kaldırmayın.
+
+```bash
+sudo nft list table ip crowdsec
+sudo nft list chain ip crowdsec crowdsec-chain-input
+sudo nft list counter ip crowdsec crowdsec-blacklists-cscli
+```
+
+Önce tabloyu listeleyin. Diğer iki komutta bu listede görünen adları kullanın. Örnekte bouncer yönetilen modda [zincir adına kancayı](https://github.com/crowdsecurity/cs-firewall-bouncer/blob/main/pkg/nftables/nftables_context.go), [küme adına karar kaynağını](https://github.com/crowdsecurity/cs-firewall-bouncer/blob/main/pkg/nftables/nftables.go) ekler. `cscli` kaynaklı test kararı için `crowdsec-blacklists-cscli` kümesi ve aynı isimde sayaç oluşur. Kaynak adresin kümede olduğunu, ilgili kuralın bu kümeye başvurduğunu ve kontrollü testte sayacın arttığını doğrulayın. Aynı anda izinli kaynaktan hizmete erişilebilmeli.
+
 ## 8. Web konsolu
 
 [CrowdSec konsolu](https://app.crowdsec.net) isteğe bağlıdır. Kayıt öncesinde hangi olay verilerinin paylaşılacağını kontrol edin. Kayıt kodunu günlüklerde, destek taleplerinde veya repoda paylaşmayın.
@@ -170,11 +219,14 @@ Bouncer’ın son API sorgusu güncel olmalı. Etkin bir karar varsa hedef adres
 
 ## 9. Sorun Giderme (Troubleshooting) 🔧
 
+SSH için geçerli bir ban varken `systemctl is-active crowdsec-firewall-bouncer` sonucu `failed` ise aynı kararı tekrar üretmeyin. Önce bouncer günlüğünü koruyun. Erişim düzeldiğinde `sudo cscli bouncers list` ile son sorguyu, gerçek firewall kümesinde IP üyeliğini ve izinli test istemcisinin engellendiğini ayrı ayrı doğrulayın.
+
 **S: Bir IP banlandı ama hala erişebiliyor?**
 C: Bouncer kurulmamış veya çalışmıyor olabilir. `sudo cscli bouncers list` ile kontrol edin.
 
-**S: Kendi IP'mi banladım!**
-C: Acil durum: Başka bir IP'den (mobil veri vb.) bağlanıp `sudo cscli decisions delete --ip <IP>` yapın. Sonra Whitelist ayarlayın!
+**S: Yanlış bir engeli nasıl geri alırım?**
+
+İkinci yönetim oturumunda `sudo cscli alerts list --ip 198.51.100.17` ve `sudo cscli decisions list --ip 198.51.100.17` sonuçlarını karşılaştırın. Örnek IP yerine doğrulanmış kaynağı kullanın. Kaynak sahipliğini, olay zamanını ve değişiklik onayını doğrulayın. Hatalı istemciyi düzelttikten sonra yalnız onaylı **karar ID’sini** [kaldırın](https://docs.crowdsec.net/docs/cscli/cscli_decisions_delete/). Örneğin karar 918 ise `sudo cscli decisions delete --id 918` kullanın. Bouncer eşitlemesi sonrası erişimi ve diğer engellerin korunduğunu sınayın. Alarm kaydını saklayın.
 
 **S: Loglarda "file not found" hataları var.**
 C: `acquis.yaml` dosyasındaki log yollarını kontrol edin. Ubuntu'da auth logları `/var/log/auth.log`, bazılarında `/var/log/secure` olabilir.

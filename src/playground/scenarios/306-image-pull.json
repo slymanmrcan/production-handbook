@@ -23,12 +23,12 @@
       "verification": "Sürüm etiketini belirterek imajı hazırladın."
     },
     {
-      "question": "Yeni imajın yerel RepoDigests listesindeki ilk kaydı yazdır.",
-      "acceptedCommands": ["docker image inspect -f '{{index .RepoDigests 0}}' registry.example.com/stock:3.2.1", "docker image inspect --format '{{index .RepoDigests 0}}' registry.example.com/stock:3.2.1"],
+      "question": "3.2.1 için RepoDigests listesini JSON al. jq -er ile yalnız registry.example.com/stock deposunun sha256 referanslarını seç.",
+      "acceptedCommands": ["docker image inspect -f '{{json .RepoDigests}}' registry.example.com/stock:3.2.1 | jq -er '.[] | select(startswith(\"registry.example.com/stock@sha256:\"))'", "docker image inspect --format '{{json .RepoDigests}}' registry.example.com/stock:3.2.1 | jq -er '.[] | select(startswith(\"registry.example.com/stock@sha256:\"))'"],
       "expectedOutput": "registry.example.com/stock@sha256:3ba95c1bb463d4ddce9c61ffac0a9357250e1a331dd204a9fb3242bc4d158ef7",
-      "hint": "docker image inspect ile '{{index .RepoDigests 0}}' şablonunu kullan.",
-      "explanation": "Yerel kaydı güvenilir yayın kaydıyla tam uzunlukta karşılaştırabilirsin.",
-      "verification": "Depo ve içerik özetini birlikte okudun."
+      "hint": "RepoDigests dizisini JSON al. jq -er ile diziyi dolaşıp startswith içinde tam depo adını ve @sha256: önekini kullan.",
+      "explanation": "Aynı imajın başka depolarda kayıtları olabilir. Bu önek tek kayıt verdi. Eksik veya birden çok eşleşmede rastgele seçim yapma.",
+      "verification": "Depo adını ve özet algoritmasını sabitledin."
     },
     {
       "type": "answer",
@@ -47,7 +47,7 @@
       "verification": "İmaj çekmenin mevcut konteyneri değiştirmediğini doğruladın."
     }
   ],
-  "verification": "Yayın penceresinde dağıtımdan sonra docker inspect -f '{{.Config.Image}}' stock-api ile yeni referansı ve uygulama sağlık yanıtını doğrula.",
+  "verification": "İmzalı CI kaydındaki tam depo@sha256 referansını ve platformu denetle. Yayında aynı referansı kullan. docker inspect -f '{{.Config.Image}}' stock-api ve sağlık yanıtını kontrol et.",
   "quiz": {
     "question": "İçeriği kesin olarak sabitlemek için hangi değer kullanılır?",
     "choices": ["Yalnız anlamsal sürüm etiketi", "Doğrulanmış tam imaj digest’i", "Konteynerin oluşturulduğu tarih"],

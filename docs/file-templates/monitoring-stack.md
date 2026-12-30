@@ -508,6 +508,8 @@ Loki datasource ve Grafana Alloy kurulumu için [Merkezi Loglama](../how-to/cent
 
 ## 🚀 Başlatma ve Doğrulama (Deployment Verification)
 
+Grafana ve Prometheus aynı özel ağdaysa [provisioning](https://grafana.com/docs/grafana/latest/administration/provisioning/) kaydında `access: proxy` ve `url: http://prometheus:9090` kullanın. Mevcut UID değerini koruyun. Explore içinde `up{job="node-exporter"}` sorgusunu çalıştırın. Güncel sıfır değeri geliyorsa Grafana sorgusu çalışmıştır. Prometheus Targets ekranında ilgili instance için son toplama hatasını araştırın.
+
 Stack'i başlatmadan önce Compose dosyasını doğrulayın, ardından ayağa kaldırın:
 
 ```bash

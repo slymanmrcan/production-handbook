@@ -23,10 +23,10 @@
       "verification": "Yönlendiricinin uygulama ağına katıldığını doğruladın."
     },
     {
-      "question": "stock-api etiketlerini docker inspect ile JSON olarak al. jq ile sadece traefik. anahtarlarını to_entries[] üzerinden anahtar=değer biçiminde yazdır.",
-      "acceptedCommands": ["docker inspect -f '{{json .Config.Labels}}' stock-api | jq -r 'to_entries[] | select(.key | startswith(\"traefik.\")) | .key + \"=\" + .value'", "docker inspect stock-api | jq -r '.[0].Config.Labels | to_entries[] | select(.key | startswith(\"traefik.\")) | .key + \"=\" + .value'"],
+      "question": "stock-api etiketlerini docker inspect ile JSON olarak al. jq ile sadece traefik. anahtarlarını to_entries[] üzerinden anahtar=değer biçiminde yazdır. Aynı seçim traefik.jq dosyasında hazır.",
+      "acceptedCommands": ["docker inspect -f '{{json .Config.Labels}}' stock-api | jq -r 'to_entries[] | select(.key | startswith(\"traefik.\")) | .key + \"=\" + .value'", "docker inspect stock-api | jq -r '.[0].Config.Labels | to_entries[] | select(.key | startswith(\"traefik.\")) | .key + \"=\" + .value'", "docker inspect -f '{{json .Config.Labels}}' stock-api | jq -r -f traefik.jq"],
       "expectedOutput": "traefik.enable=true\ntraefik.http.routers.stock.entrypoints=websecure\ntraefik.http.routers.stock.rule=Host(`inventory.example.com`)\ntraefik.http.routers.stock.tls=true\ntraefik.http.services.stock.loadbalancer.server.port=8080",
-      "hint": "docker inspect -f '{{json .Config.Labels}}' stock-api çıktısına jq -r 'to_entries[] | select(.key | startswith(\"traefik.\")) | .key + \"=\" + .value' uygula.",
+      "hint": "Config.Labels nesnesini json ile biçimle. jq -r için -f ile hazır dosyayı okuyabilirsin.",
       "explanation": "Servis açıkça etkinleştirilmiş. Host kuralı, TLS giriş noktası ve hedef port aynı uygulamayı tanımlıyor.",
       "verification": "Traefik etiketlerinden yönlendirme kuralını çıkardın."
     },

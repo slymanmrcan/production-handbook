@@ -45,6 +45,19 @@
       "hint": "Sorgulu URL'yi tek tırnak içine al ve | jq -r '.data.result[0].value[1]' ekle.",
       "explanation": "8388608000 bayt, exporter'ın bilimsel gösterimle verdiği değerle aynı. Kurulumda tek bir node hedefi var.",
       "verification": "Toplanan zaman serisinin değerini kaynakla eşleştirdin."
+    },
+    {
+      "type": "decision",
+      "question": "Bir sonraki kontrolde Prometheus hazır, exporter güncel veri üretiyor ancak lastScrape beş dakikadır ilerlemiyor. Ölçümü kullanır mısın?",
+      "choices": [
+        { "text": "Hazır olma kontrolüne güvenip son değeri güncel diye raporlarım", "feedback": "Prometheus’un HTTP yanıtı tek tek hedeflerin güncelliğini göstermez." },
+        { "text": "Bellek miktarı değişmediği için toplamanın çalıştığını varsayarım", "feedback": "Sabit bir metrik eski örnekle aynı olabilir." },
+        { "text": "Hedefin son hatasını ve yeni örnek zamanını kontrol edene kadar beklerim" }
+      ],
+      "correct": 2,
+      "hint": "Hedefin son başarılı ölçüm zamanını toplama aralığıyla karşılaştır.",
+      "explanation": "Yeni örnekler gelince aynı job ve instance etiketlerinde up=1 ve güncel zaman damgası bekle.",
+      "verification": "Son değeri örnek güncelliğiyle birlikte değerlendirdin."
     }
   ],
   "verification": "curl -fsS http://127.0.0.1:9090/api/v1/targets | jq '.data.activeTargets[] | {health,lastScrape,lastError}' ile sonraki toplama zamanının ilerlediğini ve yeni hata olmadığını doğrula.",
@@ -53,5 +66,6 @@
     "choices": ["Müşterilerin sipariş verebilmesi", "Son toplamanın başarılı olması", "Exporter'ın son sorguyu yanıtlaması"],
     "correct": 0,
     "explanation": "Host metrikleri ile kullanıcı işlemleri ayrı izlenir. Uçtan uca istek sonucu için bağımsız kontrol ekle."
-  }
+  },
+  "previousStepCount": 5
 }

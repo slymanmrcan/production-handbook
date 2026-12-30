@@ -41,25 +41,32 @@
     },
     {
       "question": "/etc/nftables.conf dosyasını çekirdeğe uygulamadan sözdizimi yönünden test et ve başarılıysa OK yazdır.",
-      "acceptedCommands": [
-        "sudo nft -c -f /etc/nftables.conf && echo OK",
-        "sudo nft -cf /etc/nftables.conf && echo OK"
-      ],
+      "acceptedCommands": ["sudo nft -c -f /etc/nftables.conf && echo OK", "sudo nft -cf /etc/nftables.conf && echo OK"],
       "expectedOutput": "OK",
       "hint": "nft komutunda uygulamadan denetim için -c ve dosya için -f kullan. echo OK yalnızca başarılı denetimden sonra çalışmalı.",
       "explanation": "-c dosyayı canlı kuralları değiştirmeden denetler. Geçerli bir kural da yönetim erişimini engelleyebilir.",
       "verification": "nftables yapılandırma dosyasının sözdizimini güvenle doğruladın."
+    },
+    {
+      "type": "decision",
+      "question": "Kural dosyası sözdizimi denetiminden geçti. Aday dosya tüm kuralları temizliyor. Fail2ban dinamik tabloyu yönetiyor. Ne önerirsin?",
+      "choices": [
+        { "text": "Test başarılı olduğu için dosyanın tamamını hemen yeniden yüklemek", "feedback": "Sözdizimi doğruluğu dinamik kümelerin korunacağını göstermez." },
+        { "text": "Yalnız yönetilen tabloyu değiştirmeyi önermek" },
+        { "text": "Süreli engeli kalıcı kurala kopyalayıp tüm tabloları değiştirmek", "feedback": "Dinamik engellerin süre ve sahiplik bilgileri kaybolur." }
+      ],
+      "correct": 1,
+      "hint": "Kural dosyası ile çalışan koruma sistemlerinin sahipliğini ayır.",
+      "explanation": "Konsolu açık tut. Yetkili değişiklikten sonra dinamik tabloyu, süreli girdileri ve ikinci SSH oturumunu kontrol et.",
+      "verification": "Dinamik engelleri ve yönetim erişimini koruyan planı seçtin."
     }
   ],
   "verification": "Önce sudo nft -c -f /etc/nftables.conf çalıştır. Mevcut SSH oturumunu açık tut ve bağımsız konsol erişimini doğrula. Onaylı değişiklikten sonra sudo nft list ruleset ile etkin kuralları incele ve yönetim ağından ikinci bir SSH bağlantısını dene.",
   "quiz": {
     "question": "Canlı sunucuda /etc/nftables.conf dosyasını yüklemeden önce sudo nft -c -f çalıştırmak ne sağlar?",
-    "choices": [
-      "Mevcut tüm bağlantıları kesmeden eski iptables kurallarını otomatik dönüştürür",
-      "Fail2ban tarafından eklenen geçici engel listelerini kalıcı dosyaya kaydeder",
-      "Kural dosyasındaki sözdizimi hatalarını canlı tabloyu bozmadan önce yakalar"
-    ],
+    "choices": ["Mevcut tüm bağlantıları kesmeden eski iptables kurallarını otomatik dönüştürür", "Fail2ban tarafından eklenen geçici engel listelerini kalıcı dosyaya kaydeder", "Kural dosyasındaki sözdizimi hatalarını canlı tabloyu bozmadan önce yakalar"],
     "correct": 2,
     "explanation": "Denetim modu (-c) hataları kuralları yüklemeden bildirir. SSH erişiminin korunacağını ayrıca doğrulamak gerekir."
-  }
+  },
+  "previousStepCount": 5
 }
