@@ -71,6 +71,14 @@ Dokümanlarda, reçetelerde ve şablonlarda tutarlılık için aşağıdaki hede
 
 ### Linux Command Playground
 
+**Kendini dene**
+
+Ana sayfadaki **Kendini dene** bağlantıları Swap, UFW, otomatik güncellemeler, SSH, Nginx reverse proxy ve systemd rehberlerinde sanal terminali açar. Her rehberdeki **Adım adım** düğmesi mevcut senaryolara gider. Terminal yalnızca desteklenen komutları ve örnek dosyaları simüle eder. Girdiler bir kabukta çalıştırılmaz, sunucuya gönderilmez ve ders ilerlemesine yazılmaz. Pencereyi kapatıp açtığınızda taslağınız korunur. Sayfayı yenilemek veya **Baştan başla** oturumu temizler.
+
+Yeni bir alıştırma için [lab.ts](src/playground/lab.ts) içindeki `labs` listesine rehber yolunu, kısa etiketi ve oturum oluşturan fonksiyonu ekleyin. Başlangıç durumunu, desteklenen komutları ve güncel durumu denetleyen hedefleri tanımlayın. [Arayüz](src/playground/lab-ui.ts) **Komutlar**, `help` ve tek eşleşmede `Tab` ile tamamlama için aynı listeyi kullanır. **Komutlar** listesinden bir örnek seçmek giriş alanını doldurur. Göndermek için `Enter` gerekir.
+
+Başarılı akışı, hatalı sıralamayı ve düzeltmeleri [testlere](tests/lab.test.mjs) ekleyip `npm test` çalıştırın. `npm run build` ana sayfa bağlantılarını ve ilgili rehberdeki terminal bileşenlerini denetler. Tarayıcıda swap alıştırmasını açıp `free -h` çıktısını etkinleştirme öncesi ve sonrasında karşılaştırın. `sudo nano /etc/fstab` ile satır ekleyin, **Kaydet ve çık** düğmesine basın ve `cat /etc/fstab` ile dosyayı okuyun. `sudo findmnt --verify` ile denetleyin. İki mod arasında geçiş yaptığınızda her birinin kendi durumunu koruduğunu doğrulayın.
+
 **Mevcut dersleri genişletme**
 
 Yayımlanmış bir dersin `id` değerini ve adım sırasını koruyun. Yeni adımları sona ekleyin. İlk genişletmede `previousStepCount` alanına yayımlanan eski adım sayısını yazın. Eski kayıtlar yanıtları sayısal konumlarıyla sakladığı için alternatifleri silmeyin veya yeniden sıralamayın. Ek komutları listenin sonuna koyun.

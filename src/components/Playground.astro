@@ -1,16 +1,19 @@
 ---
 import { Icon } from '@astrojs/starlight/components';
 import { catalog } from '../playground/scenarios';
+import { labs } from '../playground/lab';
 
 interface Props {
   related?: string[];
   home?: boolean;
 }
 const { related = [], home } = Astro.props;
+const guide = Astro.locals.starlightRoute.entry.id;
+const hasLab = Object.hasOwn(labs, guide);
 const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.localeCompare(b, 'tr'));
 ---
 
-<div class:list={['launcher', { learning: home }]} data-pagefind-ignore hidden>
+<div class:list={['launcher', { learning: home, 'with-lab': hasLab }]} data-pagefind-ignore hidden>
   {home && (
     <section aria-labelledby="learning-title">
       <div class="learning-heading">
@@ -26,11 +29,21 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
       </div>
     </section>
   )}
+  {hasLab && (
+    <button id="start-lab" aria-haspopup="dialog" aria-controls="playground" hidden>
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24">
+        <path d="m5 6 6 6-6 6m8 0h6" />
+      </svg>
+      Kendini dene
+    </button>
+  )}
   <button class:list={['practice', { home }]} aria-haspopup="dialog" aria-controls="playground">
-    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24">
-      <path d="m5 6 6 6-6 6m8 0h6" />
-    </svg>
-    {home ? 'Komutları dene' : related.length > 1 ? `Pratik yap (${related.length})` : 'Pratik yap'}
+    {hasLab ? <Icon name="list-format" size="1.1rem" /> : (
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24">
+        <path d="m5 6 6 6-6 6m8 0h6" />
+      </svg>
+    )}
+    {home ? 'Komutları dene' : hasLab ? `Adım adım (${related.length})` : related.length > 1 ? `Pratik yap (${related.length})` : 'Pratik yap'}
   </button>
   {home && (
     <button id="workshops" aria-haspopup="dialog" aria-controls="playground">
@@ -47,6 +60,14 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
         Kaldığın yerden devam et <Icon name="right-arrow" size="1.1rem" />
       </button>
     </div>
+  )}
+  {home && (
+    <nav class="lab-links" aria-label="Sanal terminal alıştırmaları">
+      <strong>Kendini dene</strong>
+      {Object.entries(labs).map(([slug, { label }]) => (
+        <a href={`${import.meta.env.BASE_URL}${slug}/#start-lab`}>{label}</a>
+      ))}
+    </nav>
   )}
 </div>
 
@@ -210,6 +231,61 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
     </div>
   </div>
 
+  {hasLab && (
+    <section id="lab" data-guide={guide} aria-labelledby="lab-title" hidden>
+      <h3 id="lab-title"></h3>
+      <p id="lab-intro"></p>
+      <div class="lab-progress" role="status">
+        <strong id="lab-count"></strong>
+        <ul id="lab-goals"></ul>
+      </div>
+      <div class="terminal" role="region" aria-label="Alıştırma terminali">
+        <div class="terminal-bar">
+          <Icon name="linux" size="1.15rem" />
+          <span id="lab-caption">Ubuntu 22.04 LTS</span>
+          <span>Simülasyon</span>
+        </div>
+        <div id="lab-screen" tabindex="0">
+          <div id="lab-log" role="log" aria-label="Komut geçmişi"></div>
+          <form id="lab-prompt" autocomplete="off">
+            <span class="prefix" aria-hidden="true">ops@web-01:~</span>
+            <input aria-label="Komut" placeholder="Komutunu yaz…" autocapitalize="off" autocorrect="off"
+              spellcheck="false" enterkeyhint="send" maxlength="512" />
+            <button type="submit" aria-label="Komutu gönder" title="Gönder (Enter)">
+              <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24">
+                <path d="M20 5v9H4m6-6-6 6 6 6" />
+              </svg>
+            </button>
+          </form>
+        </div>
+        <div class="keys" id="lab-keys" aria-hidden="true">
+          <kbd>↑</kbd><kbd>↓</kbd> Geçmiş <kbd>Tab</kbd> Tamamla <kbd>Enter</kbd> Gönder
+        </div>
+        <div id="lab-editor" hidden>
+          <textarea aria-labelledby="lab-caption" spellcheck="false" autocapitalize="off"
+            autocomplete="off" autocorrect="off" maxlength="8192" wrap="soft"></textarea>
+          <div class="editor-actions">
+            <span id="lab-position" role="status"></span>
+            <button id="lab-cancel">Vazgeç</button>
+            <button id="lab-save" title="Kaydet ve çık (Ctrl+S)">Kaydet ve çık</button>
+          </div>
+        </div>
+      </div>
+      <div id="lab-hint" class="feedback" role="status" tabindex="0" hidden></div>
+      <div class="tools">
+        <button id="lab-tip" aria-controls="lab-hint" aria-expanded="false">
+          <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24">
+            <path d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9zm1 4h4" />
+          </svg>
+          İpucu
+        </button>
+        <button id="lab-help" aria-controls="lab-hint" aria-expanded="false">Komutlar</button>
+        <button id="lab-reset">Baştan başla</button>
+      </div>
+      <p class="lab-note">Komutlar yalnızca tarayıcıda simüle edilir. Sayfayı yenileyince denemen silinir.</p>
+    </section>
+  )}
+
   <p id="storage-warning" role="status" hidden>Tarayıcıya kaydedilemiyor. İlerleme yalnızca bu sayfada tutulacak.</p>
   <div class="actions" hidden>
     <button id="reset" title="Bu senaryonun ilerlemesini sıfırla">İlerlemeyi sıfırla</button>
@@ -222,7 +298,11 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
   import { setupPlayground } from '../playground/terminal';
 
   const dialog = document.querySelector<HTMLDialogElement>('#playground');
-  if (dialog) setupPlayground(dialog);
+  if (dialog) {
+    setupPlayground(dialog);
+    const lab = dialog.querySelector<HTMLElement>('#lab');
+    if (lab) import('../playground/lab-ui').then(({ setupLab }) => setupLab(dialog, lab));
+  }
 </script>
 
 <style>
@@ -325,6 +405,18 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
     padding-top: 0.75rem;
     border-top: 1px solid var(--handbook-border);
   }
+  .lab-links {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 1 / -1;
+    align-items: baseline;
+    gap: 0.25rem 1rem;
+    padding-top: 0.7rem;
+    border-top: 1px solid var(--handbook-border);
+  }
+  .lab-links strong { color: var(--sl-color-white); }
+  .lab-links a { color: var(--sl-color-accent-high); text-decoration: none; padding-block: 0.2rem; }
+  .lab-links a:hover { text-decoration: underline; }
   #resume { padding: 0; min-height: 1.75rem; font-weight: 610; }
   #resume:hover { background: transparent; text-decoration: underline; }
   .practice.home { margin: 0; }
@@ -661,7 +753,7 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
     background: #6fe0b1;
     box-shadow: 0 0 0 3px #6fe0b115;
   }
-  #screen {
+  :is(#screen, #lab-screen) {
     flex: 1;
     overflow-y: auto;
     font: 0.875rem/1.65 var(--__sl-font-mono);
@@ -669,7 +761,7 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
     scrollbar-width: thin;
     overflow-wrap: anywhere;
   }
-  #screen :global(pre) {
+  :is(#screen, #lab-screen) :global(pre) {
     overflow-x: auto;
     white-space: pre-wrap;
     padding: 0 0 0.6rem;
@@ -678,8 +770,8 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
     font-size: 0.94em;
     scrollbar-width: thin;
   }
-  #screen :global(pre.table) { white-space: pre; }
-  #screen :global(pre.scrollable)::after {
+  :is(#screen, #lab-screen) :global(pre.table) { white-space: pre; }
+  :is(#screen, #lab-screen) :global(pre.scrollable)::after {
     content: '↔  Yana kaydır';
     display: block;
     position: sticky;
@@ -694,7 +786,7 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
   .prefix::after { content: '$'; margin-right: 0.6em; color: #aebed7; }
   #screen :global(.interpretation) { color: #9dbbff; }
   #screen :global(.interpretation)::after { content: '›'; margin-left: 0.35em; }
-  #prompt input {
+  :is(#prompt, #lab-prompt) input {
     background: transparent;
     color: inherit;
     caret-color: #7fe2b9;
@@ -704,9 +796,9 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
     border: 0;
     outline: none;
   }
-  #prompt input::placeholder { color: #91a1bb; }
-  #prompt:focus-within button { color: #9dbbff; box-shadow: inset 0 0 0 1px #47608b; }
-  #prompt button {
+  :is(#prompt, #lab-prompt) input::placeholder { color: #91a1bb; }
+  :is(#prompt, #lab-prompt):focus-within button { color: #9dbbff; box-shadow: inset 0 0 0 1px #47608b; }
+  :is(#prompt, #lab-prompt) button {
     color: #c6d3e9;
     background: #253044;
     border-radius: 0.375rem;
@@ -714,7 +806,7 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
     min-height: 1.9rem;
     margin-left: 0.375rem;
   }
-  #prompt button:hover { background: #334463; }
+  :is(#prompt, #lab-prompt) button:hover { background: #334463; }
   .keys {
     flex: none;
     color: #9daecc;
@@ -730,7 +822,7 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
     margin-right: 0.3rem;
     border-radius: 0.25rem;
   }
-  kbd:last-child { margin-left: 1rem; }
+  kbd:nth-child(n+3) { margin-left: 1rem; }
   .tools { margin-top: 0.6rem; gap: 0.4rem; }
   #retry { margin-left: auto; }
   .tools button[aria-expanded="true"] { color: var(--sl-color-accent-high); background: var(--sl-color-accent-low); }
@@ -822,8 +914,8 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
     .progress { margin-block: 1rem 0.45rem; }
     #question { font-size: 1rem; }
     .terminal { margin-top: 0.9rem; }
-    #screen { padding: 0.75rem; font-size: 0.81rem; }
-    #prompt { display: grid; grid-template-columns: 1fr auto; }
+    :is(#screen, #lab-screen) { padding: 0.75rem; font-size: 0.81rem; }
+    :is(#prompt, #lab-prompt) { display: grid; grid-template-columns: 1fr auto; }
     #config-fields { padding: 0.75rem 0.55rem; font-size: 0.8rem; }
     #config-fields :global(input) { font-size: 1rem; }
     #options :global(button) { padding: 0.65rem; font-size: 0.9rem; }
@@ -852,6 +944,138 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
     .terminal { margin-top: 0.8rem; }
     .keys { display: none; }
   }
+  .launcher.with-lab {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 1rem;
+  }
+  .with-lab .practice {
+    margin: 0;
+    color: var(--sl-color-gray-1);
+    background: transparent;
+    border: 1px solid var(--handbook-border);
+  }
+  #start-lab {
+    padding-inline: 0.9rem;
+    background: var(--sl-color-accent);
+    color: var(--sl-color-black);
+    font-weight: 630;
+  }
+  #start-lab:hover { background: var(--sl-color-accent-high); }
+  dialog:has(#lab:not([hidden])) > :not(.toolbar, #lab) { display: none; }
+  #lab {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    padding: 1.25rem var(--gutter) 1rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  #lab-title { margin-top: 0; }
+  #lab-intro { color: var(--sl-color-gray-2); font-size: 0.92rem; }
+  .lab-progress, #lab-goals, #lab-goals :global(li), .editor-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .lab-progress, #lab-goals {
+    flex-wrap: wrap;
+    column-gap: 0.85rem;
+    color: var(--sl-color-gray-2);
+    font-size: 0.8rem;
+    font-weight: 550;
+  }
+  .lab-progress { margin-top: 1rem; }
+  #lab-count { color: var(--sl-color-accent-high); }
+  #lab-goals { list-style: none; padding: 0; }
+  #lab-goals :global(li) { gap: 0.34rem; }
+  #lab-goals :global(li)::before {
+    content: '';
+    display: grid;
+    place-items: center;
+    width: 0.95rem;
+    height: 0.95rem;
+    border: 1px solid var(--sl-color-gray-4);
+    border-radius: 50%;
+    font: 700 0.74rem/1 var(--__sl-font);
+  }
+  #lab-goals :global(li.done), #lab-count.done { color: var(--success); }
+  #lab-goals :global(li.done)::before {
+    content: '✓';
+    background: var(--success);
+    color: var(--sl-color-black);
+    border-color: transparent;
+  }
+  #lab .terminal { flex: 1 0 17rem; min-width: 0; margin-top: 1rem; }
+  #lab-caption { overflow-wrap: anywhere; font: 0.8rem/1.5 var(--__sl-font-mono); }
+  #lab-screen { min-height: 0; }
+  #lab-log :global(.command) { margin-bottom: 0.15rem; }
+  #lab-log :global(pre.error) { color: #ffb59f; }
+  #lab-log :global(pre.info) { color: #a6c5ff; }
+  #lab-editor { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+  #lab-editor textarea {
+    resize: none;
+    overflow-wrap: anywhere;
+    width: 100%;
+    flex: 1;
+    border: 0;
+    min-height: 0;
+    padding: 1rem;
+    background: transparent;
+    color: #e6ecf8;
+    caret-color: #7fe2b9;
+    font: 0.9rem/1.8 var(--__sl-font-mono);
+    tab-size: 4;
+  }
+  #lab-editor textarea:focus { outline: 1px solid #47608b; outline-offset: -1px; }
+  .editor-actions { padding: 0.55rem 0.85rem; border-top: 1px solid #303848; }
+  #lab-position { color: #b9c6db; font-size: 0.78rem; margin-right: auto; }
+  #lab-cancel { color: #e6ecf8; }
+  #lab-cancel:hover { background: #334463; }
+  #lab-save { background: #a6c5ff; color: #101622; padding-inline: 0.8rem; }
+  #lab-save:hover { background: #c6d9ff; }
+  #lab-hint {
+    flex: none;
+    max-height: min(12rem, 28dvh);
+    overflow-y: auto;
+    white-space: pre-wrap;
+    font: 0.83rem/1.6 var(--__sl-font-mono);
+  }
+  #lab-hint :global(button) {
+    display: block;
+    width: 100%;
+    padding: 0.4rem;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    background: transparent;
+    border: 0;
+    border-radius: 0.35rem;
+    cursor: pointer;
+  }
+  #lab-hint :global(button:hover) { background: var(--sl-color-accent-low); }
+  #lab-hint :global(button:focus-visible) { outline-offset: -2px; }
+  #lab-reset { margin-left: auto; }
+  #lab .tools { flex: none; }
+  .lab-note { color: var(--sl-color-gray-3); font-size: 0.78rem; margin-top: 0.35rem; }
+  @media (max-width: 44rem) {
+    .lab-links strong { flex-basis: 100%; }
+    .with-lab :is(#start-lab, .practice) { padding-inline: 0.65rem; font-size: 0.8rem; }
+    #lab { padding-block: 0.85rem; }
+    #lab .terminal-bar:has(+ [hidden]) span:last-child { display: none; }
+    .lab-progress, #lab-goals { gap: 0.3rem 0.7rem; font-size: 0.75rem; }
+    #lab .terminal-bar, .editor-actions { padding: 0.55rem 0.65rem; }
+    #lab-editor textarea { font-size: 1rem; padding: 0.75rem; }
+    #lab .terminal { flex-basis: 15rem; }
+    #lab-position { font-size: 0.72rem; }
+    .editor-actions button { font-size: 0.8rem; }
+    #lab-save { padding-inline: 0.55rem; }
+    #lab .tools { gap: 0.3rem; }
+    #lab-intro { font-size: 0.86rem; }
+  }
+
   @media print {
     .launcher, dialog[open] { display: none; }
   }

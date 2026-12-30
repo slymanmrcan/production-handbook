@@ -6,6 +6,16 @@ import type { CatalogItem, Scenario } from './scenarios';
 
 const lessons = import.meta.glob<Scenario>('./scenarios/*.json', { import: 'default' });
 
+// Keep table columns aligned and indicate overflow even with hidden system scrollbars.
+export function updateTables(screen: HTMLElement) {
+  if (!screen.clientWidth) return;
+  for (const table of screen.querySelectorAll<HTMLElement>('pre.table')) {
+    const overflow = table.scrollWidth > table.clientWidth;
+    table.classList.toggle('scrollable', overflow);
+    table.tabIndex = overflow ? 0 : -1;
+  }
+}
+
 export function setupPlayground(dialog: HTMLDialogElement) {
   const find = <T extends HTMLElement = HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!;
   const open = document.querySelector<HTMLButtonElement>('.practice[aria-controls="playground"]')!;
@@ -125,16 +135,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     }
   }
 
-  // Keep table columns aligned and indicate overflow even with hidden system scrollbars.
-  function updateTables() {
-    if (!screen.clientWidth) return;
-    for (const table of transcript.querySelectorAll<HTMLElement>('pre.table')) {
-      const overflow = table.scrollWidth > table.clientWidth;
-      table.classList.toggle('scrollable', overflow);
-      table.tabIndex = overflow ? 0 : -1;
-    }
-  }
-  new ResizeObserver(updateTables).observe(screen);
+  new ResizeObserver(() => updateTables(screen)).observe(screen);
 
   function focusInput() {
     if (!next.disabled) return next.focus();
@@ -182,7 +183,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
     next.hidden = next.disabled = false;
     message('success', `Doğru! ${step.explanation}`);
     if (!terminal.hidden) {
-      updateTables();
+      updateTables(screen);
       screen.scrollTop = screen.scrollHeight;
     }
   }
@@ -324,7 +325,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
       appendEntry(task, accepted, accepted);
     }
     showStep();
-    updateTables();
+    updateTables(screen);
   }
 
   function showQuiz() {
@@ -497,7 +498,7 @@ export function setupPlayground(dialog: HTMLDialogElement) {
   function showLesson() {
     catalog.hidden = true;
     lesson.hidden = actions.hidden = false;
-    updateTables();
+    updateTables(screen);
     screen.scrollTop = screen.scrollHeight;
     if (!summary.hidden) find('#summary h4').focus();
     else if (!next.disabled) next.focus();
