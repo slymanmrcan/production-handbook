@@ -13,14 +13,14 @@ Bu rehber şu prensiple çalışır:
 
 ## 1. Kurulum
 
-Ubuntu/Debian üzerinde temel kurulum:
+İlk kurulumda boş bir dizin kullanın. Aşağıdaki arşiv Linux x86_64 içindir. Önce [AWS imza doğrulama rehberindeki](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) anahtarı ve parmak izini denetleyip güvenilir anahtarı GPG’ye ekleyin. **Dene** içinde örnek anahtar hazırdır. İmza doğrulaması başarısızsa durun.
 
 ```bash
 sudo apt update
-sudo apt install -y unzip curl
-curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
-unzip awscliv2.zip
-sudo ./aws/install
+sudo apt install -y unzip curl gnupg
+curl -fsS https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o awscliv2.zip
+curl -fsS https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip.sig -o awscliv2.sig
+gpg --verify awscliv2.sig awscliv2.zip && unzip awscliv2.zip && sudo ./aws/install
 ```
 
 Doğrulama:
@@ -46,46 +46,19 @@ Sunucu içinden AWS servisine erişecekseniz en doğru model budur. Access key g
 
 ## 3. `aws configure` ile Profil Oluşturma
 
-Birden fazla hesap veya ortam varsa profile isim verin:
+[IAM Identity Center](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html) ile kısa ömürlü oturum açın. Sanal terminalde sihirbaz tamamlanmış gibi örnek bir profil oluşur. Gerçek kimlik bilgisi girmeyin.
 
 ```bash
-aws configure --profile prod
-```
-
-Gireceğiniz alanlar:
-
-- AWS Access Key ID
-- AWS Secret Access Key
-- Default region name
-- Default output format
-
-Örnek:
-
-```bash
+aws configure sso --profile prod
 aws configure set region eu-central-1 --profile prod
 aws configure set output json --profile prod
-```
-
-### SSO Kullanıyorsanız
-
-```bash
-aws configure sso --profile prod-sso
-aws sso login --profile prod-sso
+aws sso login --profile prod
+export AWS_PROFILE=prod
 ```
 
 ## 4. Credential Zinciri
 
-AWS CLI credential ararken sırayla şunlara bakar:
-
-1. Komut içindeki `--profile`
-2. Environment variable
-3. Shared credentials/config file
-4. Instance metadata role
-
-En temiz kullanım:
-
-- Lokal terminalde profile bazlı çalışma
-- EC2 içinde role bazlı çalışma
+Aynı terminalde farklı kimlik kaynakları bulunabilir. Etkin profil, bölge ve hesap değerini doğrulamadan kaynaklarda değişiklik yapmayın.
 
 ### Kontrol Komutları
 
@@ -117,7 +90,7 @@ EC2 instance profile rolüyle çalıştırın:
 
 ```bash
 aws sts get-caller-identity
-aws s3 ls s3://<bucket-adı>
+aws s3 ls s3://handbook-lab-backups/
 ```
 
 Access key'i dosyaya gömmek yerine role kullandığınızı doğrulayın.
@@ -178,9 +151,9 @@ aws ec2 describe-addresses --output table
 Farklı ortamlar için ayrı profil kullanın:
 
 ```bash
-aws configure --profile dev
-aws configure --profile prod
-aws configure --profile staging
+aws configure sso --profile dev
+aws configure sso --profile staging
+aws configure list-profiles
 ```
 
 Kullanım:
@@ -196,7 +169,7 @@ Profile içinde region sabitlemek iyi pratiktir ama komutta açıkça yazmak da 
 ### Kimlik Hatası
 
 ```bash
-aws sts get-caller-identity --debug
+aws sts get-caller-identity --profile prod
 ```
 
 ### Yanlış Region
@@ -210,7 +183,7 @@ aws ec2 describe-instances --region eu-central-1
 
 ```bash
 aws configure list
-env | grep ^AWS_
+compgen -e | grep '^AWS_'
 ```
 
 ## 10. Küçük Prod İçin Operasyon Kuralları
@@ -233,6 +206,12 @@ SSO oturumu değiştiğinde `aws sts get-caller-identity --profile lab-reader --
 | Region doğru mu | `aws configure list --profile prod` | Bölge görünmeli |
 | EC2 listeleme | `aws ec2 describe-instances --profile prod --output table` | Instance listesi gelmeli |
 | S3 erişimi | `aws s3 ls --profile prod` | Beklenen bucket'lar görünmeli |
+
+İşiniz bitince tüm yerel SSO oturumlarını kapatmadan önce diğer işlerinizin etkilenmeyeceğini doğrulayın.
+
+```bash
+aws sso logout
+```
 
 ## 12. Sonraki Adımlar
 

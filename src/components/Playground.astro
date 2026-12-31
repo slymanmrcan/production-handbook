@@ -46,6 +46,14 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
         <button value="started" aria-expanded="false" aria-controls="playground" hidden>Yarım kalanlar</button>
         <button value="completed" aria-expanded="false" aria-controls="playground" hidden>Tamamlananlar</button>
       </div>
+      <details class="transfer">
+        <summary>İlerlemeyi taşı</summary>
+        <p>JSON dosyası yalnız ders ilerlemesini ve mini test seçimlerini içerir. İçe aktarırken daha ileri olan kayıt korunur.</p>
+        <button id="export-progress">JSON indir</button>
+        <button id="import-progress">Dosyadan yükle</button>
+        <input id="progress-file" type="file" accept=".json,application/json" hidden />
+        <div id="transfer-status" role="status"></div>
+      </details>
     </section>
     <button class="practice home" aria-expanded="false" aria-controls="playground">
       <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24">
@@ -64,6 +72,11 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
       <button id="resume" aria-expanded="false" aria-controls="playground">
         Kaldığın yerden devam et <Icon name="right-arrow" size="1.1rem" />
       </button>
+    </div>
+    <div class="exams" role="group" aria-label="Uygulamalı sınavlar">
+      <strong>Uygulamalı sınavlar</strong>
+      <button id="exam-launch" data-exam="exam-launch" aria-controls="lab" aria-expanded="false">Sunucuyu HTTPS ile yayına al</button>
+      <button id="exam-incident" data-exam="exam-incident" aria-controls="lab" aria-expanded="false">Rastgele arızayı çöz</button>
     </div>
     <details class="lab-links" open>
       <summary>Kendini dene <span>{Object.keys(labs).length} rehberde sanal terminal</span></summary>
@@ -268,7 +281,7 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
     </div>
   </div>
 
-  {hasLab && (
+  {(hasLab || home) && (
     <section id="lab" data-guide={guide} aria-labelledby="lab-title" hidden>
       <h3 id="lab-title"></h3>
       <p id="lab-intro"></p>
@@ -459,6 +472,26 @@ const groups = [...new Set(catalog.map(({ group }) => group))].sort((a, b) => a.
     font-size: 0.8rem;
   }
   .shortcuts button:hover { background: transparent; text-decoration: underline; }
+  .exams {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem 0.8rem;
+    align-items: center;
+    border-top: 1px solid var(--handbook-border);
+    padding-block: 0.85rem 0.3rem;
+  }
+  .exams strong { color: var(--sl-color-white); margin-right: auto; }
+  .exams button, .transfer button {
+    border: 1px solid var(--handbook-border);
+    color: var(--sl-color-accent-high);
+    padding: 0.35rem 0.65rem;
+    min-height: 2.15rem;
+    font-size: 0.83rem;
+  }
+  .transfer { margin-top: 0.35rem; }
+  .transfer summary { cursor: pointer; width: fit-content; color: var(--sl-color-accent-high); }
+  .transfer p, #transfer-status:not(:empty) { margin: 0.5rem 0; }
   .resume {
     grid-column: 1 / -1;
     flex-wrap: wrap;

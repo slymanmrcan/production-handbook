@@ -65,7 +65,7 @@ Host tarafında doğrulama:
 
 ```bash
 uptime
-systemctl status <service> --no-pager
+systemctl status nginx --no-pager
 docker ps
 ```
 
@@ -131,17 +131,17 @@ Kontrol komutları:
 
 ```bash
 df -h
-du -sh /var/lib/docker 2>/dev/null
+sudo du -sh /var/lib/docker
 docker system df
 journalctl --disk-usage
 ```
 
-Temizlik planı varsa verify edin:
+Aşağıdaki komutlar veri siler. Önce saklama süresini, olay kayıtlarını ve geri dönüş için gereken imajları kontrol edin. Yalnız onaylı bakımda uygulayın. Ardından aynı ölçümleri tekrarlayın.
 
 ```bash
 docker image prune --filter "until=168h"
-journalctl --vacuum-time=7d
-apt clean
+sudo journalctl --vacuum-time=7d
+sudo apt clean
 ```
 
 ## 8. Console Checkleri

@@ -96,13 +96,13 @@ Diskin adini tahmin etmeyin. `lsblk` ile gercek device adini bulun. OCI tarafind
 ### ext4 ile formatlama
 
 ```bash
-sudo mkfs.ext4 -F /dev/sdb
+sudo mkfs.ext4 /dev/sdb
 ```
 
 ### xfs ile formatlama
 
 ```bash
-sudo mkfs.xfs -f /dev/sdb
+sudo mkfs.xfs /dev/sdb
 ```
 
 ## 5. Mount ve Kalici Hale Getirme
@@ -113,10 +113,11 @@ Mount noktasi olusturun:
 sudo mkdir -p /mnt/data
 ```
 
-UUID alin:
+UUID alın. **Dene** içinde `sudo nano /etc/fstab` ile var olan kök kaydını koruyarak aşağıdaki satırı gerçek UUID ile ekleyin. Örnekte bölüm veya LVM yoktur.
 
 ```bash
 sudo blkid -s UUID -o value /dev/sdb
+sudo nano /etc/fstab
 ```
 
 `/etc/fstab` icin UUID kullanin:
@@ -146,7 +147,7 @@ Eger xfs kullandiysaniz fstab satirindaki dosya sistemi tipi `xfs` olmali.
 Varsayilan olarak mount edilen klasor root'a aittir. Uygulama kullanicisina yetki verin:
 
 ```bash
-sudo chown -R deployer:deployer /mnt/data
+sudo chown deployer:deployer /mnt/data
 sudo chmod 750 /mnt/data
 ```
 
@@ -223,7 +224,7 @@ Tipik model:
 
 ```bash
 sudo mkdir -p /mnt/docker
-sudo chown -R root:root /mnt/docker
+sudo chown root:root /mnt/docker
 ```
 
 Docker daemon config icinde `data-root` tanimlanir ve sonrasinda servis yeniden baslatilir. Bu repo'daki Docker rehberi ile birlikte uygulayin.

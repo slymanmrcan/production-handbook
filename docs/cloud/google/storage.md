@@ -44,7 +44,7 @@ ls -l /dev/disk/by-id/google-app-data-disk
 
 ## 4. Filesystem Oluşturma ve Mount
 
-Disk yeni ise üzerine filesystem kurabilirsiniz:
+Aygıtın yeni ve boş olduğunu, disk kimliğini ve imza bulunmadığını doğrulayın. Biçimlendirme veriyi siler.
 
 ```bash
 sudo mkfs.ext4 /dev/disk/by-id/google-app-data-disk
@@ -70,6 +70,7 @@ Sonra:
 
 ```bash
 sudo mount -a
+findmnt /srv/app
 ```
 
 ## 5. Disk Resize
@@ -80,6 +81,13 @@ Google Persistent Disk büyütmek için önce disk boyutunu artırın:
 gcloud compute disks resize app-data-disk \
   --size 200GB \
   --zone europe-west1-b
+```
+
+Güncel disk boyutunu ve bağlı aygıtı doğrulayın.
+
+```bash
+gcloud compute disks list
+lsblk
 ```
 
 Host içinde filesystem'i büyütün:
@@ -101,12 +109,22 @@ gcloud compute disks snapshot app-data-disk \
   --snapshot-names app-data-disk-20260328
 ```
 
+Durumu kontrol edin. `READY` olmadan ilerlemeyin.
+
+```bash
+gcloud compute snapshots list
+```
+
 Snapshot'tan yeni disk oluşturma:
 
 ```bash
 gcloud compute disks create app-data-disk-restore \
   --source-snapshot app-data-disk-20260328 \
   --zone europe-west1-b
+```
+
+```bash
+gcloud compute disks list
 ```
 
 ## 7. Operational Notes

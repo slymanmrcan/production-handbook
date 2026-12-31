@@ -4,13 +4,13 @@
 
 ## 1. Kurulum
 
-Linux üzerinde resmi paket deposu veya tarball ile kurulabilir. En pratik yol çoğu Ubuntu/Debian sistemde apt deposudur.
+İlk kurulum için [Google paket deposunu](https://cloud.google.com/sdk/docs/install) kullanın. Sanal oturumda `handbook-lab` örnek projedir. Gerçek sistemde onaylı proje kimliğini kullanın. En pratik yol çoğu Ubuntu/Debian sistemde apt deposudur.
 
 ```bash
 sudo apt update
 sudo apt install -y apt-transport-https ca-certificates gnupg curl
-echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] http://packages.cloud.google.com/apt cloud-sdk main" | sudo tee /etc/apt/sources.list.d/google-cloud-sdk.list
-curl https://packages.cloud.google.com/apt/doc/apt-key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/cloud.google.gpg
+echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" | sudo tee /etc/apt/sources.list.d/google-cloud-sdk.list
+curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/cloud.google.gpg
 sudo apt update
 sudo apt install -y google-cloud-cli
 ```
@@ -26,7 +26,7 @@ gcloud --version
 ```bash
 gcloud auth login
 gcloud auth list
-gcloud config set project <PROJECT_ID>
+gcloud config set project handbook-lab
 gcloud config list
 ```
 
@@ -99,7 +99,7 @@ Google Cloud'da SSH genelde şu yollarla yönetilir:
 Basit senaryoda:
 
 ```bash
-gcloud compute ssh <INSTANCE_NAME> --zone <ZONE>
+gcloud compute ssh app-01 --zone europe-west1-b
 ```
 
 Bu komut:

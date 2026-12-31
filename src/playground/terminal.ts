@@ -3,6 +3,7 @@ import {
   type ConfigStep, type Progress, type Step, type TerminalStep,
 } from './exercise';
 import type { CatalogItem, Scenario } from './scenarios';
+import { exportProgress, importProgress, maxBackupSize } from './progress-transfer';
 
 const lessons = import.meta.glob<Scenario>('./scenarios/*.json', { import: 'default' });
 
@@ -595,7 +596,7 @@ export function setupPlayground(panel: HTMLElement) {
   });
 
   let trigger: HTMLButtonElement | undefined;
-  let focusLab: (() => void) | undefined;
+  let focusLab: ((name: string) => void) | undefined;
 
   function reveal(button: HTMLButtonElement) {
     // An earlier lesson may still be loading when the user changes modes.
@@ -604,7 +605,7 @@ export function setupPlayground(panel: HTMLElement) {
     trigger?.setAttribute('aria-expanded', 'false');
     trigger = button;
     trigger.setAttribute('aria-expanded', 'true');
-    const practiceLab = trigger === labButton;
+    const practiceLab = trigger === labButton || !!trigger.dataset.exam;
     panel.dataset.mode = practiceLab ? 'lab' : 'lesson';
     if (lab) lab.hidden = !practiceLab;
     panel.hidden = false;
@@ -628,29 +629,76 @@ export function setupPlayground(panel: HTMLElement) {
     if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) closePanel();
   });
 
-  if (lab && labButton) {
-    labButton.addEventListener('click', async () => {
-      if (labButton.hasAttribute('aria-busy')) return;
+  const labButtons = labButton ? [labButton] : launcher.querySelectorAll<HTMLButtonElement>('[data-exam]');
+  if (lab) for (const button of labButtons) {
+    button.addEventListener('click', async () => {
+      if (button.hasAttribute('aria-busy')) return;
+      const guide = button.dataset.exam ?? lab.dataset.guide!;
+      if (focusLab && guide !== lab.dataset.guide && !confirm('Diğer sınava geçerken mevcut sınav denemesi silinsin mi?')) return;
       const current = ++request;
       if (!focusLab) {
-        labButton.setAttribute('aria-busy', 'true');
+        button.setAttribute('aria-busy', 'true');
         try {
           const { setupLab } = await import('./lab-ui');
           if (current !== request) return;
+          lab.dataset.guide = guide;
           focusLab = setupLab(lab);
         } catch {
-          if (current === request) labButton.textContent = 'Yüklenemedi. Sayfayı yenile';
+          if (current === request) button.textContent = 'Yüklenemedi. Sayfayı yenile';
           return;
         } finally {
-          labButton.removeAttribute('aria-busy');
+          button.removeAttribute('aria-busy');
         }
       }
-      reveal(labButton);
-      focusLab();
+      lab.dataset.guide = guide;
+      reveal(button);
+      focusLab(guide);
     });
   }
 
   let refresh = false;
+  if (home) {
+    const file = launcher.querySelector<HTMLInputElement>('#progress-file')!;
+    const status = launcher.querySelector('#transfer-status')!;
+    launcher.querySelector('#export-progress')!.addEventListener('click', () => {
+      const blob = new Blob([exportProgress(scenarios,read)],{type:'application/json'});
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'sunucu-rehberi-ilerleme.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      status.textContent = 'İlerleme dosyası hazırlandı.';
+    });
+    launcher.querySelector('#import-progress')!.addEventListener('click', () => file.click());
+    file.addEventListener('change', async () => {
+      const source = file.files?.[0];
+      file.value = '';
+      if (!source) return;
+      let backup: ReturnType<typeof importProgress>;
+      try {
+        if (source.size > maxBackupSize) throw new Error('size');
+        backup = importProgress(await source.text(),scenarios,read);
+      } catch {
+        status.textContent = 'Dosya geçersiz, uyumsuz veya 512 KiB sınırını aşıyor. İlerleme değişmedi.';
+        return;
+      }
+      const count = backup.changes.size;
+      if (!count) { status.textContent = 'Daha ileri bir kayıt bulunamadı.'; return; }
+      if (!confirm(count + ' ders güncellensin mi? Daha ileri yerel kayıtlar korunacak.')) {
+        status.textContent = 'İçe aktarım iptal edildi.';
+        return;
+      }
+      if (panel.dataset.mode === 'lesson') closePanel();
+      for (const [id,record] of backup.changes) write('scenario:' + id,JSON.stringify(record));
+      if (backup.last) {
+        write('last',backup.last);
+        write('last-guide',null);
+      }
+      refresh = true;
+      updateLearning();
+      status.textContent = count + ' ders güncellendi.' + (warning.hidden ? '' : ' Depolama kullanılamıyor. Bu sekmeyi kapatmadan JSON indir.');
+    });
+  }
   function openCatalog(button: HTMLButtonElement, status = '', workshops = false) {
     reveal(button);
     if (related) related.checked = true;

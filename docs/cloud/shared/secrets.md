@@ -52,15 +52,16 @@ Env var yalnızca kısa ömürlü veya low-risk değerler için kabul edilebilir
 ### File Tabanlı Örnek
 
 ```bash
-install -d -m 0700 /etc/myapp
-install -m 0400 /dev/null /etc/myapp/db-password
+sudo install -d -m 0700 /etc/myapp
+sudo stat -c '%a %U %G %n' /etc/myapp
 ```
 
-Dosya okunacak kullanıcıya göre izin verin:
+Secret yöneticisinin dosyayı `root:root` ve `0400` ile oluşturmasını sağlayın. Mevcut dosyayı boş bir dosyayla değiştirmeyin. **Dene** içinde örnek dosya hazırdır.
 
 ```bash
-chown root:root /etc/myapp/db-password
-chmod 0400 /etc/myapp/db-password
+sudo chown root:root /etc/myapp/db-password
+sudo chmod 0400 /etc/myapp/db-password
+sudo test -s /etc/myapp/db-password
 ```
 
 Systemd kullanan servislerde:
@@ -112,11 +113,11 @@ Kontrol edilecekler:
 - env dosyaları veya credential dosyaları yanlış yerde mi
 - CI log'larında secret sızıntısı var mı
 
-Komutlar:
+Tarama yalnız dosya adlarını ve geçmişteki eşleşme sayısını verir. Arama komutunun kendisi de eşleşebilir. Sonuçları güvenli bir oturumda inceleyin.
 
 ```bash
-rg -n "password|secret|token|apikey|private_key|BEGIN .* PRIVATE KEY" . --glob '!site/**'
-history | tail -n 50
+rg -il --hidden "password|secret|token|apikey|private_key|BEGIN .* PRIVATE KEY" . --glob '!site/**' --glob '!.git/**'
+history | grep -Eic 'password|secret|token|apikey'
 find . -maxdepth 3 \( -name '.env' -o -name '*.pem' -o -name '*.key' -o -name 'credentials' \)
 ```
 
@@ -132,8 +133,8 @@ Minimum baseline:
 Kontrol:
 
 ```bash
-stat -c '%a %U %G %n' /etc/myapp/* 2>/dev/null
-find /run/secrets -maxdepth 1 -type f -exec stat -c '%a %U %G %n' {} \;
+sudo stat -c '%a %U %G %n' /etc/myapp/db-password
+sudo find /run/secrets -maxdepth 1 -type f -exec stat -c '%a %U %G %n' {} \;
 ```
 
 ## 8. Console Checkleri
@@ -152,10 +153,10 @@ Planlı geçişte zamanlanmış bir işin manuel denemesi başarılı olsa da ot
 
 | Kontrol | Komut / İşlem | Beklenen Sonuç |
 | :------ | :------------ | :------------- |
-| Repo'da secret taraması | `rg -n "password\|secret\|token\|apikey\|private_key\|BEGIN .* PRIVATE KEY" . --glob '!site/**'` | Beklenmeyen secret görünmemeli |
-| Shell history kontrolü | `history \| tail -n 50` | Hassas komutlar history'de olmamalı |
-| Secret dosya izinleri | `stat -c '%a %U %G %n' /etc/myapp/* 2>/dev/null` | 0400/0600 ve doğru owner görünmeli |
-| Runtime secret mount | `find /run/secrets -maxdepth 1 -type f -exec stat -c '%a %U %G %n' {} \;` | Secret mount'lar sıkı izinli olmalı |
+| Repo'da secret taraması | `rg -il --hidden "password\|secret\|token\|apikey\|private_key\|BEGIN .* PRIVATE KEY" . --glob '!site/**' --glob '!.git/**'` | Beklenmeyen secret görünmemeli |
+| Shell history kontrolü | `history \| grep -Eic 'password\|secret\|token\|apikey'` | Hassas komutlar history'de olmamalı |
+| Secret dosya izinleri | `sudo stat -c '%a %U %G %n' /etc/myapp/db-password` | 0400/0600 ve doğru owner görünmeli |
+| Runtime secret mount | `sudo find /run/secrets -maxdepth 1 -type f -exec stat -c '%a %U %G %n' {} \;` | Secret mount'lar sıkı izinli olmalı |
 | Cloud secret policy | Console | Versioning, revoke ve audit log açık olmalı |
 
 ## 10. No-Go Durumları

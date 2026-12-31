@@ -1,9 +1,12 @@
-import { createLab, type labs } from './lab';
+import { createLab, prepareLab } from './lab';
+import { launchExam, incidentExam } from './labs/exams';
 import { updateTables } from './terminal';
 
 export function setupLab(panel: HTMLElement) {
   const find = <T extends HTMLElement = HTMLElement>(selector: string) => panel.querySelector<T>(selector)!;
-  const start = () => createLab(panel.dataset.guide as keyof typeof labs);
+  let guide = panel.dataset.guide!;
+  const start = () => guide === 'exam-launch' ? prepareLab(launchExam()) :
+    guide === 'exam-incident' ? prepareLab(incidentExam()) : createLab(guide);
   const screen = find('#lab-screen');
   const prompt = find('#lab-prompt');
   const log = find('#lab-log');
@@ -153,6 +156,9 @@ export function setupLab(panel: HTMLElement) {
   }
 
   function reset() {
+    find('#lab-title').textContent = lab.title;
+    find('#lab-intro').textContent = lab.intro;
+    find('#lab-reset').textContent = guide === 'exam-incident' ? 'Yeni arıza seç' : 'Baştan başla';
     history.length = cursor = 0;
     input.value = draft = '';
     log.replaceChildren();
@@ -241,8 +247,13 @@ export function setupLab(panel: HTMLElement) {
   tip.addEventListener('click', () => showHint(tip));
   help.addEventListener('click', () => showHint(help));
 
-  find('#lab-title').textContent = lab.title;
-  find('#lab-intro').textContent = lab.intro;
   reset();
-  return focus;
+  return (next: string) => {
+    if (next !== guide) {
+      guide = next;
+      lab = start();
+      reset();
+    }
+    focus();
+  };
 }

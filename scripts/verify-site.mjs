@@ -60,6 +60,7 @@ for (const slug of ['index', ...guides]) {
   if (!pages.get(file)?.embedded) errors.push(`${file}: missing embedded practice panel`);
 }
 for (const id of ['playground', 'overall', 'resume', 'workshops', 'lab-search', 'lab-results', 'lab-matches',
+  'exam-launch', 'exam-incident', 'export-progress', 'import-progress', 'progress-file', 'lab', 'lab-prompt',
   'status-filter', 'config-fields', 'check-config', 'options', 'review-steps']) {
   if (!pages.get('index.html').ids.has(id)) errors.push(`Missing #${id} on the home page`);
 }

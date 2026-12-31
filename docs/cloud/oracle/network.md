@@ -133,11 +133,10 @@ Dogru dusunme sekli:
 3. Reserved IP'yi o private IP'ye ata.
 4. Gerektiginde baska private IP'ye tasi.
 
-CLI ile goruntuleme:
+Mevcut adresleri listeleyin. **Dene** içinde başlangıçta adres yoktur. Yeni adresi oluşturduktan sonra `PUBLIC_IP_ID` değerini örnek çıktıdan alın.
 
 ```bash
 oci network public-ip list --compartment-id "$C" --lifetime RESERVED --all
-oci network public-ip get --public-ip-id "$PUBLIC_IP_ID"
 ```
 
 CLI ile olusturma:
@@ -155,6 +154,12 @@ Baglama / tasima:
 oci network public-ip update \
   --public-ip-id "$PUBLIC_IP_ID" \
   --private-ip-id "$PRIVATE_IP_ID"
+```
+
+`ASSIGNED` durumunu ve hedef IP kimliğini doğrulayın.
+
+```bash
+oci network public-ip get --public-ip-id "$PUBLIC_IP_ID"
 ```
 
 ## 6. SSH ve Uzak Erisim Prensipleri

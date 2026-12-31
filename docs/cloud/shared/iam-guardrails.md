@@ -107,10 +107,10 @@ Bu maddeler çoğu zaman console üzerinden doğrulanır:
 
 ## 7. Local Kontroller
 
-Cloud provider'a girmeden önce local ortamda şu kontrolleri yapın:
+Eşleşen dosyaların yalnız adlarını listeleyin. Hataları ayrıca inceleyin. Dosya bulunmaması tek başına sızıntı olmadığını kanıtlamaz.
 
 ```bash
-rg -n "AKIA|BEGIN .* PRIVATE KEY|secret|token|password" ~/.aws ~/.oci ~/.config/gcloud ~/.ssh 2>/dev/null
+rg -il --hidden "AKIA|BEGIN .* PRIVATE KEY|secret|token|password" ~/.aws ~/.oci ~/.config/gcloud ~/.ssh
 stat -c '%a %U %G %n' ~/.ssh/id_* 2>/dev/null
 find ~/.config -maxdepth 3 -type f \( -name 'config' -o -name 'credentials' -o -name '*.json' \) 2>/dev/null | head
 ```
@@ -136,7 +136,7 @@ Beklenen:
 | :------ | :------------ | :------------- |
 | Root hesabı kontrolü | Console | Root üzerinde MFA açık olmalı, key olmamalı |
 | Admin ayrımı | Console | İnsan hesapları ile servis hesapları ayrı olmalı |
-| Local secret sızıntı taraması | `rg -n "AKIA\|BEGIN .* PRIVATE KEY\|secret\|token\|password" ~/.aws ~/.oci ~/.config/gcloud ~/.ssh 2>/dev/null` | Beklenmeyen secret görünmemeli |
+| Local secret sızıntı taraması | `rg -il --hidden "AKIA\|BEGIN .* PRIVATE KEY\|secret\|token\|password" ~/.aws ~/.oci ~/.config/gcloud ~/.ssh` | Beklenmeyen secret görünmemeli |
 | SSH key izinleri | `stat -c '%a %U %G %n' ~/.ssh/id_* 2>/dev/null` | Key dosyaları sıkı izinli olmalı |
 | Cloud config izi | `find ~/.config -maxdepth 3 -type f \( -name 'config' -o -name 'credentials' -o -name '*.json' \)` | Hangi kimlik dosyalarının kullanıldığı bilinmeli |
 

@@ -39,19 +39,15 @@ Google Cloud firewall, Linux içindeki UFW'den farklıdır. Bir paket sunucuya u
 
 ### Örnek ingress rule
 
-SSH, HTTP ve HTTPS için:
-
-- TCP 22 veya özel port
-- TCP 80
-- TCP 443
-
-`gcloud` ile örnek:
+SSH için yalnız yönetim kaynağınıza izin verin. `203.0.113.10/32` dokümantasyon adresidir. Gerçek adresinizle değiştirin. [VPC kurallarında](https://cloud.google.com/firewall/docs/using-firewalls) daha geniş bir izin varsa dar bir kural eklemek onu kaldırmaz. Önce mevcut kuralları ve hedef etiketlerini inceleyin. Kurtarma konsolu açıkken ikinci oturumda erişimi doğrulayın.
 
 ```bash
-gcloud compute firewall-rules create allow-ssh-http-https \
+gcloud compute firewall-rules list
+gcloud compute firewall-rules create allow-admin-ssh \
   --network default \
-  --allow tcp:22,tcp:80,tcp:443 \
-  --source-ranges 0.0.0.0/0
+  --allow tcp:22 \
+  --source-ranges 203.0.113.10/32 \
+  --target-tags app-server
 ```
 
 ## 3. Targeting: Tag ve Service Account
@@ -76,9 +72,11 @@ gcloud compute firewall-rules create allow-app \
 VM tarafında tag eklemek:
 
 ```bash
-gcloud compute instances add-tags <INSTANCE_NAME> \
-  --zone <ZONE> \
+gcloud compute instances add-tags app-01 \
+  --zone europe-west1-b \
   --tags app-server
+gcloud compute instances describe app-01 --zone europe-west1-b --format='get(tags.items)'
+gcloud compute firewall-rules list
 ```
 
 ## 4. Static External IP
@@ -142,7 +140,7 @@ Bir [ağ etiketi](https://docs.cloud.google.com/vpc/docs/add-remove-network-tags
 | Subnet listesi | `gcloud compute networks subnets list` | Bölgesel subnet görünmeli |
 | Firewall rule | `gcloud compute firewall-rules list` | Beklenen ingress rule görünmeli |
 | Reserved IP | `gcloud compute addresses list` | `RESERVED` external IP görünmeli |
-| Instance tag | `gcloud compute instances describe <INSTANCE_NAME> --zone <ZONE> --format='get(tags.items)'` | Hedef tag görünmeli |
+| Instance tag | `gcloud compute instances describe app-01 --zone europe-west1-b --format='get(tags.items)'` | Hedef tag görünmeli |
 | Host routing | `ip route` | Default route görünmeli |
 | DNS | `resolvectl status` | Resolver çalışıyor olmalı |
 

@@ -22,6 +22,7 @@ import { scriptSession } from './ubuntu-scripts.ts';
 import { observabilitySession } from './ubuntu-observability.ts';
 import { deliverySession } from './ubuntu-delivery.ts';
 import { storageSession } from './ubuntu-storage.ts';
+import { cloudSession } from './ubuntu-cloud.ts';
 import { readings } from './ubuntu-outputs.ts';
 import { workshops } from './workshops.ts';
 
@@ -34,7 +35,7 @@ const installable = new Set([
   'snapd','btop','dialog','vim','nano','unzip','zip','ncdu','tmux','screen','at','cpulimit','rkhunter','restic',
   'prometheus-node-exporter','sshguard','clamav','clamav-freshclam','update-notifier-common','testssl.sh',
   'apparmor','apparmor-utils','apparmor-profiles','auditd','audispd-plugins','wireguard-tools','netdata',
-  'python3-certbot-nginx', 'acl', 'lvm2', 'parted', 'netcat-openbsd', 'htop', 'lsof', 'dnsutils', 'logrotate', 'timeshift', 'wireguard', 'rsync', 'ripgrep', 'net-tools',
+  'python3-certbot-nginx', 'python3-venv', 'acl', 'lvm2', 'parted', 'netcat-openbsd', 'htop', 'lsof', 'dnsutils', 'logrotate', 'timeshift', 'wireguard', 'rsync', 'ripgrep', 'net-tools',
 ]);
 const servicePackages = new Map([
   ['crowdsec','crowdsec'], [bouncer + '-nftables',bouncer], ['falco',falcoUnit],
@@ -141,6 +142,8 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
   if (guide === 'security/monitoring')
     events.get('ssh')!.push('Jan 12 09:14:06 web-01 sshd[1204]: Accepted publickey for ops from 203.0.113.10 port 50814 ssh2');
   const variables = new Map<string,string>();
+  const provider = guide.startsWith('cloud/') ? cloudSession(guide,fs,lab.files,packages,variables) : undefined;
+  if (provider) examples = {};
   const docker = dockerSession(gateway ? 'security/docker-gateway' : guide, lab.files, fs, packages, running, variables, auditScript);
   const localeFile = '/etc/default/locale';
   fs.fixture(localeFile,'LANG=C.UTF-8\n');
@@ -211,7 +214,7 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
     if (setting) return () => {
       const value = (setting[2] ?? setting[3]).replace(/\$(\w+)/g, (_, name) => variable(name)).slice(0,4096);
       if (setting[1] === 'PATH') path = value;
-      else variables.set(setting[1],value);
+      if (setting[1] !== 'PATH' || provider) variables.set(setting[1],value);
       return '';
     };
     const alias = line.match(/^alias ([\w.]+)=(['"])([^'"]+)\2$/);
@@ -987,8 +990,10 @@ export function ubuntu(guide: string, examples: Record<string, string> = {}, com
         return fs.write(fs.cwd() + '/incident.txt',fs.user(),result + '\n',redirect[2] === '>>') ?? '';
       };
     }
-    const local = scripts?.(raw,cmd) ?? incident?.action(raw,cmd) ?? diagnostics?.action(raw,cmd) ?? recipe?.action(raw,cmd) ?? observation?.action(raw,cmd) ?? recovery?.(raw,cmd);
+    if (provider && /^export (AWS_PROFILE|OCI_CLI_PROFILE|PATH)=/.test(raw)) return shellSetting(raw);
+    const local = provider?.(raw) ?? scripts?.(raw,cmd) ?? incident?.action(raw,cmd) ?? diagnostics?.action(raw,cmd) ?? recipe?.action(raw,cmd) ?? observation?.action(raw,cmd) ?? recovery?.(raw,cmd);
     if (local) return local;
+    if (provider && /^(aws|oci|gcloud) /.test(cmd)) return;
     if (guide === 'reference/commands/docker' && cmd === "curl -fsS -o /dev/null -w '%{http_code}\\n' http://127.0.0.1:4000/readyz") return () =>
       !docker.online() ? fail('curl: (7) Failed to connect to 127.0.0.1 port 4000\n000',7) :
       docker.serving('db') ? '200' : fail('curl: (22) The requested URL returned error: 503\n503',22);

@@ -40,11 +40,11 @@ Uygulamanız hafifse gereksiz büyük instance açmayın. CPU credit davranış�
 
 ### Key Pair
 
-Ed25519 veya RSA key pair oluşturun. Private key'i lokalinizde saklayın.
+Ed25519 veya RSA key pair oluşturun. Private key'i lokalinizde saklayın. Örnek IP’yi kendi adresinizle değiştirin. Sunucu parmak izini sağlayıcı konsoluyla karşılaştırın. **Dene** gerçek bağlantı kurmaz.
 
 ```bash
 chmod 400 aws-prod.pem
-ssh -i aws-prod.pem ubuntu@<public-ip>
+ssh -i aws-prod.pem ubuntu@203.0.113.20
 ```
 
 ### IAM Role
@@ -98,12 +98,11 @@ Data disk ayrı olacaksa root volume'u aşırı büyütmeyin.
 
 İlk boot'ta hafif hazırlık için user data kullanılabilir:
 
-```bash
+```bash title="user-data.sh" frame="code"
 #!/bin/bash
-set -euo pipefail
-apt update
-apt full-upgrade -y
-apt install -y fail2ban ufw curl git
+set -Eeuo pipefail
+apt-get update
+apt-get install -y fail2ban ufw curl git
 ```
 
 Kritik sır:
@@ -117,7 +116,7 @@ Kritik sır:
 Instance ayağa kalkınca kontrol listesi:
 
 ```bash
-ssh -i aws-prod.pem ubuntu@<public-ip>
+ssh -i aws-prod.pem ubuntu@203.0.113.20
 hostnamectl
 lsblk
 cloud-init status --long
@@ -207,7 +206,7 @@ curl -H "X-aws-ec2-metadata-token: $TOKEN" -s http://169.254.169.254/latest/meta
 | Kontrol | Komut | Beklenen Sonuç |
 | :------ | :---- | :------------- |
 | Instance durumu | `aws ec2 describe-instance-status --instance-ids <id> --include-all-instances` | `ok` durumları dönmeli |
-| SSH erişimi | `ssh -i aws-prod.pem ubuntu@<public-ip>` | Giriş başarılı olmalı |
+| SSH erişimi | `ssh -i aws-prod.pem ubuntu@203.0.113.20` | Giriş başarılı olmalı |
 | Cloud-init | `cloud-init status --long` | `status: done` görünmeli |
 | Disk görünürlüğü | `lsblk` | Root volume ve ek diskler görünmeli |
 | Dinleyen servisler | `sudo ss -tulpn` | Beklenen portlar görünmeli |

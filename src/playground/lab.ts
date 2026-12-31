@@ -869,13 +869,15 @@ export const labs: Record<string, { create: () => Lab }> = {
 };
 
 export function createLab(guide: keyof typeof labs) {
-  const lab = labs[guide].create();
+  return prepareLab(labs[guide].create(), workshops[guide]?.check);
+}
+
+export function prepareLab(lab: Lab, check?: string) {
   const home = '/home/ops/';
   const commands = lab.help.split('\n');
   const edit = [...lab.files.keys()].flatMap(path =>
     [`cat ${path}`, path.startsWith(home) ? `nano ${path.slice(home.length)}` : `sudo nano ${path}`]);
-  const task = workshops[guide];
-  commands.splice(task ? commands.indexOf(task.check) : commands.length, 0, ...edit);
+  commands.splice(check ? commands.indexOf(check) : commands.length, 0, ...edit);
   commands.push('clear');
   function hintParts(text: string) {
     // A workshop's example file can itself contain commands. Only offer the editor command.

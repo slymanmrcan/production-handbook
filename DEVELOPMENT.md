@@ -17,6 +17,8 @@ npm ci
 npm run dev
 npm test
 npm run build
+npm run test:inline
+npm run test:linux
 npm run preview
 ```
 
@@ -130,6 +132,16 @@ Docker alıştırmasında `docker inspect -f '{{json .HostConfig.LogConfig}}' or
 
 Compose alıştırmasında temel servisler hazırdır. `nano compose.override.yaml` ile yalnız ağları ve sağlık bağımlılığını yazın. `docker compose config --quiet` ile YAML'ı ve alıştırmanın kurallarını denetleyin. Önce hatalı bir girinti, ardından **İpucu** içindeki örneği deneyin. Doğrulama sonrası dosyayı değiştirirseniz `docker compose up -d --wait` tekrar denetim istemeli. Cron ve DNS alıştırmalarındaki `sleep` komutları gerçek bekleme yapmadan sanal saati ilerletir.
 
+**Bulut komutları ve sınavlar**
+
+[Bulut simülasyonu](src/playground/ubuntu-cloud.ts) belgelenen komutları hesap, oturum, ağ ve VM durumuyla eşleştirir. [Disk modeli](src/playground/ubuntu-cloud-storage.ts) sağlayıcı kapasitesini, bağlantıyı, dosya sistemini ve mount durumunu ayrı izler. Sayfalar bağımsızdır. Örnek adresler ve kimlikler sabittir. API çağrısı, gerçek anahtar üretimi veya ücretli işlem yapılmaz. `node --test tests/ubuntu-cloud.test.mjs` ile olumlu ve olumsuz akışları sınayın.
+
+Ana sayfadaki iki [uygulamalı sınav](src/playground/labs/exams.ts) aynı sanal terminal bileşenini kullanır. Kurulum sınavı anahtar erişimi, Docker deposu, DNS ve incelenmiş bir Compose dosyası bulunan Ubuntu makinesinde başlar. Sanal Nginx taslağındaki portu düzelttikten sonra `sudo nginx -t` çalıştırın. Dosyayı tekrar değiştirince yüklemenin engellendiğini kontrol edin. Arıza sınavı DNS, sertifika, durmuş konteyner, dolu disk veya Nginx hizmeti arasından seçim yapar. Aynı bulgu tek başına müdahale izni vermez. Beş arızayı da `node --test tests/exams.test.mjs` ile tekrarlanabilir biçimde sınayın.
+
+**İlerleme aktarımı**
+
+Ana sayfadaki **İlerlemeyi taşı** yalnız bilinen senaryo kimliklerini, adım ve cevap indekslerini, varsa mini test seçimini, adım sayısını ve son ders kimliğini aktarır. Dosya biçimi `production-handbook:progress:1`, üst sınır 512 KiB. Sanal dosyalar, sınavlar, komut geçmişi ve serbest metin aktarılmaz. Dosyanın tamamı doğrulandıktan sonra kullanıcının onayıyla daha ileri kayıtlar birleştirilir. Eşit adımda yerel cevaplar korunur. Eksik mini test seçimi aynı konumdaki kayıttan tamamlanabilir. `node --test tests/progress-transfer.test.mjs` ile eski ders uzunluğunu ve hatalı dosya reddini doğrulayın.
+
 **Mevcut dersleri genişletme**
 
 Yayımlanmış bir dersin `id` değerini ve adım sırasını koruyun. Yeni adımları sona ekleyin. İlk genişletmede `previousStepCount` alanına yayımlanan eski adım sayısını yazın. Eski kayıtlar yanıtları sayısal konumlarıyla sakladığı için alternatifleri silmeyin veya yeniden sıralamayın. Ek komutları listenin sonuna koyun.
@@ -173,7 +185,11 @@ Simülasyon komutları çalıştırmaz ve girdileri sunucuya göndermez. `localS
 
 ## 7. CI/CD ve yayın
 
-[GitHub Actions akışı](.github/workflows/build.yml), pull request’lerde ve `main` dalında kilitli bağımlılıkları kurar. `npm test` geçerse üretim derlemesini çalıştırır. `main` derlemesinin doğrulanmış `dist/` çıktısı GitHub Pages’e yayınlanır.
+[GitHub Actions akışı](.github/workflows/build.yml), pull request’lerde ve `main` dalında kilitli bağımlılıkları kurar. `npm test` sonrasında üretim derlemesini çalıştırır. `npm run test:inline` her terminal bloğunda tüm komutların simülasyonda tanınmasını zorunlu kılar. Bir betiğin tamamını çalıştırılabilir tek komut olarak sunmayın. Dosya içeriklerinde `frame="code"` kullanın.
+
+`npm run test:linux` için Docker gerekir. Ubuntu 22.04, Ubuntu 24.04 ve Debian 12 üzerinde altı Bash betiğinin söz dizimi, yetki ve girdi kontrolleri ile sistem sağlık ölçümleri sınanır. İmaj hazırlığında paketler indirilir. Deneme sırasında ağ, host dizinleri ve Docker soketi bağlanmaz. Betikler yetkisiz kullanıcıyla çalışır. Kök inode sayısı raporlanmıyorsa hata yolu ve ayrı bir geçici dosya sistemi sınanır. [PostgreSQL testi](tests/linux-postgres.sh) betiklerden alınan veritabanı komutlarını tek kullanımlık yerel kümede çalıştırır. Tam yetkili bootstrap, canlı SSH değişikliği, bakım temizliği ve gerçek Docker dağıtımı bu testin dışındadır.
+
+`main` derlemesinin doğrulanmış `dist/` çıktısı GitHub Pages’e yayınlanır.
 
 İlk Starlight yayınından önce repoda **Settings → Pages → Build and deployment → Source → GitHub Actions** seçili olmalıdır. Yayın yolu [`astro.config.mjs`](astro.config.mjs) içindeki `/production-handbook` taban adresini kullanır.
 

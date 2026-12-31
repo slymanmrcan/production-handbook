@@ -54,6 +54,10 @@ for (const file of readdirSync('dist', { recursive: true })) {
     if (!pre) continue;
     const rows = [...nodes(pre, 'div')].filter(e => attr(e, 'class')?.split(' ').includes('code')).map(text);
     const { lines, actions } = runnableLines(rows, available);
+    if (process.argv.includes('--strict') && (!actions.length || actions.length !== lines.length)) {
+      console.error(guide + ' · ' + lines.filter(line => !actions.includes(line)).map(line => line.text).join(' / '));
+      process.exitCode = 1;
+    }
     supported += actions.length;
     if (!actions.length) none++;
     else if (actions.length === lines.length) full++;
@@ -79,3 +83,4 @@ for (const [command,guides] of [...missing].sort(([a],[b]) => a.localeCompare(b)
   console.log([...guides].join(', '), '·', command);
 }
 console.log({ total: full + partial + none, full, partial, none, supported });
+if (process.argv.includes('--strict') && !full) throw new Error('Terminal bloğu bulunamadı.');

@@ -57,7 +57,7 @@ sudo blkid
 
 ## 5. İlk Kurulum
 
-Sadece boş disk için:
+`VOL` veri diskinin kimliği olmalı. `lsblk` ve `blkid` çıktısını envanterle karşılaştırın. Yalnız yeni, boş ve bağlı olmayan veri diskini biçimlendirin. **Dene** içinde disk boştur.
 
 ```bash
 sudo mkfs.ext4 /dev/nvme1n1
@@ -104,32 +104,20 @@ EBS volume boyutunu AWS tarafında büyüttükten sonra Linux içinde de filesys
 
 ### 1. Disk Boyutunu AWS'de Artır
 
-`modify-volume` veya console ile hacmi büyütün.
-
-Kontrol:
+Önce yedek alın. `VOL` ile örnekteki `/dev/nvme1n1` eşleşmesini doğrulayın. Aşağıdaki işlem ek maliyet oluşturur. Onaydan sonra 50 GiB veri diskini 100 GiB’a büyütün. Yeni boyut görünmeden dosya sistemine geçmeyin.
 
 ```bash
-aws ec2 describe-volumes --volume-ids <vol-id> --output table
+aws ec2 modify-volume --volume-id "$VOL" --size 100
+aws ec2 describe-volumes --volume-ids "$VOL" --output table
+lsblk
 ```
 
-### 2. Partition Büyüt
+### 2. Dosya sistemini büyütün
+
+Bu örnekte [ext4 doğrudan veri diski üzerindedir](https://docs.aws.amazon.com/ebs/latest/userguide/recognize-expanded-volume-linux.html). Bölüm, LVM veya XFS varsa durun ve [uygun yolu seçin](../../how-to/storage-lvm.md).
 
 ```bash
-sudo growpart /dev/nvme0n1 1
-```
-
-### 3. Filesystem Büyüt
-
-ext4 için:
-
-```bash
-sudo resize2fs /dev/nvme0n1p1
-```
-
-xfs için:
-
-```bash
-sudo xfs_growfs /data
+sudo resize2fs /dev/nvme1n1
 ```
 
 ### Verify
@@ -146,10 +134,12 @@ Snapshot, EBS volume'un noktasal yedeğidir. Backup stratejisinin temel parças�
 ### Snapshot Oluşturma
 
 ```bash
-aws ec2 create-snapshot --volume-id <vol-id> --description "prod-data-snapshot"
+aws ec2 create-snapshot --volume-id "$VOL" --description "prod-data-snapshot"
 ```
 
 ### Snapshot Listeleme
+
+`SNAP` değerini dönen snapshot kimliğinden alın. **Dene** içinde listeleme anında sanal işlem tamamlanır.
 
 ```bash
 aws ec2 describe-snapshots --owner-ids self --output table

@@ -1,88 +1,38 @@
 # OCI CLI (Command Line Interface)
 
-OCI CLI, panelde tek tek tıklamak yerine altyapı nesnelerini terminalden yönetmek icin kullanilir. Bu dokumanin hedefi "ilk kurulum" degil; tekrarlanabilir, denetlenebilir ve production'a uygun komut kaliplari vermektir.
+Bu örnekte bir operatör bilgisayarından OCI kaynaklarını yöneteceksiniz. **Dene** yalnız sanal bir profil ve örnek OCID değerleri kullanır. Gerçek anahtar, parola veya hesap bilgisi girmeyin.
 
 ## 1. Kurulum
 
-OCI CLI Python tabanlidir. Linux'ta en pratik yol resmi kurulum script'ini calistirmaktir:
+Ubuntu veya Debian üzerinde Python sanal ortamı kullanın. [Oracle’ın manuel kurulum adımlarından](https://docs.oracle.com/en-us/iaas/Content/API/SDKDocs/climanualinst.htm) Python uyumluluğunu kontrol edin. `OCI_VERSION` için onayladığınız tam paket sürümünü seçin. Örnekte bu değişken hazırdır.
 
 ```bash
-bash -c "$(curl -L https://raw.githubusercontent.com/oracle/oci-cli/master/scripts/install/install.sh)"
-```
-
-Kurulumdan sonra versiyonu kontrol edin:
-
-```bash
+sudo apt update
+sudo apt install -y python3-venv
+python3 -m venv ~/.oci-cli
+~/.oci-cli/bin/python -m pip install "oci-cli==${OCI_VERSION:?}"
+export PATH="$HOME/.oci-cli/bin:$PATH"
 oci --version
 ```
 
-Eger sistemde birden fazla Python kurulumu varsa, CLI'yi ayri bir profile veya sanal ortama kurup kullanmak daha temizdir. Server yönetimi icin tek onemli nokta: `oci` komutunun PATH icinde olmasi.
+## 2. Kimlik doğrulama ve profil
 
-## 2. Kimlik Dogrulama ve Config
-
-CLI, API key tabanli calisir. En saglam is akisi su sekildedir:
-
-1. Lokal makinede bir anahtar cifti olusturun.
-2. Public key'i OCI kullanicinizin API Keys bolumune ekleyin.
-3. CLI config dosyasini olusturun.
-
-Anahtar olusturma:
-
-```bash
-ssh-keygen -t ed25519 -a 100 -f ~/.oci/oci_api_key
-```
-
-> [!NOTE]
-> OCI tarafinda bu anahtar, instance'a SSH ile girmek icin degil, API cagri yetkilendirmesi icindir. SSH anahtari ve OCI API anahtari ayni sey degildir.
-
-Config olusturma:
+İlk kurulumda [OCI yapılandırma sihirbazını](https://docs.oracle.com/en-us/iaas/Content/API/SDKDocs/cliinstall.htm) kullanın. Mevcut bir profili veya anahtarı ezmeyin. Sihirbaza kullanıcı ve tenancy OCID değerlerini, bölgeyi ve anahtar dizinini girin. Yeni anahtar çifti oluşturmayı seçin ve özel anahtarı parola ile koruyun.
 
 ```bash
 oci setup config
+chmod 600 ~/.oci/config ~/.oci/oci_api_key.pem
 ```
 
-Komut sizden tipik olarak sunlari ister:
-
-- User OCID
-- Tenancy OCID
-- Region
-- API key dosya yolu
-- Key fingerprint
-
-Varsayilan config yolu:
+[API imzalama anahtarı](https://docs.oracle.com/en-us/iaas/Content/API/Concepts/apisigningkey.htm) PEM biçiminde en az 2048 bit RSA olmalı. Yalnız açık anahtarı OCI Console → API Keys bölümüne yükleyin. SSH erişimi için ayrı bir anahtar kullanın. Console'daki parmak izi ile `~/.oci/config` içindeki `fingerprint` alanını karşılaştırın. Dosya yollarını sihirbazdaki seçimlerinize uyarlayın.
 
 ```bash
-~/.oci/config
-```
-
-Ornek profile kullanimi:
-
-```ini
-[DEFAULT]
-user=ocid1.user.oc1..aaaa...
-fingerprint=aa:bb:cc:dd:ee:ff
-key_file=/home/you/.oci/oci_api_key
-tenancy=ocid1.tenancy.oc1..aaaa...
-region=eu-frankfurt-1
-```
-
-Birden fazla ortam icin ayrica profile tutun:
-
-```ini
-[prod]
-user=ocid1.user.oc1..aaaa...
-fingerprint=aa:bb:cc:dd:ee:ff
-key_file=/home/you/.oci/prod_api_key
-tenancy=ocid1.tenancy.oc1..aaaa...
-region=eu-frankfurt-1
-```
-
-Kullanim:
-
-```bash
-export OCI_CLI_PROFILE=prod
+stat -c '%a %n' ~/.oci/config ~/.oci/oci_api_key.pem
+export OCI_CLI_PROFILE=DEFAULT
 oci iam availability-domain list
 ```
+
+İki dosya için de `600` bekleyin. Listeleme başarılıysa tenancy ve bölgeyi doğrulayın. Aşağıdaki örneklerde `C` hedef compartment OCID değeridir. Diğer kimlikleri aynı ortamın envanterinden alın.
 
 ## 3. OCI CLI Calisma Modeli
 
@@ -124,7 +74,9 @@ oci bv volume list --compartment-id "$C" --all
 oci network public-ip list --compartment-id "$C" --lifetime RESERVED --all
 ```
 
-### Instance uzerinde temel isler
+### Instance üzerinde temel işlemler
+
+Bunlar ayrı seçeneklerdir. Bakım onayı olmadan çalıştırmayın. `RESET` ve `STOP` kesintiye ve kaydedilmemiş verinin kaybına yol açabilir. İşlemden sonra durumunu listeden tekrar kontrol edin.
 
 ```bash
 oci compute instance action --instance-id "$INSTANCE_ID" --action RESET
@@ -135,7 +87,11 @@ oci compute instance action --instance-id "$INSTANCE_ID" --action START
 
 ### VCN ve firewall kurallari
 
-Security list kuralini dosyadan gondermek daha guvenlidir:
+Önce mevcut kuralları kaydedin. Tek HTTPS kuralı içeren örneği yalnız boş bir laboratuvar listesinde kullanın. Mevcut listede güncelleme tüm giriş kurallarının yerini alır.
+
+```bash
+oci network security-list get --security-list-id "$SECURITY_LIST_ID"
+```
 
 `ingress-443.json`
 
@@ -164,9 +120,10 @@ oci network security-list update \
   --ingress-security-rules file://ingress-443.json
 ```
 
-NSG tarafinda da ayni mantik gecerli:
+Güncel listeyi tekrar okuyun. NSG kurallarını ayrıca kontrol edin.
 
 ```bash
+oci network security-list get --security-list-id "$SECURITY_LIST_ID"
 oci network nsg rules list --nsg-id "$NSG_ID" --all
 ```
 
@@ -203,7 +160,12 @@ Uzun payload'lari komut satirina yazmayin. Dosya kullanin.
 
 Sik kullanilan desen:
 
-`payload.json` icinde security list icin tutmak istediginiz tam ingress rule set'i saklayin:
+`payload.json` içinde tam giriş kuralı kümesini saklayın. **Dene** yalnız yukarıdaki HTTPS örneğini kabul eder. Gerçek ortamda hedefin yalnız edge sunuculara ait olduğunu ve mevcut izinlerin korunduğunu doğrulayın.
+
+```bash
+nano payload.json
+oci network security-list get --security-list-id "$SECURITY_LIST_ID"
+```
 
 ```bash
 oci network security-list update \
@@ -235,8 +197,8 @@ Lokal config dogrulama:
 
 ```bash
 test -f ~/.oci/config && echo ok
-test -f ~/.oci/oci_api_key && echo ok
-ssh-keygen -lf ~/.oci/oci_api_key.pub
+test -f ~/.oci/oci_api_key.pem && echo ok
+stat -c '%a %n' ~/.oci/config ~/.oci/oci_api_key.pem
 ```
 
 ## 7. Sorun Cozme Notlari

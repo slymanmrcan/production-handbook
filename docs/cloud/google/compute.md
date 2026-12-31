@@ -56,22 +56,23 @@ Bu akışın düzgün çalışması için:
 
 ## 4. Uygulama Servisi İçin Temel Host Hazırlığı
 
-Instance açıldıktan sonra tipik host hazırlığı:
+Örnekte `app-01` dış trafiği karşılayan reverse proxy sunucusudur. SSH kuralındaki örnek IP’yi kendi yönetim IP’nizle değiştirin. Önce [VPC kurallarını](networking.md) inceleyin. Sağlayıcı konsolunu ve ilk oturumu açık tutun. UFW etkinleşince ikinci terminalden anahtarla giriş yapabildiğinizi doğrulayın.
 
 ```bash
 sudo apt update
 sudo apt full-upgrade -y
 sudo apt install -y ufw curl git
 sudo ufw default deny incoming
-sudo ufw allow 22/tcp
+sudo ufw allow from 203.0.113.10 to any port 22 proto tcp
 sudo ufw allow 80/tcp
 sudo ufw allow 443/tcp
 sudo ufw enable
+sudo ufw status verbose
 ```
 
 ## 5. Metadata ve Startup Script
 
-Basit bootstrap için startup script kullanabilirsiniz.
+Yalnız içeriğini denetlediğiniz `startup.sh` dosyasını kullanın. **Dene** içinde dosya hazırdır. Bu ve sonraki `gcloud` işlemlerini yönetim makinesinden yapın.
 
 ```bash
 gcloud compute instances add-metadata app-01 \
@@ -88,10 +89,13 @@ Başlangıç scripti şunları yapabilir:
 
 ## 6. Stop / Start / Reboot
 
+Bu işlemler kesintiye yol açar. Bakım onayı olmadan uygulamayın. `reset` son çaredir. Her işlemden sonra durum geçişinin tamamlanmasını bekleyin.
+
 ```bash
 gcloud compute instances stop app-01 --zone europe-west1-b
 gcloud compute instances start app-01 --zone europe-west1-b
 gcloud compute instances reset app-01 --zone europe-west1-b
+gcloud compute instances list
 ```
 
 `reset` daha serttir; kısa bir reboot gibi düşünün.
@@ -119,7 +123,7 @@ gibi durumlarda değerlidir.
 | :------ | :---- | :------------- |
 | Instance oluştu mu | `gcloud compute instances list` | `app-01` görünmeli |
 | SSH çalışıyor mu | `gcloud compute ssh app-01 --zone europe-west1-b` | Giriş yapılabilmeli |
-| Restart mümkün mü | `gcloud compute instances reset app-01 --zone europe-west1-b` | Instance yeniden ayağa kalkmalı |
+| Çalışıyor mu | `gcloud compute instances list` | Instance yeniden ayağa kalkmalı |
 | Host kontrolü | `hostnamectl` | Beklenen hostname görünmeli |
 | Cloud-init logu | `cloud-init status --long` | `done` veya beklenen state görünmeli |
 
