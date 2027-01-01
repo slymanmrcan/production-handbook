@@ -1,32 +1,32 @@
 # Oracle Block Volume: Ekstra Depolama
 
-Block Volume, boot disk'ten bagimsiz veri alani icin kullanilir. Uygulama verisi, Docker data-root, database dosyalari ve log arşivi gibi kalici veri icin dogru model budur.
+Block Volume, boot disk'ten bağımsız veri alanı için kullanılır. Uygulama verisi, Docker data-root, database dosyaları ve log arşivi gibi kalıcı veri için doğru model budur.
 
 Temel prensip:
 
-- Boot volume isletim sistemi icindir.
-- Block volume veri icindir.
-- Disk bozulursa veya instance yeniden kurulur ise veri katmani ayrik kalir.
+- Boot volume işletim sistemi içindir.
+- Block volume veri içindir.
+- Disk bozulursa veya instance yeniden kurulur ise veri katmanı ayrık kalır.
 
-## 1. Ne Zaman Block Volume Kullanilir?
+## 1. Ne Zaman Block Volume Kullanılır? { #1-ne-zaman-block-volume-kullanilir }
 
-Asagidaki senaryolarda ayrik block volume dusunulmelidir:
+Aşağıdaki senaryolarda ayrık block volume düşünülmelidir:
 
 - Docker image / container data saklama
-- PostgreSQL / MySQL / MariaDB data dosyalari
-- Uygulama upload klasorleri
-- Uzun omurlu log ve backup staging alanlari
-- Tek bir boot volume'a sigmayan veri
+- PostgreSQL / MySQL / MariaDB data dosyaları
+- Uygulama upload klasörleri
+- Uzun ömürlü log ve backup staging alanları
+- Tek bir boot volume'a sığmayan veri
 
-Boot volume uzerine dogrudan veri koymak hizli baslatir ama operasyonu zorlastirir. Sunucu tekrar kuruldugunda veri tasimasi daha zahmetli olur.
+Boot volume üzerine doğrudan veri koymak hızlı başlatır ama operasyonu zorlaştırır. Sunucu tekrar kurulduğunda veri taşıması daha zahmetli olur.
 
-## 2. Volume Olusturma
+## 2. Volume Oluşturma
 
-Panelden olustururken dikkat edilmesi gerekenler:
+Panelden oluştururken dikkat edilmesi gerekenler:
 
-- Instance ile ayni `Availability Domain` icinde olmalı
-- Gerekli kapasiteyi ilk gunden planlayin
-- Tum veri icin tek volume veya ayrik volume stratejisi secin
+- Instance ile aynı `Availability Domain` içinde olmalı
+- Gerekli kapasiteyi ilk günden planlayın
+- Tüm veri için tek volume veya ayrık volume stratejisi seçin
 
 CLI ile listeleme:
 
@@ -35,32 +35,32 @@ oci bv volume list --compartment-id "$C" --all
 oci bv volume get --volume-id "$VOLUME_ID"
 ```
 
-## 3. Attach Mantigi
+## 3. Attach Mantığı { #3-attach-mantigi }
 
-Block volume, instance'a baglanir. Iki yaygin attach tipi vardir:
+Block volume, instance'a bağlanır. İki yaygın attach tipi vardır:
 
-- `Paravirtualized`: Daha basit operasyon, cogu standart Linux kurulumunda yeterli
-- `iSCSI`: Ayrik device mantigi, ek baglanti adimlari gerekir
+- `Paravirtualized`: Daha basit operasyon, çoğu standart Linux kurulumunda yeterli
+- `iSCSI`: Ayrık device mantığı, ek bağlantı adımları gerekir
 
-Yeni baslayanlar icin operasyon basitligi nedeniyle paravirtualized genelde yeterlidir. iSCSI gerekiyorsa attachment sonrasinda sunucuda ek connect adimlari calistirilir.
+Yeni başlayanlar için operasyon basitliği nedeniyle paravirtualized genelde yeterlidir. iSCSI gerekiyorsa attachment sonrasında sunucuda ek connect adımları çalıştırılır.
 
-### Attach listesini goruntuleme
+### Attach listesini görüntüleme
 
 ```bash
 oci compute volume-attachment list --compartment-id "$C" --instance-id "$INSTANCE_ID" --all
 ```
 
-### Attach islemi
+### Attach işlemi
 
-Console'dan attach edebileceginiz gibi CLI da kullanabilirsiniz. Komut tipi attachment tipine gore degisir. En pratik is akisi:
+Console'dan attach edebileceğiniz gibi CLI da kullanabilirsiniz. Komut tipi attachment tipine göre değişir. En pratik iş akışı:
 
-1. Volume'u olustur
+1. Volume'u oluştur
 2. Instance'a attach et
-3. Linux tarafinda disk gorunuyor mu bak
-4. Dosya sistemi olustur
+3. Linux tarafında disk görünüyor mu bak
+4. Dosya sistemi oluştur
 5. UUID ile mount et
 
-Paravirtualized attach ornegi:
+Paravirtualized attach örneği:
 
 ```bash
 oci compute volume-attachment attach-paravirtualized-volume \
@@ -68,7 +68,7 @@ oci compute volume-attachment attach-paravirtualized-volume \
   --volume-id "$VOLUME_ID"
 ```
 
-iSCSI attach ornegi:
+iSCSI attach örneği:
 
 ```bash
 oci compute volume-attachment attach-iscsi-volume \
@@ -77,21 +77,21 @@ oci compute volume-attachment attach-iscsi-volume \
 ```
 
 > [!NOTE]
-> iSCSI kullanirsaniz attach sonrasi baglanti komutlarini da calistirmaniz gerekir. Bu komutlar attachment detayinda verilir. Paravirtualized model genelde daha az operasyonel adim ister.
+> iSCSI kullanırsanız attach sonrası bağlantı komutlarını da çalıştırmanız gerekir. Bu komutlar attachment detayında verilir. Paravirtualized model genelde daha az operasyonel adım ister.
 
-## 4. Diski Goruntuleme ve Hazirlama
+## 4. Diski Görüntüleme ve Hazırlama { #4-diski-goruntuleme-ve-hazirlama }
 
-Attach tamamlandiktan sonra sunucu icinde disk gorunur:
+Attach tamamlandıktan sonra sunucu içinde disk görünür:
 
 ```bash
 lsblk
 sudo blkid
 ```
 
-Diskin adini tahmin etmeyin. `lsblk` ile gercek device adini bulun. OCI tarafinda isimler reboot veya yeniden attach sonrası degisebilir.
+Diskin adını tahmin etmeyin. `lsblk` ile gerçek device adını bulun. OCI tarafında isimler reboot veya yeniden attach sonrası değişebilir.
 
 > [!WARNING]
-> Asagidaki format islemi diskteki tum veriyi siler. Yalnizca yeni volume icin uygulayin.
+> Aşağıdaki format işlemi diskteki tüm veriyi siler. Yalnızca yeni volume için uygulayın.
 
 ### ext4 ile formatlama
 
@@ -105,9 +105,9 @@ sudo mkfs.ext4 /dev/sdb
 sudo mkfs.xfs /dev/sdb
 ```
 
-## 5. Mount ve Kalici Hale Getirme
+## 5. Mount ve Kalıcı Hale Getirme { #5-mount-ve-kalici-hale-getirme }
 
-Mount noktasi olusturun:
+Mount noktası oluşturun:
 
 ```bash
 sudo mkdir -p /mnt/data
@@ -120,18 +120,18 @@ sudo blkid -s UUID -o value /dev/sdb
 sudo nano /etc/fstab
 ```
 
-`/etc/fstab` icin UUID kullanin:
+`/etc/fstab` için UUID kullanın:
 
 ```ini
 UUID=<UUID-BURAYA>  /mnt/data  ext4  defaults,noatime,_netdev,nofail  0  2
 ```
 
-Parametrelerin anlami:
+Parametrelerin anlamı:
 
-- `defaults`: standart mount secenekleri
-- `noatime`: gereksiz yazma azalir
-- `_netdev`: ag baglantisi hazir olmadan mount etme
-- `nofail`: boot sirasinda volume yoksa sistemi kilitleme
+- `defaults`: standart mount seçenekleri
+- `noatime`: gereksiz yazma azalır
+- `_netdev`: ağ bağlantısı hazır olmadan mount etme
+- `nofail`: boot sırasında volume yoksa sistemi kilitleme
 
 Test:
 
@@ -140,27 +140,27 @@ sudo mount -a
 df -hT | grep /mnt/data
 ```
 
-Eger xfs kullandiysaniz fstab satirindaki dosya sistemi tipi `xfs` olmali.
+Eğer xfs kullandıysanız fstab satırındaki dosya sistemi tipi `xfs` olmalı.
 
 ## 6. Erişim ve Yetki
 
-Varsayilan olarak mount edilen klasor root'a aittir. Uygulama kullanicisina yetki verin:
+Varsayılan olarak mount edilen klasör root'a aittir. Uygulama kullanıcısına yetki verin:
 
 ```bash
 sudo chown deployer:deployer /mnt/data
 sudo chmod 750 /mnt/data
 ```
 
-Docker data-root veya servis kullanicisi icin ayrik grup modeli kuruyorsaniz sahibini o gruba verin.
+Docker data-root veya servis kullanıcısı için ayrık grup modeli kuruyorsanız sahibini o gruba verin.
 
-## 7. Volume Buyutme / Extend
+## 7. Volume Büyütme / Extend
 
-Block volume buyutme iki asamada olur:
+Block volume büyütme iki aşamada olur:
 
-1. OCI tarafinda volume kapasitesini artirirsiniz
-2. Linux tarafinda filesystem'i buyutursunuz
+1. OCI tarafında volume kapasitesini artırırsınız
+2. Linux tarafında filesystem'i büyütürsünüz
 
-### OCI tarafi
+### OCI tarafı { #oci-tarafi }
 
 CLI ile:
 
@@ -170,36 +170,36 @@ oci bv volume update --volume-id "$VOLUME_ID" --size-in-gbs 100
 
 Notlar:
 
-- Sadece artirma yapilir.
-- Kucultme yoktur.
-- Degisiklikten sonra volume durumunu kontrol edin.
+- Sadece artırma yapılır.
+- Küçültme yoktur.
+- Değişiklikten sonra volume durumunu kontrol edin.
 
 ```bash
 oci bv volume get --volume-id "$VOLUME_ID"
 ```
 
-### Linux tarafi
+### Linux tarafı { #linux-tarafi }
 
-Volume bir partition uzerinde degilse:
+Volume bir partition üzerinde değilse:
 
 ```bash
 sudo resize2fs /dev/sdb
 ```
 
-XFS kullanildiysa:
+XFS kullanıldıysa:
 
 ```bash
 sudo xfs_growfs /mnt/data
 ```
 
-Eger arada partition varsa once partition'u buyutmeniz gerekir, sonra filesystem'i genisletirsiniz. Bu durumda tipik akış:
+Eğer arada partition varsa önce partition'u büyütmeniz gerekir, sonra filesystem'i genişletirsiniz. Bu durumda tipik akış:
 
 ```bash
 sudo growpart /dev/sdb 1
 sudo resize2fs /dev/sdb1
 ```
 
-LVM kullaniliyorsa akış farklidir:
+LVM kullanılıyorsa akış farklıdır:
 
 ```bash
 sudo pvresize /dev/sdb
@@ -208,17 +208,17 @@ sudo lvextend -r -l +100%FREE /dev/mapper/vg0-data
 
 ## 8. Backup ve Risk
 
-Volume buyutmeden once backup dusunun. Ozellikle production verisi icin:
+Volume büyütmeden önce backup düşünün. Özellikle production verisi için:
 
 - snapshot
 - application-level backup
 - restore testi
 
-Volume'un buyumesi veri guvenligi anlamina gelmez. Yanlis mount, yanlis fstab veya yanlis filesystem komutu veri kaybina yol acabilir.
+Volume'un büyümesi veri güvenliği anlamına gelmez. Yanlış mount, yanlış fstab veya yanlış filesystem komutu veri kaybına yol açabilir.
 
-## 9. Docker Verisini Ayrik Volume Uzerine Tasima
+## 9. Docker Verisini Ayrık Volume Üzerine Taşıma { #9-docker-verisini-ayrik-volume-uzerine-tasima }
 
-Docker kullanıyorsaniz `/var/lib/docker` gibi alanlari ayrik volume'a tasimak operasyonu kolaylastirir.
+Docker kullanıyorsanız `/var/lib/docker` gibi alanları ayrık volume'a taşımak operasyonu kolaylaştırır.
 
 Tipik model:
 
@@ -227,13 +227,13 @@ sudo mkdir -p /mnt/docker
 sudo chown root:root /mnt/docker
 ```
 
-Docker daemon config icinde `data-root` tanimlanir ve sonrasinda servis yeniden baslatilir. Bu repo'daki Docker rehberi ile birlikte uygulayin.
+Docker daemon config içinde `data-root` tanımlanır ve sonrasında servis yeniden başlatılır. Bu repo'daki Docker rehberi ile birlikte uygulayın.
 
 ## 10. Verify Matrix
 
 `oci bv volume get --volume-id "$VOLUME_ID"` ile sağlayıcıdaki kapasiteyi, `lsblk` ile görünen aygıtı, `findmnt -M /mnt/data` ve `df -hT /mnt/data` ile dosya sistemini karşılaştırın. Aygıt genişlemiş ve doğrudan ext4 kullanıyorsa ikinci hacim artışı veya bölüm oluşturma önermeyin. Kaynak kimliğini ve yedeği doğrulayıp yalnız eksik katman için onay alın.
 
-Kurulumdan sonra su kontrolleri yapin:
+Kurulumdan sonra şu kontrolleri yapın:
 
 ```bash
 lsblk
@@ -242,7 +242,7 @@ df -hT
 mount | grep /mnt/data
 ```
 
-OCI tarafinda:
+OCI tarafında:
 
 ```bash
 oci bv volume list --compartment-id "$C" --all
@@ -250,10 +250,10 @@ oci bv volume get --volume-id "$VOLUME_ID"
 oci compute volume-attachment list --compartment-id "$C" --instance-id "$INSTANCE_ID" --all
 ```
 
-Eger buyutme yaptinizsa:
+Eğer büyütme yaptınızsa:
 
 ```bash
 df -hT | grep /mnt/data
 ```
 
-Bu ciktida yeni kapasite gorunmelidir.
+Bu çıktıda yeni kapasite görünmelidir.

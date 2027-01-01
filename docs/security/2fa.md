@@ -1,42 +1,42 @@
 # SSH 2FA (TOTP)
 
-Bu sayfa SSH oturumlarına ikinci faktör eklemek için kullanilir. Amaç, bir SSH anahtari veya sifresi ele gecse bile tek basina girisi yeterli olmaktan cikarmaktir.
+Bu sayfa SSH oturumlarına ikinci faktör eklemek için kullanılır. Amaç, bir SSH anahtarı veya şifresi ele geçse bile tek başına girişi yeterli olmaktan çıkarmaktır.
 
 ## Kapsam
 
 - SSH ile interaktif admin girişi olan hostlar
-- Internet'e acik veya bastion arkasindan yonetilen sunucular
-- Non-root admin hesabiyla yonetilen Ubuntu/Debian makineler
+- İnternet'e açık veya bastion arkasından yönetilen sunucular
+- Non-root admin hesabıyla yönetilen Ubuntu/Debian makineler
 
-## Ne Zaman Kullanilir
+## Ne Zaman Kullanılır { #ne-zaman-kullanilir }
 
-- SSH anahtari ile giris zaten varsa ve ek kimlik dogrulama istiyorsan
+- SSH anahtarı ile giriş zaten varsa ve ek kimlik doğrulama istiyorsan
 - Tek bir key sızıntısının tam yetki vermesini istemiyorsan
-- Prod hostlara uzaktan erisim yapiyorsan
+- Prod hostlara uzaktan erişim yapıyorsan
 
-## Kullanma Durumu
+## Ne Zaman Kullanılmaz { #kullanma-durumu }
 
-- Tamamen non-interaktif servis hesaplari
-- Sadece automated CI/CD pull kullanimi
+- Tamamen non-interaktif servis hesapları
+- Sadece automated CI/CD pull kullanımı
 - Console veya provider recovery yolu olmayan hostlar
 
-## Onkosullar
+## Önkoşullar
 
-- Calisan bir SSH oturumu veya provider console erişimi
-- Gerekirse geri almak icin `root` veya `sudo` yetkisi
-- Saat senkronu calisiyor olmasi
-- Once key-based login'in test edilmis olmasi
+- Çalışan bir SSH oturumu veya provider console erişimi
+- Gerekirse geri almak için `root` veya `sudo` yetkisi
+- Saat senkronu çalışıyor olması
+- Önce key-based login'in test edilmiş olması
 
 ## Rollout Prensibi
 
-1. Mevcut calisan oturumu kapatma.
-2. Ilk olarak kullanici bazinda TOTP secret olustur.
-3. SSH config'i bir drop-in dosyasina al.
-4. `sshd -t` ile syntax kontrolu yap.
+1. Mevcut çalışan oturumu kapatma.
+2. İlk olarak kullanıcı bazında TOTP secret oluştur.
+3. SSH config'i bir drop-in dosyasına al.
+4. `sshd -t` ile syntax kontrolü yap.
 5. Etkin olacak ayarları doğrula ve ilk oturumu açık tutarak SSH yapılandırmasını yeniden yükle.
 6. Yeni bir terminalden girişi test et. İkinci oturumu doğrulamadan ilkini kapatma.
 
-## Kullanici Secret Olusturma
+## Kullanıcı Secret Oluşturma { #kullanici-secret-olusturma }
 
 Paket:
 
@@ -45,23 +45,23 @@ sudo apt update
 sudo apt install -y libpam-google-authenticator
 ```
 
-Kendi admin kullanicinla secret olustur:
+Kendi admin kullanıcınla secret oluştur:
 
 ```bash
 google-authenticator
 ```
 
-Interaktif sorularda pratik cevaplar:
+İnteraktif sorularda pratik cevaplar:
 
 - Time-based token: `y`
-- Secret ve recovery code'lari kaydet: `evet`
-- Ayni token'in tekrar kullanimini engelle: `y`
-- Time skew window'u buyutme: `n`
+- Secret ve recovery code'ları kaydet: `evet`
+- Aynı token'ın tekrar kullanımını engelle: `y`
+- Time skew window'u büyütme: `n`
 - Rate limiting: `y`
 
-## SSHD ve PAM Yapilandirmasi
+## SSHD ve PAM Yapılandırması { #sshd-ve-pam-yapilandirmasi }
 
-`/etc/ssh/sshd_config.d/50-2fa.conf` gibi bir drop-in kullanmak rollback icin daha temizdir:
+`/etc/ssh/sshd_config.d/50-2fa.conf` gibi bir drop-in kullanmak rollback için daha temizdir:
 
 ```nginx
 UsePAM yes
@@ -80,9 +80,9 @@ auth required pam_google_authenticator.so
 
 Notlar:
 
-- Bu ayar, SSHD tarafinda kbd-interactive akisini zorlar.
-- Eski OpenSSH surumlerinde `ChallengeResponseAuthentication yes` kullanilmis olabilir.
-- Ilk rollout'ta eski password login'e bel baglama; once key + TOTP akisini dogrula.
+- Bu ayar, SSHD tarafında kbd-interactive akışını zorlar.
+- Eski OpenSSH sürümlerinde `ChallengeResponseAuthentication yes` kullanılmış olabilir.
+- İlk rollout'ta eski password login'e bel bağlama; önce key + TOTP akışını doğrula.
 
 ## Tarayıcıda ikinci faktörü dene
 
@@ -124,18 +124,18 @@ sudo sshd -t && sudo sshd -T -C user=ops,host=bastion.internal,addr=10.0.0.2 \
 
 ## Riskler ve Tuzaklar
 
-- Secret olusturmadan PAM'i acarsan kilitlenme riski artar.
-- Tek terminalde test edip diger oturumu kapatma.
-- Saat kaymasi 2FA kodunu gecersiz kilabilir.
-- `PasswordAuthentication no` legacy baglantilari keser.
-- Root ile dogrudan SSH girişi yerine admin user ve `sudo` modeli tercih et.
+- Secret oluşturmadan PAM'i açarsan kilitlenme riski artar.
+- Tek terminalde test edip diğer oturumu kapatma.
+- Saat kayması 2FA kodunu geçersiz kılabilir.
+- `PasswordAuthentication no` legacy bağlantıları keser.
+- Root ile doğrudan SSH girişi yerine admin user ve `sudo` modeli tercih et.
 
 ## Break-Glass ve Rollback
 
-Elinde her zaman en az bir geri donus yolu bulunsun:
+Elinde her zaman en az bir geri dönüş yolu bulunsun:
 
 - Provider serial/console erişimi
-- Acik kalan calisan SSH oturumu
+- Açık kalan çalışan SSH oturumu
 - Known-good admin key
 
 Geri alma:
@@ -146,15 +146,15 @@ sudo mv /etc/pam.d/sshd.bak /etc/pam.d/sshd
 sudo sshd -t && sudo systemctl reload ssh
 ```
 
-Eger kendi oturumunu kilitlediysen, console uzerinden yukaridaki rollback'i uygula. `restart` yerine once `sshd -t`, sonra `reload`.
+Eğer kendi oturumunu kilitlediysen, console üzerinden yukarıdaki rollback'i uygula. `restart` yerine önce `sshd -t`, sonra `reload`.
 
 ## Verification Matrix
 
-| Kontrol | Komut | Beklenen Sonuc |
+| Kontrol | Komut | Beklenen Sonuç |
 | :------ | :---- | :------------- |
-| SSHD config parse oluyor mu | `sudo sshd -t` | Hata olmamali |
-| Aktif policy gorunuyor mu | `sshd -T \| rg 'usepam\|kbdinteractiveauthentication\|passwordauthentication\|authenticationmethods'` | Kural seti gorunmeli |
+| SSHD config parse oluyor mu | `sudo sshd -t` | Hata olmamalı |
+| Aktif policy görünüyor mu | `sshd -T \| rg 'usepam\|kbdinteractiveauthentication\|passwordauthentication\|authenticationmethods'` | Kural seti görünmeli |
 | Servis reload oldu mu | `systemctl status ssh --no-pager -l` | `active (running)` |
-| Ikinci terminalden giris calisiyor mu | `ssh -vvv kullanici@sunucu` | Key + TOTP akisi gorunmeli |
-| Log kaydi geliyor mu | `journalctl -u ssh -b -n 100 --no-pager` | Yetkilendirme denemeleri gorunmeli |
-| Saat senkron mu | `timedatectl status` | NTP senkronu gorunmeli |
+| İkinci terminalden giriş çalışıyor mu | `ssh -vvv kullanici@sunucu` | Key + TOTP akışı görünmeli |
+| Log kaydı geliyor mu | `journalctl -u ssh -b -n 100 --no-pager` | Yetkilendirme denemeleri görünmeli |
+| Saat senkron mu | `timedatectl status` | NTP senkronu görünmeli |

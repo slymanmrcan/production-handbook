@@ -1,30 +1,30 @@
 # /tmp Hardening
 
-Bu sayfa world-writable temp alanlarinda kod calistirmayi zorlastirmak icin kullanilir. Hedef `noexec`, `nosuid` ve `nodev` ile gecici alanin zararli binary/script calistirma alanina donusmesini engellemektir.
+Bu sayfa world-writable temp alanlarında kod çalıştırmayı zorlaştırmak için kullanılır. Hedef `noexec`, `nosuid` ve `nodev` ile geçici alanın zararlı binary/script çalıştırma alanına dönüşmesini engellemektir.
 
 ## Kapsam
 
 - `/tmp` ve gerekirse `/var/tmp`
 - Ubuntu/Debian hostlar
-- Interaktif admin ve automation isleri olan makineler
+- İnteraktif admin ve automation işleri olan makineler
 
-## Ne Zaman Kullanilir
+## Ne Zaman Kullanılır { #ne-zaman-kullanilir }
 
 - Sunucuya local code execution riskini azaltmak istiyorsan
-- Temp dizinlerinden calisan exploit veya dropper davranisini zorlastirmak istiyorsan
-- Baseline hardening asamasinda mount policy tanimliyorsan
+- Temp dizinlerinden çalışan exploit veya dropper davranışını zorlaştırmak istiyorsan
+- Baseline hardening aşamasında mount policy tanımlıyorsan
 
-## Ne Zaman Dikkatli Olunmali
+## Ne Zaman Dikkatli Olunmalı { #ne-zaman-dikkatli-olunmali }
 
-- Bazı installer veya vendor scriptler `/tmp` icinde executable payload bekleyebilir
-- RAM'i kucuk hostlarda `tmpfs` boyutu bilincli secilmeli
-- Canli remote erişim varken mount degisikligi yapmadan once break-glass planı hazır olmali
+- Bazı installer veya vendor scriptler `/tmp` içinde executable payload bekleyebilir
+- RAM'i küçük hostlarda `tmpfs` boyutu bilinçli seçilmeli
+- Canlı remote erişim varken mount değişikliği yapmadan önce break-glass planı hazır olmalı
 
-## Onkosullar
+## Önkoşullar
 
 - Console veya alternatif SSH session
 - `/tmp`'yi kullanan kritik uygulamaları önceden bilmek
-- Fstab degisiklikleri icin yedek
+- Fstab değişiklikleri için yedek
 
 ## Mevcut Durumu Kontrol Et
 
@@ -38,7 +38,7 @@ mount | rg ' /tmp | /var/tmp '
 
 ## Uygulama Seçenekleri
 
-### Secenek 1: `tmpfs` ile /tmp
+### Seçenek 1: `tmpfs` ile /tmp
 
 Yeterli RAM varsa en basit ve temiz model budur:
 
@@ -47,27 +47,27 @@ sudo cp /etc/fstab /etc/fstab.bak
 sudo nano /etc/fstab
 ```
 
-Ornek satir:
+Örnek satır:
 
 ```fstab
 tmpfs /tmp tmpfs rw,nosuid,nodev,noexec,relatime,size=1G 0 0
 ```
 
-### Secenek 2: Mevcut Disk Mount'u uzerinde mount option
+### Seçenek 2: Mevcut Disk Mount'u üzerinde mount option
 
-Eger `/tmp` ayri bir filesystem ise, sadece mount option ekle:
+Eğer `/tmp` ayrı bir filesystem ise, sadece mount option ekle:
 
 ```fstab
 UUID=<uuid> /tmp ext4 rw,nosuid,nodev,noexec,relatime 0 2
 ```
 
-Bu ikinci model, `tmpfs`'e gore daha az RAM tuketir ve bazen uzun temp kullanan islerde daha uyumludur.
+Bu ikinci model, `tmpfs`'e göre daha az RAM tüketir ve bazen uzun temp kullanan işlerde daha uyumludur.
 
-## /var/tmp Hakkinda
+## /var/tmp Hakkında { #vartmp-hakkinda }
 
-`/var/tmp` rebootlar arasinda saklanabilen temp alanidir. Bunu da sertlestirebilirsin, ama her hostta ayni seyi yapma. Önce uygulamanin bu alani kullanip kullanmadigini dogrula.
+`/var/tmp` rebootlar arasında saklanabilen temp alanıdır. Bunu da sertleştirebilirsin, ama her hostta aynı şeyi yapma. Önce uygulamanın bu alanı kullanıp kullanmadığını doğrula.
 
-## Degisikligi Uygula
+## Değişikliği Uygula
 
 [`findmnt --verify`](https://man7.org/linux/man-pages/man8/findmnt.8.html) ile tabloyu kontrol edin. [`mount -a`](https://man7.org/linux/man-pages/man8/mount.8.html) bağlı bir dosya sistemini normalde atlar. Simülasyonda bu noktada eski seçenekleri görmelisiniz.
 
@@ -78,7 +78,7 @@ sudo mount -a
 sudo findmnt /tmp
 ```
 
-Eger mevcut mount zaten varsa ve sadece option degistirdinse:
+Eğer mevcut mount zaten varsa ve sadece option değiştirdinse:
 
 ```bash
 sudo mount -o remount /tmp
@@ -87,27 +87,27 @@ findmnt -no OPTIONS /tmp
 
 ## Riskler ve Tuzaklar
 
-- `noexec` uygulandiktan sonra temp'ten calisan installer bozulabilir.
-- `nosuid` ve `nodev` genelde güvenlidir, ama eski tool'lar sorun cikarabilir.
-- `tmpfs` boyutu yanlis secilirse OOM veya temp fill yaşanabilir.
-- Root shell dahi olsa mount option'lari dikkatsiz degistirme.
+- `noexec` uygulandıktan sonra temp'ten çalışan installer bozulabilir.
+- `nosuid` ve `nodev` genelde güvenlidir, ama eski tool'lar sorun çıkarabilir.
+- `tmpfs` boyutu yanlış seçilirse OOM veya temp fill yaşanabilir.
+- Root shell dahi olsa mount option'ları dikkatsiz değiştirme.
 
 ## Break-Glass ve Geri Alma
 
-Kritik bir maintenance gerekiyorsa gecici olarak geri al:
+Kritik bir maintenance gerekiyorsa geçici olarak geri al:
 
 ```bash
 sudo mount -o remount,exec /tmp
 ```
 
-Isin bittiginde ayni degisiklikleri geri kapat:
+İşin bittiğinde aynı değişiklikleri geri kapat:
 
 ```bash
 sudo mount -o remount,noexec,nosuid,nodev /tmp
 sudo findmnt /tmp
 ```
 
-Eger fstab degisikligi yaptiysan ve sistem bozulduysa, console uzerinden `/etc/fstab` yedegini geri koy:
+Eğer fstab değişikliği yaptıysan ve sistem bozulduysa, console üzerinden `/etc/fstab` yedeğini geri koy:
 
 ```bash
 sudo cp /etc/fstab.bak /etc/fstab
@@ -121,10 +121,10 @@ Yedeği geri yüklemek etkin bağlantı seçeneklerini kendiliğinden değiştir
 
 ## Verification Matrix
 
-| Kontrol | Komut | Beklenen Sonuc |
+| Kontrol | Komut | Beklenen Sonuç |
 | :------ | :---- | :------------- |
-| Mount optionlar aktif mi | `findmnt -no OPTIONS /tmp` | `noexec,nosuid,nodev` gorunmeli |
-| Çalisabilir script engelleniyor mu | `echo 'echo ok' >/tmp/test.sh && chmod +x /tmp/test.sh && /tmp/test.sh` | `Permission denied` veya benzeri hata |
-| Mount dogru yeniden yüklendi mi | `sudo mount -a` | Hata olmamali |
-| Fstab yedegi var mi | `ls -l /etc/fstab.bak` | Yedek dosya gorunmeli |
-| Sistem hala usable mi | `systemctl --failed` | Yeni failure olmamali |
+| Mount optionlar aktif mi | `findmnt -no OPTIONS /tmp` | `noexec,nosuid,nodev` görünmeli |
+| Çalıştırılabilir script engelleniyor mu | `echo 'echo ok' >/tmp/test.sh && chmod +x /tmp/test.sh && /tmp/test.sh` | `Permission denied` veya benzeri hata |
+| Mount doğru yeniden yüklendi mi | `sudo mount -a` | Hata olmamalı |
+| Fstab yedeği var mı | `ls -l /etc/fstab.bak` | Yedek dosya görünmeli |
+| Sistem hâlâ usable mi | `systemctl --failed` | Yeni failure olmamalı |

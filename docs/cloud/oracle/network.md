@@ -1,74 +1,74 @@
 # Oracle Cloud Network (VCN)
 
-OCI'de sunucunun internete cikmasi veya disaridan erisilebilir olmasi sadece Linux firewall'a bagli degildir. En az uc katman birlikte calisir:
+OCI'de sunucunun internete çıkması veya dışarıdan erişilebilir olması sadece Linux firewall'a bağlı değildir. En az üç katman birlikte çalışır:
 
-1. OCI network yapisi
-2. OCI firewall kurallari
-3. Instance uzerindeki Linux firewall
+1. OCI network yapısı
+2. OCI firewall kuralları
+3. Instance üzerindeki Linux firewall
 
-Bu sayfa, bu katmanlarin ne yaptigini ve production icin nasil dusunmeniz gerektigini anlatir.
+Bu sayfa, bu katmanların ne yaptığını ve production için nasıl düşünmeniz gerektiğini anlatır.
 
 ## 1. Temel Model
 
-Bir instance icin genel akış su sekildedir:
+Bir instance için genel akış şu şekildedir:
 
-- Instance bir `VCN` icinde calisir.
-- Instance bir `Subnet` icine atanir.
-- Subnet bir `Route Table` kullanir.
-- Public subnet icin `Internet Gateway` gerekir.
-- Inbound trafik `Security List` veya `NSG` ile izin alir.
-- Instance icinde UFW/firewalld/iptables bir ikinci filtre görevi gorur.
+- Instance bir `VCN` içinde çalışır.
+- Instance bir `Subnet` içine atanır.
+- Subnet bir `Route Table` kullanır.
+- Public subnet için `Internet Gateway` gerekir.
+- Inbound trafik `Security List` veya `NSG` ile izin alır.
+- Instance içinde UFW/firewalld/iptables bir ikinci filtre görevi görür.
 
 Basit bir kural:
 
-- Route table "paket nereye gidecek?" sorusunu yanitlar.
-- Security list / NSG "hangi paket izinli?" sorusunu yanitlar.
-- UFW "sunucunun icinde hangi port acik?" sorusunu yanitlar.
+- Route table "paket nereye gidecek?" sorusunu yanıtlar.
+- Security list / NSG "hangi paket izinli?" sorusunu yanıtlar.
+- UFW "sunucunun içinde hangi port açık?" sorusunu yanıtlar.
 
-## 2. VCN ve Subnet Secimi
+## 2. VCN ve Subnet Seçimi
 
 ### Public subnet
 
-Sunucuya dogrudan SSH ile girecekseniz veya web servisi yayinlayacaksaniz public subnet kullanirsiniz.
+Sunucuya doğrudan SSH ile girecekseniz veya web servisi yayınlayacaksanız public subnet kullanırsınız.
 
 Gerekenler:
 
-- Instance'a public IP atanmis olmali
-- Subnet route table'da `0.0.0.0/0 -> Internet Gateway` olmali
-- Ingress kurallarinda ilgili portlar acik olmali
+- Instance'a public IP atanmış olmalı
+- Subnet route table'da `0.0.0.0/0 -> Internet Gateway` olmalı
+- Ingress kurallarında ilgili portlar açık olmalı
 
 ### Private subnet
 
-Veritabani, queue, internal worker veya sadece bastion arkasinda tutulacak sunucular icin kullanilir.
+Veritabanı, queue, internal worker veya sadece bastion arkasında tutulacak sunucular için kullanılır.
 
 Gerekenler:
 
-- Public IP olmamali
-- Internete cikis gerekiyorsa NAT benzeri bir cikis modeli olusturulmalidir
-- Inbound trafik sadece gerekli ic kaynaklardan gelmeli
+- Public IP olmamalı
+- İnternete çıkış gerekiyorsa NAT benzeri bir çıkış modeli oluşturulmalıdır
+- Inbound trafik sadece gerekli iç kaynaklardan gelmeli
 
 > [!NOTE]
-> Bu repo'da varsayilan pratik model: public subnet uzerinde az sayida entry node, private subnet uzerinde veri ve internal servisler.
+> Bu repo'da varsayılan pratik model: public subnet üzerinde az sayıda entry node, private subnet üzerinde veri ve internal servisler.
 
 ## 3. Route Table ve Internet Gateway
 
-Route table, subnet icindeki paketlerin dis ağa nasil cikacagini belirler. En kritik kural:
+Route table, subnet içindeki paketlerin dış ağa nasıl çıkacağını belirler. En kritik kural:
 
 ```text
 Destination: 0.0.0.0/0
 Target Type: Internet Gateway
 ```
 
-Bu kural yoksa sunucu `apt update`, `curl`, `docker pull` gibi dis isteklerde sorun yasayabilir.
+Bu kural yoksa sunucu `apt update`, `curl`, `docker pull` gibi dış isteklerde sorun yaşayabilir.
 
 ### Kontrol etmeniz gerekenler
 
-1. Internet Gateway `Available` durumda mi?
-2. Route table ilgili subnet'e bagli mi?
-3. Route table'da `0.0.0.0/0` kuralı var mi?
+1. Internet Gateway `Available` durumda mı?
+2. Route table ilgili subnet'e bağlı mı?
+3. Route table'da `0.0.0.0/0` kuralı var mı?
 4. Instance public subnet'te mi?
 
-Listeleme komutlari:
+Listeleme komutları:
 
 ```bash
 oci network internet-gateway list --compartment-id "$C" --vcn-id "$VCN_ID" --all
@@ -76,38 +76,38 @@ oci network route-table list --compartment-id "$C" --vcn-id "$VCN_ID" --all
 oci network route-table get --rt-id "$ROUTE_TABLE_ID"
 ```
 
-## 4. Security List ve NSG Mantigi
+## 4. Security List ve NSG Mantığı { #4-security-list-ve-nsg-mantigi }
 
-OCI'de iki farkli network policy katmani kullanabilirsiniz:
+OCI'de iki farklı network policy katmanı kullanabilirsiniz:
 
-- `Security List`: Subnet seviyesinde calsir
-- `NSG` (Network Security Group): Daha ince hedefleme icin VNIC/instance seviyesinde calsir
+- `Security List`: Subnet seviyesinde çalışır
+- `NSG` (Network Security Group): Daha ince hedefleme için VNIC/instance seviyesinde çalışır
 
 Pratik fark:
 
-- Security list bir subnet icindeki tum instance'lari etkiler.
-- NSG sadece baglandigi kaynaklari etkiler.
+- Security list bir subnet içindeki tüm instance'ları etkiler.
+- NSG sadece bağlandığı kaynakları etkiler.
 
 Genel tavsiye:
 
-- Kucuk ve net bir kurulumda security list yeterlidir.
-- Aynı subnet icinde farkli roller varsa NSG kullanin.
+- Küçük ve net bir kurulumda security list yeterlidir.
+- Aynı subnet içinde farklı roller varsa NSG kullanın.
 
 ### Hangi portlar gerekir?
 
-Ornek bir web sunucusu icin minimum set:
+Örnek bir web sunucusu için minimum set:
 
 | Amaç | Protokol | Port | Not |
 | :--- | :--- | :--- | :--- |
-| SSH | TCP | 22 veya custom | Sadece yonetim IP'lerine acmak daha iyidir |
+| SSH | TCP | 22 veya custom | Sadece yönetim IP'lerine açmak daha iyidir |
 | HTTP | TCP | 80 | Reverse proxy veya web server |
-| HTTPS | TCP | 443 | TLS sonlandirma |
+| HTTPS | TCP | 443 | TLS sonlandırma |
 
 ### Stateless / stateful
 
-Mumkun oldugunda stateful kurallari tercih edin. Stateless kural kullanirsaniz donus trafigi icin ek kural gerekebilir.
+Mümkün olduğunda stateful kuralları tercih edin. Stateless kural kullanırsanız dönüş trafiği için ek kural gerekebilir.
 
-### Listeleme komutlari
+### Listeleme komutları { #listeleme-komutlari }
 
 ```bash
 oci network security-list list --compartment-id "$C" --vcn-id "$VCN_ID" --all
@@ -118,20 +118,20 @@ oci network nsg rules list --nsg-id "$NSG_ID" --all
 
 ## 5. Reserved Public IP
 
-Reserved Public IP, instance tekrar olusturuldugunda ya da VNIC degistiginde sabit kalan IP modelidir. DNS, firewall allowlist ve dis sistem entegrasyonlari icin daha uygundur.
+Reserved Public IP, instance tekrar oluşturulduğunda ya da VNIC değiştiğinde sabit kalan IP modelidir. DNS, firewall allowlist ve dış sistem entegrasyonları için daha uygundur.
 
-Dogru dusunme sekli:
+Doğru düşünme şekli:
 
-- Public IP instance'a degil private IP'ye baglanir.
-- Instance yeniden kuruldugunda yeni private IP'ye ayni reserved IP tekrar atanabilir.
-- Bu, "kalici endpoint" ihtiyaci icin kullanilir.
+- Public IP instance'a değil private IP'ye bağlanır.
+- Instance yeniden kurulduğunda yeni private IP'ye aynı reserved IP tekrar atanabilir.
+- Bu, "kalıcı endpoint" ihtiyacı için kullanılır.
 
 ### Kullanım modeli
 
-1. Reserved IP olustur.
-2. Instance'in VNIC'ine bagli private IP'yi bul.
+1. Reserved IP oluştur.
+2. Instance'ın VNIC'ine bağlı private IP'yi bul.
 3. Reserved IP'yi o private IP'ye ata.
-4. Gerektiginde baska private IP'ye tasi.
+4. Gerektiğinde başka private IP'ye taşı.
 
 Mevcut adresleri listeleyin. **Dene** içinde başlangıçta adres yoktur. Yeni adresi oluşturduktan sonra `PUBLIC_IP_ID` değerini örnek çıktıdan alın.
 
@@ -139,7 +139,7 @@ Mevcut adresleri listeleyin. **Dene** içinde başlangıçta adres yoktur. Yeni 
 oci network public-ip list --compartment-id "$C" --lifetime RESERVED --all
 ```
 
-CLI ile olusturma:
+CLI ile oluşturma:
 
 ```bash
 oci network public-ip create \
@@ -148,7 +148,7 @@ oci network public-ip create \
   --display-name prod-web-01-ip
 ```
 
-Baglama / tasima:
+Bağlama / taşıma:
 
 ```bash
 oci network public-ip update \
@@ -162,22 +162,22 @@ oci network public-ip update \
 oci network public-ip get --public-ip-id "$PUBLIC_IP_ID"
 ```
 
-## 6. SSH ve Uzak Erisim Prensipleri
+## 6. SSH ve Uzak Erişim Prensipleri
 
-SSH erisimi icin uc ayri sey dogru olmali:
+SSH erişimi için üç ayrı şey doğru olmalı:
 
-- OCI security list / NSG'de SSH portu acik olmali
-- Instance uzerinde UFW/iptables izin vermeli
-- Dogru key pair ile baglaniyor olmalisiniz
+- OCI security list / NSG'de SSH portu açık olmalı
+- Instance üzerinde UFW/iptables izin vermeli
+- Doğru key pair ile bağlanıyor olmalısınız
 
 Tavsiye edilen model:
 
 - SSH portunu 22'de tutun
 - Gerekirse sadece kendi admin IP'nize izin verin
-- Root login kapali olsun
-- Non-root sudo kullanicisi ile girin
+- Root login kapalı olsun
+- Non-root sudo kullanıcısı ile girin
 
-Kontrol komutlari:
+Kontrol komutları:
 
 ```bash
 ip addr
@@ -188,34 +188,34 @@ ss -tlnp
 
 ## 7. Sorun Giderme
 
-### `apt update` / `curl` calismiyor
+### `apt update` / `curl` çalışmıyor { #apt-update-curl-calismiyor }
 
-Kontrol sirası:
+Kontrol sırası:
 
-1. Route table'da `0.0.0.0/0 -> Internet Gateway` var mi?
+1. Route table'da `0.0.0.0/0 -> Internet Gateway` var mı?
 2. Instance public subnet'te mi?
-3. Security list / NSG outbound kurallari engel mi?
-4. DNS calisiyor mu?
+3. Security list / NSG outbound kuralları engel mi?
+4. DNS çalışıyor mu?
 
-Hizli test:
+Hızlı test:
 
 ```bash
 getent hosts github.com
 curl -I https://example.com
 ```
 
-### SSH baglanmiyor
+### SSH bağlanmıyor { #ssh-baglanmiyor }
 
-Kontrol sirası:
+Kontrol sırası:
 
-1. Reserved/public IP dogru mu?
-2. Security list / NSG'de port acik mi?
-3. Instance icinde UFW portu acik mi?
-4. Yanlis subnet'te misiniz?
+1. Reserved/public IP doğru mu?
+2. Security list / NSG'de port açık mı?
+3. Instance içinde UFW portu açık mı?
+4. Yanlış subnet'te misiniz?
 
-### IP degisti
+### IP değişti
 
-Eger kalici endpoint gerekiyorsa reserved public IP kullanin. Ephemeral public IP'ye guvenmeyin.
+Eğer kalıcı endpoint gerekiyorsa reserved public IP kullanın. Ephemeral public IP'ye güvenmeyin.
 
 ## 8. Verify Matrix
 
@@ -234,7 +234,7 @@ oci network internet-gateway get --ig-id "$IG_ID" | jq -r '.data | .["lifecycle-
 
 `0.0.0.0/0` doğru hedefe gitse bile `AVAILABLE` durumundaki geçit devre dışı olabilir. Aynı geçidi kullanan diğer rotaları ve alt ağları çıkarın. Etkinleştirme onayından sonra özel ağ sınırlarını da sınayın.
 
-Bu komutlar network mimarisini dogrulamak icin kullanilir:
+Bu komutlar network mimarisini doğrulamak için kullanılır:
 
 ```bash
 oci network vcn list --compartment-id "$C" --all
@@ -246,7 +246,7 @@ oci network nsg list --compartment-id "$C" --vcn-id "$VCN_ID" --all
 oci network public-ip list --compartment-id "$C" --lifetime RESERVED --all
 ```
 
-Instance icinde:
+Instance içinde:
 
 ```bash
 ip addr show
@@ -257,8 +257,8 @@ curl -I https://github.com
 
 ## 9. Minimum Production Check
 
-Bir sunucuyu production'a acmadan once su uc sey tam olmali:
+Bir sunucuyu production'a açmadan önce şu üç şey tam olmalı:
 
-- Public subnet ise route table + gateway dogru olmali
-- Security list veya NSG gerekli portlari acmali
-- Linux firewall sadece gerekli portlari kabul etmeli
+- Public subnet ise route table + gateway doğru olmalı
+- Security list veya NSG gerekli portları açmalı
+- Linux firewall sadece gerekli portları kabul etmeli

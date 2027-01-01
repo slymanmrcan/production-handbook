@@ -1,39 +1,39 @@
 # SSHGuard
 
-SSHGuard, log uzerinden tekrar eden brute-force desenlerini okuyup firewall backend'i ile gecici ban uygulayan hafif bir koruma katmanidir. SSH hardening'in yerini almaz; onu tamamlar.
+SSHGuard, log üzerinden tekrar eden brute-force desenlerini okuyup firewall backend'i ile geçici ban uygulayan hafif bir koruma katmanıdır. SSH hardening'in yerini almaz; onu tamamlar.
 
 ## Kapsam
 
-- SSH brute-force ve benzeri tekrarli login denemeleri
+- SSH brute-force ve benzeri tekrarlı login denemeleri
 - UFW veya nftables kullanan Ubuntu/Debian hostlar
-- Az kaynak tuketen, basit ban politikasi gereken sistemler
+- Az kaynak tüketen, basit ban politikası gereken sistemler
 
-## Ne Zaman Kullanilir
+## Ne Zaman Kullanılır { #ne-zaman-kullanilir }
 
-- SSH portu acik ama agir bir anti-bruteforce aracina ihtiyac yoksa
-- Duz regex tabanli jail yonetimi yerine daha sade bir cozum istiyorsan
-- Gomulu, kucuk VPS veya tek host ortaminda calisiyorsan
+- SSH portu açık ama ağır bir anti-bruteforce aracına ihtiyaç yoksa
+- Düz regex tabanlı jail yönetimi yerine daha sade bir çözüm istiyorsan
+- Gömülü, küçük VPS veya tek host ortamında çalışıyorsan
 
-## Ne Degildir
+## Ne Değildir
 
-- WAF degildir
-- SIEM degildir
-- SSH sertlestirmenin alternatifi degildir
-- Karmaşık uygulama-level kurallar icin dogru arac degildir
+- WAF değildir
+- SIEM değildir
+- SSH sertleştirmenin alternatifi değildir
+- Karmaşık uygulama-level kurallar için doğru araç değildir
 
-## Onkosullar
+## Önkoşullar
 
 - UFW veya nftables aktif bir firewall modeli
-- SSH loglarinin journal veya syslog uzerinden okunabilir olmasi
-- Management subnet veya bastion IP'si icin allowlist
-- SSH key-based girisin zaten calisiyor olmasi
+- SSH loglarının journal veya syslog üzerinden okunabilir olması
+- Management subnet veya bastion IP'si için allowlist
+- SSH key-based girişin zaten çalışıyor olması
 
-## Tasarim Prensibi
+## Tasarım Prensibi { #tasarim-prensibi }
 
-SSHGuard tek basina "güvenlik" saglamaz; sadece tekrar eden kume davranisi gorunce firewall kurali ekler. Bu nedenle:
+SSHGuard tek başına "güvenlik" sağlamaz; sadece tekrar eden küme davranışı görünce firewall kuralı ekler. Bu nedenle:
 
-- Once SSH hardening yap
-- Sonra SSHGuard'i ekle
+- Önce SSH hardening yap
+- Sonra SSHGuard'ı ekle
 - En son whitelist ve rollback yolunu doğrula
 
 ## Kurulum
@@ -45,7 +45,7 @@ sudo apt update
 sudo apt install -y sshguard
 ```
 
-Servis ve config yerini hostta dogrula:
+Servis ve config yerini hostta doğrula:
 
 ```bash
 systemctl cat sshguard
@@ -53,11 +53,11 @@ ls /etc/sshguard 2>/dev/null
 dpkg -L sshguard | grep sshg-fw
 ```
 
-## Yapilandirma
+## Yapılandırma { #yapilandirma }
 
-Ubuntu/Debian build'lerinde config genellikle `/etc/sshguard/sshguard.conf` altindadir. Backend helper yolu distroya gore degisebilir; aktif sistemde dogrula.
+Ubuntu/Debian build'lerinde config genellikle `/etc/sshguard/sshguard.conf` altındadır. Backend helper yolu dağıtıma göre değişebilir; aktif sistemde doğrula.
 
-Ornek:
+Örnek:
 
 ```ini
 # /etc/sshguard/sshguard.conf
@@ -67,7 +67,7 @@ BLOCK_TIME=600
 WHITELIST_FILE="/etc/sshguard/whitelist"
 ```
 
-Whitelist dosyasi:
+Whitelist dosyası:
 
 ```text
 203.0.113.10
@@ -76,8 +76,8 @@ Whitelist dosyasi:
 Notlar:
 
 - Örnekteki yolu `dpkg -L` çıktısıyla karşılaştırın. Dağıtımın sağladığı günlük kaynağını ve diğer gerekli ayarları koruyun.
-- `BLOCK_TIME`'i test ortaminda kisa, production'da daha uzun sec.
-- Whitelist'i mutlaka management subnet'e gore doldur.
+- `BLOCK_TIME`'i test ortamında kısa, production'da daha uzun seç.
+- Whitelist'i mutlaka management subnet'e göre doldur.
 
 ## Uygulama
 
@@ -101,13 +101,13 @@ sudo nft list tables | grep sshguard
 ## Riskler ve Tuzaklar
 
 - Whitelist olmadan kendi IP'ni banlayabilirsin.
-- Backend helper yolu yanlis ise servis baslar gibi gorunup rule uygulayamayabilir.
-- SSHGuard, log pattern'ini gormezse hicbir sey yapmaz.
-- Sadece SSH degil, diger servisler icin de log kaynagi tutarliligi gerekir.
+- Backend helper yolu yanlış ise servis başlar gibi görünüp rule uygulayamayabilir.
+- SSHGuard, log pattern'ini görmezse hiçbir şey yapmaz.
+- Sadece SSH değil, diğer servisler için de log kaynağı tutarlılığı gerekir.
 
 ## Break-Glass ve Rollback
 
-Olay aninda en kolay geri donus:
+Olay anında en kolay geri dönüş:
 
 ```bash
 sudo systemctl stop sshguard
@@ -120,15 +120,15 @@ sudo systemctl start sshguard
 sudo nft list tables | grep sshguard
 ```
 
-`ufw` yerine `nftables` kullaniyorsan ilgili temporary deny kurallarini sil ve firewall'u reload et. Console erişimi olmadan production'da deneme yapma.
+`ufw` yerine `nftables` kullanıyorsan ilgili temporary deny kurallarını sil ve firewall'u reload et. Console erişimi olmadan production'da deneme yapma.
 
 ## Verification Matrix
 
-| Kontrol | Komut | Beklenen Sonuc |
+| Kontrol | Komut | Beklenen Sonuç |
 | :------ | :---- | :------------- |
-| Servis ayakta mi | `systemctl is-active sshguard` | `active` |
-| Loglar geliyor mu | `journalctl -u sshguard -b -n 50 --no-pager` | Ban ve izleme kayitlari gorunmeli |
-| Firewall backend aktif mi | `sudo ufw status numbered` veya `sudo nft list ruleset` | Kurallar gorunmeli |
-| Whitelist calisiyor mu | `journalctl -u sshguard -b \| rg -i whitelist` | Allowlisted IP'ler ban yememeli |
-| Test ban calisiyor mu | Test host'tan hatali SSH denemesi | Geçici blok uygulanmali |
+| Servis ayakta mı | `systemctl is-active sshguard` | `active` |
+| Loglar geliyor mu | `journalctl -u sshguard -b -n 50 --no-pager` | Ban ve izleme kayıtları görünmeli |
+| Firewall backend aktif mi | `sudo ufw status numbered` veya `sudo nft list ruleset` | Kurallar görünmeli |
+| Whitelist çalışıyor mu | `journalctl -u sshguard -b \| rg -i whitelist` | Allowlisted IP'ler ban yememeli |
+| Test ban çalışıyor mu | Test host'tan hatalı SSH denemesi | Geçici blok uygulanmalı |
 

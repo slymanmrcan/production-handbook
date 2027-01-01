@@ -1,6 +1,6 @@
-# SSH Güvenli Port Değiştirme (adim-adim)
+# SSH Hardening ve Güvenli Port Değiştirme
 
-Bu rehber, SSH portunu **22**'den **2222**'ye taşırken "içeride kilitli kalmamanız" için en güvenli yöntemi anlatır.
+Bu rehber, SSH portunu **22**'den **2222**'ye taşırken sunucunun dışında kilitli kalmamanız için en güvenli yöntemi anlatır. Adım 8'de SSH'ın kullanılmayan özelliklerini kapatırsınız.
 
 ## Hazırlık: Mevcut Durumu Gör
 
@@ -193,52 +193,28 @@ AllowTcpForwarding no
 AllowAgentForwarding no
 X11Forwarding no
 
-# Yanıt vermeyen istemciyi yaklaşık 10 dakika sonra ayır
+# Yanıt vermeyen istemciyi yaklaşık 10 dakika sonra ayır (2 x 300 saniye)
 ClientAliveInterval 300
 ClientAliveCountMax 2
 
 # Giriş denemelerini kısıtla
 MaxAuthTries 3
 MaxSessions 2
-```
 
-_(Eğer dosyada bu satırları bulamazsanız, en alta ekleyebilirsiniz.)_
-
-```ssh
-# ==============================================
-# LYNIS HARDENING (Level 2)
-# ==============================================
-
-# Tünelleme ve Yönlendirmeyi Kapat
-# (Saldırgan sunucuyu proxy gibi kullanamasın)
-AllowTcpForwarding no
-AllowAgentForwarding no
-X11Forwarding no
-
-# Boş Duran Bağlantıları Kes
-# (2 deneme x 300 saniye = 10 dakika sonra cevap vermeyen client'ı at)
-ClientAliveInterval 300
-ClientAliveCountMax 2
-
-# Giriş Deneme Haklarını Kısıtla
-# (Brute-force saldırıları için ek zorluk)
-MaxAuthTries 3
-MaxSessions 2
-
-# Log Seviyesini Artır
-# (Saldırı analizi için daha fazla detay)
+# Saldırı analizi için daha ayrıntılı günlük tut
 LogLevel VERBOSE
 
-# TCP KeepAlive Kapat
-# (Hayalet bağlantıları önler, ClientAlive ile birlikte kullanılır)
+# Bağlantı denetimini ClientAlive ayarlarına bırak
 TCPKeepAlive no
 ```
 
+Dosyada bulunmayan satırları ekleyin. `Match` bloğu varsa satırları ilk `Match` satırından önce yazın. Sonrasına yazılan ayarlar yalnız o bloğun koşuluna uyan bağlantılarda geçerli olur.
+
 Ayarları uygulayın:
 
+```bash
 sudo sshd -t && sudo systemctl reload ssh
-
-````
+```
 
 ---
 
@@ -253,7 +229,7 @@ Port değiştirdiğiniz için Fail2Ban'ın da haberi olmalı. Yoksa saldırganla
 [sshd]
 enabled = true
 port = 2222
-````
+```
 
 3.  Fail2Ban'ı yeniden başlatın: `sudo systemctl restart fail2ban`
 

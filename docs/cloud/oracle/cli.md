@@ -34,18 +34,18 @@ oci iam availability-domain list
 
 İki dosya için de `600` bekleyin. Listeleme başarılıysa tenancy ve bölgeyi doğrulayın. Aşağıdaki örneklerde `C` hedef compartment OCID değeridir. Diğer kimlikleri aynı ortamın envanterinden alın.
 
-## 3. OCI CLI Calisma Modeli
+## 3. OCI CLI Çalışma Modeli { #3-oci-cli-calisma-modeli }
 
-Bu repo icin kritik komut kaliplari:
+Bu repo için kritik komut kalıpları:
 
 - `--compartment-id`: Neredeyse her listeleme komutunda gerekir.
-- `--all`: Sonuclar sayfali ise tum sayfalari toplar.
-- `--query`: Gereksiz JSON'u budar, okunabilir cikti verir.
-- `--output table`: Insan okumasina uygun format.
-- `--from-json file://...`: Uzun veya riskli payload'lari dosyadan okutmak icin.
-- `--wait-for-state`: Create/update islemleri icin bekleme.
+- `--all`: Sonuçlar sayfalı ise tüm sayfaları toplar.
+- `--query`: Gereksiz JSON'u budar, okunabilir çıktı verir.
+- `--output table`: İnsan okumasına uygun format.
+- `--from-json file://...`: Uzun veya riskli payload'ları dosyadan okutmak için.
+- `--wait-for-state`: Create/update işlemleri için bekleme.
 
-Kisa ornek:
+Kısa örnek:
 
 ```bash
 oci network subnet list \
@@ -56,11 +56,11 @@ oci network subnet list \
 ```
 
 > [!WARNING]
-> `update` komutlari cogu OCI kaynak tipinde tam nesne uzerinden calisir. Security list, route table ve NSG rule update ederken "sadece bir kural ekliyorum" diye dusunmeyin; mevcut kurallari ezme riski vardir. Production icin JSON dosyasi ile calisin.
+> `update` komutları çoğu OCI kaynak tipinde tam nesne üzerinden çalışır. Security list, route table ve NSG rule update ederken "sadece bir kural ekliyorum" diye düşünmeyin; mevcut kuralları ezme riski vardır. Production için JSON dosyası ile çalışın.
 
-## 4. Gunluk Operasyon Komutlari
+## 4. Günlük Operasyon Komutları { #4-gunluk-operasyon-komutlari }
 
-### Kaynaklari listeleme
+### Kaynakları listeleme { #kaynaklari-listeleme }
 
 ```bash
 oci iam compartment list --compartment-id "$TENANCY_OCID" --all
@@ -85,7 +85,7 @@ oci compute instance action --instance-id "$INSTANCE_ID" --action STOP
 oci compute instance action --instance-id "$INSTANCE_ID" --action START
 ```
 
-### VCN ve firewall kurallari
+### VCN ve firewall kuralları { #vcn-ve-firewall-kurallari }
 
 Önce mevcut kuralları kaydedin. Tek HTTPS kuralı içeren örneği yalnız boş bir laboratuvar listesinde kullanın. Mevcut listede güncelleme tüm giriş kurallarının yerini alır.
 
@@ -129,7 +129,7 @@ oci network nsg rules list --nsg-id "$NSG_ID" --all
 
 ### Reserved Public IP
 
-Reserved Public IP, instance'a degil ilgili private IP'ye baglanir. Bu sayede instance yeniden kuruldugunda ya da VNIC degistiginde IP'yi yeniden atayabilirsiniz.
+Reserved Public IP, instance'a değil ilgili private IP'ye bağlanır. Bu sayede instance yeniden kurulduğunda ya da VNIC değiştiğinde IP'yi yeniden atayabilirsiniz.
 
 Oluşturma:
 
@@ -140,7 +140,7 @@ oci network public-ip create \
   --display-name prod-web-01-ip
 ```
 
-Mevcut private IP'ye baglama:
+Mevcut private IP'ye bağlama:
 
 ```bash
 oci network public-ip update \
@@ -148,17 +148,17 @@ oci network public-ip update \
   --private-ip-id "$PRIVATE_IP_ID"
 ```
 
-Durum kontrolu:
+Durum kontrolü:
 
 ```bash
 oci network public-ip get --public-ip-id "$PUBLIC_IP_ID"
 ```
 
-## 5. JSON Icin Pratik Calisma Modeli
+## 5. JSON İçin Pratik Çalışma Modeli { #5-json-icin-pratik-calisma-modeli }
 
-Uzun payload'lari komut satirina yazmayin. Dosya kullanin.
+Uzun payload'ları komut satırına yazmayın. Dosya kullanın.
 
-Sik kullanilan desen:
+Sık kullanılan desen:
 
 `payload.json` içinde tam giriş kuralı kümesini saklayın. **Dene** yalnız yukarıdaki HTTPS örneğini kabul eder. Gerçek ortamda hedefin yalnız edge sunuculara ait olduğunu ve mevcut izinlerin korunduğunu doğrulayın.
 
@@ -173,16 +173,16 @@ oci network security-list update \
   --ingress-security-rules file://payload.json
 ```
 
-Bu yaklasim su durumlarda daha saglamdir:
+Bu yaklaşım şu durumlarda daha sağlamdır:
 
 - birden fazla ingress/egress kural
-- port araliklari
-- review edilmesi gereken degisiklikler
+- port aralıkları
+- review edilmesi gereken değişiklikler
 - CI/CD ile otomasyon
 
 ## 6. Verify Matrix
 
-Asagidaki komutlar, CLI'nin ve bagli olduklari OCI kaynaklarinin calisip calismadigini kontrol etmek icindir:
+Aşağıdaki komutlar, CLI'nin ve bağlı oldukları OCI kaynaklarının çalışıp çalışmadığını kontrol etmek içindir:
 
 ```bash
 oci --version
@@ -193,7 +193,7 @@ oci compute instance list --compartment-id "$C" --all --output table
 oci network public-ip list --compartment-id "$C" --lifetime RESERVED --all
 ```
 
-Lokal config dogrulama:
+Lokal config doğrulama:
 
 ```bash
 test -f ~/.oci/config && echo ok
@@ -201,17 +201,17 @@ test -f ~/.oci/oci_api_key.pem && echo ok
 stat -c '%a %n' ~/.oci/config ~/.oci/oci_api_key.pem
 ```
 
-## 7. Sorun Cozme Notlari
+## 7. Sorun Çözme Notları { #7-sorun-cozme-notlari }
 
-- `NotAuthenticated` alirsaniz fingerprint, public key ve profile alanlarini kontrol edin.
-- `Forbidden` alirsaniz compartment veya tenancy seviyesinde yetki eksiktir.
-- `BadRequest` alirsaniz JSON payload alan adlari genelde yanlistir.
-- Security list veya route table update ettikten sonra degisiklik aninda gorunmeyebilir; CLI ile get/list yaparak dogrulayın.
+- `NotAuthenticated` alırsanız fingerprint, public key ve profile alanlarını kontrol edin.
+- `Forbidden` alırsanız compartment veya tenancy seviyesinde yetki eksiktir.
+- `BadRequest` alırsanız JSON payload alan adları genelde yanlıştır.
+- Security list veya route table update ettikten sonra değişiklik anında görünmeyebilir; CLI ile get/list yaparak doğrulayın.
 
 ## 8. Pratik Kural
 
-Bir kaynağı elle degistirmeden once su uc soruyu sorun:
+Bir kaynağı elle değiştirmeden önce şu üç soruyu sorun:
 
 1. Bu kaynak hangi compartment'ta?
-2. Bu degisiklik tam nesneyi mi guncelliyor?
-3. Geri almak icin hangi `get` veya `list` komutunu calistiracagim?
+2. Bu değişiklik tam nesneyi mi güncelliyor?
+3. Geri almak için hangi `get` veya `list` komutunu çalıştıracağım?
