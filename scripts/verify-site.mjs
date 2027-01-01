@@ -82,6 +82,10 @@ for (const file of await listFiles('src/playground/scenarios')) {
     }
   }
 }
+// Starlight silently serves its built-in 404 page when docs/404.md is left out of the build.
+if (!pages.get('404.html')?.links.has(`${home.pathname}getting-started/roadmap/`)) {
+  errors.push('404.html: missing the handbook sidebar');
+}
 for (const slug of guides) {
   if (!covered.has(slug)) errors.push(`${slug}: no related Playground scenario`);
 }

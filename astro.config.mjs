@@ -23,6 +23,8 @@ export default defineConfig({
       logo: { src: './public/assets/logo.svg', alt: '' },
       locales: { root: { lang: 'tr', label: 'Türkçe' } },
       markdown: { processedDirs: ['./docs'] },
+      // Shiki 4.8 leaves this Elixir injection grammar out of its bundle. Recheck when updating Starlight.
+      expressiveCode: { shiki: { langAlias: { 'elixir-heex': 'heex' } } },
       sidebar: sections.map(({ label, items }) => ({ label, items })),
       routeMiddleware: './src/route-data.ts',
       customCss: ['./src/handbook.css'],
